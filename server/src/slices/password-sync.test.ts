@@ -161,7 +161,7 @@ describe('bitwarden password sync', () => {
   it('runs on schedule, skipping manual, paused and unfinished connections', async () => {
     expect(await runDue(t.db)).toBe(0);
     await call('PUT', `/api/admin/integrations/${id}`, { schedule: 'hourly' });
-    expect(await runDue(t.db)).toBe(1);
+    expect(await runDue(t.db, Date.now() - 5)).toBe(1); // never ran: due whatever the clock says
     expect(await runDue(t.db)).toBe(0);
     expect(await runDue(t.db, Date.now() + 3601e3)).toBe(1);
     await call('PUT', `/api/admin/integrations/${id}`, { status: 'paused' });

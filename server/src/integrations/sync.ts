@@ -73,7 +73,8 @@ export async function runDue(db: DB, now = Date.now()): Promise<number> {
   let n = 0;
   for (const row of all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at')) {
     const at = nextRun(row);
-    if (!at || Date.parse(at) > now || running.has(row.id)) continue;
+    // A connection that never ran is due at once; comparing two readings of the clock could say "not yet".
+    if (!at || (row.last_run_at && Date.parse(at) > now) || running.has(row.id)) continue;
     n++;
     await runSyncs(db, row, null).catch((e: Error) => run(db, "UPDATE integrations SET last_run_at = ?, last_error = ?, status = 'error' WHERE id = ?", nowIso(), e.message, row.id));
   }
