@@ -18,7 +18,20 @@
   };
   App.save = function () { try { localStorage.setItem(KEY, JSON.stringify(App.db)); } catch (e) {} };
   App.reset = function () { try { localStorage.removeItem(KEY); } catch (e) {} App.load(); };
-  App.signedIn = function () { try { return sessionStorage.getItem(SESSION) === '1'; } catch (e) { return !!App._mem; } };
+  /* Loads the workspace from the server when one serves this page; otherwise the seed stays in use.
+     Record edits go through Api.* (assets/api.js); App.save() only persists local preferences now. */
+  App.loadRemote = function () {
+    return Api.get('/api/workspace', { noRedirect: true }).then(function (ws) {
+      var prefs = App.db && App.db.prefs;
+      App.db = ws; App.db.prefs = prefs || App.db.prefs || {};
+      App.save = App.savePrefs;
+      return true;
+    }, function () { return false; });
+  };
+  App.savePrefs = function () { try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs })); } catch (e) {} };
+  App.signedIn = function () {
+    try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
+  };
   App.setSignedIn = function (v) { App._mem = v; try { v ? sessionStorage.setItem(SESSION, '1') : sessionStorage.removeItem(SESSION); } catch (e) {} };
 
   /* ---------- helpers ---------- */

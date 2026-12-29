@@ -320,8 +320,17 @@
   function onSubmit(e) {
     var f = e.target; e.preventDefault();
     if (f.id === 'modal-form') A.submitModal(f);
-    else if (f.id === 'login-email') { navigated = true; location.hash = '#/login/password'; }
+    else if (f.id === 'login-email') { A.loginEmail = (document.getElementById('login-mail') || {}).value || ''; navigated = true; location.hash = '#/login/password'; }
     else if (f.id === 'login-pass') {
+      var pass = document.getElementById('login-password');
+      if (A.remote) {
+        // Real sign-in: the server checks the password, then the workspace loads for that user.
+        Api.post('/api/auth/login', { email: A.loginEmail || '', password: pass ? pass.value : '' }).then(function (r) {
+          A.setSignedIn(true);
+          A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; location.hash = '#/dashboard'; A.render(); });
+        }, function (e) { A.toast(e.message || 'Sign in failed'); });
+        return;
+      }
       A.setSignedIn(true); A.log('signed in', A.db.user.name); navigated = true; location.hash = '#/dashboard';
     }
   }
@@ -354,6 +363,12 @@
   document.addEventListener('DOMContentLoaded', function () {
     root = document.getElementById('app');
     A.load();
+    var stored = null; try { stored = JSON.parse(localStorage.getItem('docs-proto-v1') || 'null'); } catch (e) {}
+    if (stored && stored.prefs) A.db.prefs = stored.prefs;
+    Api.probe().then(function (remote) {
+      A.remote = remote;
+      if (remote) A.loadRemote().then(function () { A.render(); }); else A.render();
+    });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
     document.addEventListener('input', onInput);

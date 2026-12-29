@@ -25,7 +25,7 @@ export interface TestApp {
 type InjectResponse = LightMyRequestResponse;
 
 export async function makeTestApp(seed = true): Promise<TestApp> {
-  const app = await buildApp({ dbPath: ':memory:', seed });
+  const app = await buildApp({ dbPath: ':memory:', seed, serveStatic: false });
   const db = app.ctx.db;
   const admin = db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string };
   const token = createSession(db, admin.id);

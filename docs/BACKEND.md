@@ -211,3 +211,21 @@ scopes and region base URLs (`config.baseUrl` overrides the default; Datto / Sli
 
 Global search (`/api/search`, the `App.search` scopes), dashboard aggregates, the `photo` folder
 placeholders, website monitoring jobs, and the frontend swap from `localStorage` to the API.
+
+## Frontend wiring (phase 2)
+
+`assets/api.js` (`window.Api`) is the only bridge to the backend: `Api.get/post/put/del` return JSON or
+throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, okText)` toasts the result.
+
+- On start `Api.probe()` hits `/api/health`. With a server, `App.remote = true` and sign-in goes through
+  `POST /api/auth/login`; after that `App.loadRemote()` loads `GET /api/workspace` into `App.db`, in
+  the prototype's shape. Without a server the prototype keeps running on its seed.
+- **Workspace collectors**: each slice adds `server/src/workspace/<slice>.workspace.ts`
+  (`export default (db, userId) => ({ collection: rows })`) so `/api/workspace` carries its collections
+  (`companies`, `layouts`, `assets`, `passwords`, `articles`, `processes`, `websites`, `networks`,
+  `racks`, `relations`, `runs`, `users`, `groups`, `lists`, ...). Rows must use the prototype's field
+  names so the existing views render unchanged.
+- **Mutations** replace `A.db.X.push(...); A.save()` with the matching API call, then refresh
+  `App.db` from the response (or reload the workspace). `A.save()` only stores local preferences.
+- `GET /api/search` mirrors `App.search`; `GET /api/dashboard` builds the dashboard blocks.
+- The server serves the prototype at `/` (Fastify static), so `npm run dev` is the whole app.

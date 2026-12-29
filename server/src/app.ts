@@ -3,8 +3,9 @@
    in file-name order. Each slice owns its own files; nobody edits this file to add a route. */
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
 import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
@@ -38,6 +39,8 @@ export interface BuildOptions {
   seed?: boolean;
   /** Skip auto-discovering route plugins (used by foundation tests). Default false. */
   noRoutes?: boolean;
+  /** Serve the prototype (../index.html and ../assets) at `/`. Default true; off in tests. */
+  serveStatic?: boolean;
 }
 
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
@@ -50,6 +53,9 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
   app.ctx = ctx;
   await app.register(cookie);
+  if (opts.serveStatic !== false) {
+    await app.register(fastifyStatic, { root: resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), prefix: '/', index: ['index.html'], redirect: false });
+  }
 
   if (opts.seed !== false) await seedDatabase(db);
 
@@ -81,6 +87,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (anyErr?.code?.startsWith('SQLITE_CONSTRAINT')) {
       return sendError(reply, ApiError.badRequest('The record conflicts with existing data'));
     }
+    if (process.env.ATLAS_DEBUG) console.error(err);
     return sendError(reply, new ApiError(500, 'internal', 'Internal server error'));
   });
 
