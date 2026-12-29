@@ -285,7 +285,14 @@
         return String(x).localeCompare(String(y), undefined, { numeric: true }) * st.dir;
       });
     }
-    var selectable = !!cfg.bulk, ids = rows.map(cfg.rowId), nSel = ids.filter(function (i) { return st.sel[i]; }).length;
+    var found = rows.length, sizes = [25, 50, 100], size = App.db.prefs.pageSize || 25;
+    /* A new search, filter or sort starts at the first page again. */
+    var view = JSON.stringify([st.q, st.alpha, st.filters, st.sort, st.dir, size]);
+    if (st.view !== view) { st.view = view; st.page = 0; }
+    st.page = Math.min(st.page || 0, Math.max(0, Math.ceil(found / size) - 1));
+    var from = st.page * size, selectable = !!cfg.bulk, selected = rows.map(cfg.rowId).filter(function (i) { return st.sel[i]; }).length;
+    rows = rows.slice(from, from + size);
+    var ids = rows.map(cfg.rowId), nSel = ids.filter(function (i) { return st.sel[i]; }).length;
     var T = ' data-table="' + cfg.id + '"';
     var h = '<div class="toolbar">';
     if (cfg.search !== false) h += '<label class="toolbar__search">' + icon('search', 'icon--sm') + '<span class="sr-only">Search this list</span><input type="search" id="tq-' + cfg.id + '" placeholder="Search" value="' + esc(st.q) + '" data-act="t-search"' + T + '></label>';
@@ -321,9 +328,11 @@
       cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table><div class="table-foot"><span>' + rows.length + ' of ' + cfg.rows.length + '</span></div></div>';
-    if (selectable && nSel) {
-      h += '<div class="bulkbar" role="status"><span>' + nSel + ' selected</span>' + cfg.bulk.map(function (b) {
+    h += '</tbody></table><div class="table-foot"><span>' + (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : '') + '</span>' +
+      (found > sizes[0] ? '<span class="btn-group"><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="-1"' + (st.page ? '' : ' disabled') + '>Previous</button><span>Page ' + (st.page + 1) + ' of ' + Math.ceil(found / size) + '</span><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="1"' + (from + size < found ? '' : ' disabled') + '>Next</button>' +
+        '<label>Rows <select class="input" style="display:inline-block;width:auto" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label></span>' : '') + '</div></div>';
+    if (selectable && selected) {
+      h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';
       }).join('') + '<button type="button" class="btn btn--ghost" data-act="t-unsel"' + T + ' aria-label="Clear selection" style="color:inherit">' + icon('x', 'icon--sm') + '</button></div>';
     }

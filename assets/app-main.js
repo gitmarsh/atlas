@@ -286,6 +286,7 @@
       case 't-filters': st = A.tstate(d('table')); st.open = !st.open; A.render(); break;
       case 't-clear': st = A.tstate(d('table')); st.filters = {}; st.q = ''; st.alpha = ''; A.render(); break;
       case 't-alpha': A.tstate(d('table')).alpha = d('key'); A.render(); break;
+      case 't-page': st = A.tstate(d('table')); st.page = (st.page || 0) + (+d('key')); A.render(); break;
       case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
       case 't-bulk': bulk(d('table'), d('key')); break;
       case 'adv-tab': UI.adv.tab = d('key'); A.render(); break;
@@ -304,6 +305,7 @@
         if (!el.checked) hidden.push(k);
         db.prefs.cols[t] = hidden; A.save(); A.render(); break;
       case 't-filter': st.filters[k] = el.value; A.render(); break;
+      case 't-size': db.prefs.pageSize = +el.value; A.save(); A.render(); break;
       case 't-row': st.sel[k] = el.checked; A.render(); break;
       case 't-all':
         var boxes = document.querySelectorAll('[data-act="t-row"][data-table="' + t + '"]');

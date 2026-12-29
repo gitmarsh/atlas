@@ -132,7 +132,7 @@ describe('record meta: flags, favorites, recents, relations, lookup, quality', (
   it('reports documentation quality per company and layout', async () => {
     const r = await t.asAdmin({ method: 'GET', url: '/api/global/documentation-quality' });
     expect(r.statusCode).toBe(200);
-    expect(r.json().layouts).toHaveLength(20);
+    expect(r.json().layouts).toHaveLength(34);
     expect(r.json().items).toHaveLength(1);
     const item = r.json().items[0];
     expect(item).toMatchObject({ companyId: 'exampleco', name: 'ExampleCo', total: 22 });

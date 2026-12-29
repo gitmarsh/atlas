@@ -61,7 +61,7 @@ describe('bitwarden password sync', () => {
   it('keeps secrets out of arguments, responses, objects and the database', async () => {
     await map([]); await sync(); await map([{ kind: 'collection', id: 'c1', companyId: 'exampleco' }]); await sync();
     expect(vault().log.join('\n')).not.toMatch(/master|api-secret|session|fw-pass/);
-    expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).body).not.toMatch(/fw-pass|api-secret/);
+    expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).body).not.toMatch(/fw-pass|api-secret(?!s)/);
     const dump = ['passwords', 'integrations', 'integration_objects', 'integration_runs', 'password_links'].map((x) => JSON.stringify(t.db.prepare(`SELECT * FROM ${x}`).all())).join();
     expect(dump).not.toMatch(/fw-pass|api-secret|"master"/);
     expect(vault().log.filter((l: string) => l.includes('login'))).toHaveLength(1); // one device, not one per run

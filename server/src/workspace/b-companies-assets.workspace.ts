@@ -16,7 +16,7 @@ const collector = (db: DB, user: SessionUser, visible = recordFilter(db, user)) 
   companies: all<CompanyRow>(db, `SELECT ${COMPANY_COLS} FROM companies ORDER BY name COLLATE NOCASE`).map((r) => companyJson(db, r)),
 
   /* `cols` is the prototype's name for the layout's list columns; `fields` is kept so the asset form can use the types. */
-  layouts: all<LayoutRow>(db, `SELECT ${LAYOUT_COLS} FROM asset_layouts ORDER BY position, name COLLATE NOCASE`).map((r) => {
+  layouts: all<LayoutRow>(db, `SELECT ${LAYOUT_COLS} FROM asset_layouts ORDER BY name COLLATE NOCASE`).map((r) => {
     const l = layoutJson(r);
     return { ...l, cols: l.listColumns };
   }),

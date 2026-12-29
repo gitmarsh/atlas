@@ -93,7 +93,7 @@ describe('ninjaone devices', () => {
     expect(await asset('vm-web')).toMatchObject({ layout: 'virtual-machines' });
     expect(values(await asset('vm-web'))).toMatchObject({ 'Host Server': 'SRV-APP01', vCPUs: '4' });
     expect(values(await asset('Ann iPhone'))).toMatchObject({ 'Make / Model': 'Apple iPhone 15', 'Serial Number': 'F2LXK', IMEI: '356789', 'Phone Number': '+15551234', Carrier: 'T-Mobile', 'MDM Enrolled': 'Yes' });
-    expect(await asset('AP-Lobby')).toMatchObject({ layout: 'network-devices' });
+    expect(await asset('AP-Lobby')).toMatchObject({ layout: 'wireless' });
     expect(values(await asset('AP-Lobby'))).toMatchObject({ 'Device type': 'Wireless access point', 'IP address': '10.0.0.20' });
     expect(values(await asset('AP-Lobby'))).not.toHaveProperty('IMEI');
   });

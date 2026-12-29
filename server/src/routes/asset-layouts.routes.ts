@@ -54,7 +54,7 @@ export function layoutFields(db: DB, id: string): Layout {
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const list = () => {
-    const rows = all<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts ORDER BY position, name COLLATE NOCASE`);
+    const rows = all<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts ORDER BY name COLLATE NOCASE`);
     const counts = new Map<string, number>();
     for (const c of all<{ layout_id: string; n: number }>(db, 'SELECT layout_id, COUNT(*) n FROM assets GROUP BY layout_id')) counts.set(c.layout_id, c.n);
     return { items: rows.map((r) => layoutJson(r, counts.get(r.id) ?? 0)) };

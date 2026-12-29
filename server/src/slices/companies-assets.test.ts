@@ -11,7 +11,7 @@ describe('companies, layouts, assets', () => {
     expect(r.statusCode).toBe(200);
     expect(r.json().items.map((c: { id: string }) => c.id)).toEqual(['exampleco']);
     const lay = await t.asAdmin({ method: 'GET', url: '/api/asset-layouts' });
-    expect(lay.json().items).toHaveLength(20);
+    expect(lay.json().items).toHaveLength(34);
     const ups = lay.json().items.find((l: { id: string }) => l.id === 'ups-pdu');
     expect(ups.fields.find((f: { label: string }) => f.label === 'Next Battery Replacement')).toMatchObject({ type: 'date', expiry: true });
     expect(ups.fields.find((f: { label: string }) => f.label === 'Serial Number').type).toBe('text');
@@ -61,7 +61,7 @@ describe('companies, layouts, assets', () => {
     expect(bulk.json()).toEqual({ updated: 1 });
     expect((await t.asAdmin({ method: 'GET', url: `/api/companies/${cid}` })).json().archived).toBe(false);
 
-    const activity = t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at").all(cid) as { action: string }[];
+    const activity = t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at, rowid").all(cid) as { action: string }[];
     expect(activity.map((a) => a.action)).toEqual(['created', 'updated', 'archived', 'restored']);
   });
 

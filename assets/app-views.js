@@ -321,9 +321,10 @@
   }
   function clientCol() { return { key: 'client', label: 'Client', get: function (r) { var c = A.company(r.company); return c ? c.name : ''; }, html: function (r) { var c = A.company(r.company); return c ? link('#/c/' + c.id, c.name) : ''; } }; }
   function withClient(cols, global) { if (global) cols.splice(1, 0, clientCol()); return cols; }
+  function clientFilter(global) { return global ? [{ key: 'client', label: 'Client', get: clientCol().get }] : []; }
 
   function passwordsTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, bulk: [{ label: 'Delete', act: 'del:password' }],
+    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, filters: clientFilter(global), bulk: [{ label: 'Delete', act: 'del:password' }],
       columns: withClient([
         { key: 'name', label: 'Name', html: function (p) { return link('#/passwords/' + p.id, p.name) + (p.synced ? ' <span class="muted" title="Synced with Bitwarden (' + esc(p.synced.name) + ')">' + icon('sync', 'icon--sm') + '<span class="sr-only">Synced with Bitwarden</span></span>' : ''); } },
         { key: 'username', label: 'Username', html: function (p) { return '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } },
@@ -341,7 +342,7 @@
       { key: 'created', label: 'Created', get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
       { key: 'updated', label: 'Last Updated', get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
     return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: [{ label: 'Delete', act: 'del:asset' }],
-      filters: (layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return fv(a, label); } }; }) });
+      filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return fv(a, label); } }; })) });
   }
   function articlesTable(id, rows, global) {
     return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, bulk: [{ label: 'Archive', act: 'archive-articles' }, { label: 'Delete', act: 'del:article' }],
@@ -355,7 +356,7 @@
       ], global) });
   }
   function websitesTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (w) { return w.id; }, bulk: [{ label: 'Delete', act: 'del:website' }],
+    return A.table({ id: id, rows: rows, rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: [{ label: 'Delete', act: 'del:website' }],
       columns: withClient([
         { key: 'name', label: 'Name', html: function (w) { return link('#/websites/' + w.id, w.name); } },
         { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">Not monitored</span>'; } },
@@ -364,7 +365,7 @@
       ], global) });
   }
   function networksTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (n) { return n.id; },
+    return A.table({ id: id, rows: rows, rowId: function (n) { return n.id; }, filters: clientFilter(global),
       columns: withClient([{ key: 'cidr', label: 'CIDR Range', html: function (n) { return '<a href="#/networks/' + n.id + '"><strong class="mono">' + esc(n.cidr) + '</strong> ' + esc(n.name) + '</a>'; } }, { key: 'subnets', label: 'Subnets' }, { key: 'description', label: 'Description' }, { key: 'utilization', label: 'Utilization' }, { key: 'vlan', label: 'VLAN' }], global) });
   }
   function vlansTable(id, rows) {
@@ -373,7 +374,7 @@
         { key: 'actions', label: '', sort: false, hide: false, html: function (v) { return '<span class="btn-group">' + editButtons('vlan', v.id) + '</span>'; } }] });
   }
   function racksTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (r) { return r.id; },
+    return A.table({ id: id, rows: rows, rowId: function (r) { return r.id; }, filters: clientFilter(global),
       columns: withClient([{ key: 'name', label: 'Name', html: function (r) { return link('#/racks/' + r.id, r.name); } }, { key: 'height', label: 'Height', get: function (r) { return r.height; }, html: function (r) { return r.height + 'U'; } }, { key: 'utilization', label: 'Rack Utilization' }], global) });
   }
   function expirationsTable(id, rows, global) {
@@ -383,7 +384,7 @@
       { key: 'date', label: 'Expiration Date', html: function (e) { return A.date(e.date) + ' <span class="muted">· ' + A.daysLabel(e.date) + '</span>'; } }
     ];
     if (global) cols.splice(1, 0, { key: 'client', label: 'Client', get: function (e) { var a = A.asset(e.asset), c = a && A.company(a.company); return c ? c.name : ''; } });
-    return A.table({ id: id, rows: rows, rowId: function (e) { return e.asset + e.type; }, columns: cols, filters: [{ key: 'type', label: 'Type', get: function (e) { return e.type; } }] });
+    return A.table({ id: id, rows: rows, rowId: function (e) { return e.asset + e.type; }, columns: cols, filters: (global ? [{ key: 'client', label: 'Client', get: cols[1].get }] : []).concat([{ key: 'type', label: 'Type', get: function (e) { return e.type; } }]) });
   }
   function processList(rows) {
     if (!rows.length) return '<div class="card"><div class="empty"><p>No processes yet</p></div></div>';
