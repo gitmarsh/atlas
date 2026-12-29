@@ -22,7 +22,7 @@ describe('workspace: companies, layouts, assets, expirations, relations (slice B
     expect(apps.fields.length).toBeGreaterThan(0);
     expect(ws.assets.length).toBe(22);
     const backup = ws.assets.find((a: { layout: string }) => a.layout === 'backup');
-    expect(backup).toMatchObject({ id: '0b4fa68fe6bf', company: 'exampleco', name: 'Nightly Server Backup', createdBy: 'HuduBot' });
+    expect(backup).toMatchObject({ id: '0b4fa68fe6bf', company: 'exampleco', name: 'Nightly Server Backup', createdBy: 'Atlas' });
     expect(backup.fields[0]).toMatchObject({ l: 'Backup Type' });
     expect(backup.fields.find((f: { l?: string }) => f.l === 'Backup Description')).toMatchObject({ full: 1 });
     expect(backup.fields.some((f: { h?: string }) => f.h === 'Local Backup')).toBe(true);

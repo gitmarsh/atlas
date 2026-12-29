@@ -1,6 +1,6 @@
 # Feature completeness
 
-Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a browser and has tests.
+What Atlas has, page by page. A line is ticked when it works in a browser and has tests.
 
 ## 1. Accounts and sign-in
 - [x] Two-factor sign-in, recovery codes, "required for everyone", reset by an administrator
@@ -31,7 +31,7 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Secure notes
 
 ## 5. Everyday work
-- [x] Archive and restore for every record type (Hudu's Museum, here: Archived)
+- [x] Archive and restore for every record type (under Archived)
 - [x] Move a record to another client
 - [x] Runs with an assignee and a due date; My Tasks
 - [x] Gold Standards, Leaderboard, Documentation Quality
@@ -43,9 +43,9 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Client portal
 - [x] PDF handoff, QR labels, scheduled S3 export, API documentation
 - [x] Assistant with your own AI provider, and an MCP server
-- [x] Import from Hudu
+- [x] Import from another documentation system
 - [x] My Vault: folders, export, import from other password managers; folders for a client's passwords
 
 ## Left out on purpose
-Hudu's own products and business: Radar (network scanner), Bridge, the License Key and billing pages, External Apps
-(Hudu's browser extension and mobile app), rights per password folder (Atlas gives rights per client), community, feedback and release-notes links.
+A network scanner, Bridge, the License Key and billing pages, External Apps
+(browser extension and mobile app), rights per password folder (Atlas gives rights per client), community, feedback and release-notes links.

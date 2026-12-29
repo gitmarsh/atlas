@@ -30,6 +30,11 @@ export function migrate(db: DB): void {
   db.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   const done = new Set((db.prepare('SELECT name FROM _migrations').all() as { name: string }[]).map((r) => r.name));
   const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+  // A migration keeps its number for good, not its name: one that was renamed since it ran is not run again.
+  for (const old of [...done].filter((n) => !files.includes(n))) {
+    const now = files.find((f) => f.slice(0, 4) === old.slice(0, 4) && !done.has(f));
+    if (now) { db.prepare('UPDATE _migrations SET name = ? WHERE name = ?').run(now, old); done.add(now); }
+  }
   for (const file of files) {
     if (done.has(file)) continue;
     const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');

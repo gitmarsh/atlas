@@ -1,4 +1,4 @@
-/* A small stand-in for Hudu with made-up data. Shapes and habits follow the API description of Hudu 2: which lists come bare, which
+/* A small stand-in for the other documentation system with made-up data. Shapes and habits follow its API description: which lists come bare, which
    have pages, that archived records only come when asked for, that things in racks do not say in which rack. */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 type Row = Record<string, unknown>;
 const BARE = ['lists', 'networks', 'vlans', 'vlan_zones', 'ip_addresses', 'rack_storages', 'rack_storage_items'];
-export interface FakeHudu { url: string; key: string; asked: string[]; most: number; data: Record<string, Row[]>; before: (path: string) => { status: number; headers?: Record<string, string> } | undefined; close: () => void }
+export interface FakeDocs { url: string; key: string; asked: string[]; most: number; data: Record<string, Row[]>; before: (path: string) => { status: number; headers?: Record<string, string> } | undefined; close: () => void }
 
 export function sample(): Record<string, Row[]> {
   return {
@@ -29,7 +29,7 @@ export function sample(): Record<string, Row[]> {
       { id: 203, company_id: 999, asset_layout_id: 1, name: 'Orphan', fields: [] }, { id: 204, company_id: 101, asset_layout_id: 1, name: 'Scrapped', archived: true, fields: [] },
     ],
     asset_passwords: [
-      { id: 301, company_id: 101, name: 'Admin', username: 'root', password: 'hunter-1987', url: 'https://hudu.example/passwords/x', login_url: 'https://printer.example/login', otp_secret: 'JBSWY3DPEHPK3PXP', password_folder_name: 'Printers', passwordable_type: 'Asset', passwordable_id: 201, in_portal: true, description: '<p>Ask Kim</p>' },
+      { id: 301, company_id: 101, name: 'Admin', username: 'root', password: 'hunter-1987', url: 'https://docs.example/passwords/x', login_url: 'https://printer.example/login', otp_secret: 'JBSWY3DPEHPK3PXP', password_folder_name: 'Printers', passwordable_type: 'Asset', passwordable_id: 201, in_portal: true, description: '<p>Ask Kim</p>' },
       { id: 302, company_id: 101, name: 'Admin', username: 'root', password: 'other-2024' }, { id: 304, company_id: 102, name: 'Retired', username: '', password: 'gone-555', archived: true },
     ],
     folders: [{ id: 401, name: 'How to', parent_folder_id: null }, { id: 402, name: 'Printing', parent_folder_id: 401 }, { id: 403, company_id: 101, name: 'Shop floor', folder_type: 'photo' }],
@@ -54,9 +54,9 @@ export function sample(): Record<string, Row[]> {
   };
 }
 
-export async function fakeHudu(port = 0): Promise<FakeHudu> {
+export async function fakeDocs(port = 0): Promise<FakeDocs> {
   let open = 0;
-  const me: FakeHudu = { url: '', key: 'fake-key-31415926', asked: [], most: 0, data: sample(), before: () => undefined, close: () => { server.close(); server.closeAllConnections(); } };
+  const me: FakeDocs = { url: '', key: 'fake-key-31415926', asked: [], most: 0, data: sample(), before: () => undefined, close: () => { server.close(); server.closeAllConnections(); } };
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://x'), send = (status: number, body: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
     me.asked.push(url.pathname + url.search); me.most = Math.max(me.most, ++open); res.on('close', () => { open--; });

@@ -1,4 +1,4 @@
-/* Brings a Hudu instance over through its REST API. It asks for one page at a time and rests after each answer at
+/* Brings another documentation system over through its REST API. It asks for one page at a time and rests after each answer at
    least as long as that answer took: a small server, or a busy one, sets the pace. What is already in Atlas is linked
    and left as it is, so the import can be stopped, run again, or run while people work. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
@@ -13,7 +13,7 @@ import { parseOtp } from '../slices/totp.js';
 
 type Row = Record<string, any>;
 export interface Progress { step: string; counts: Record<string, number>; notes: string[] }
-export interface HuduOptions { url: string; key: string; files: boolean; by: { id: string; name: string } }
+export interface ImportOptions { url: string; key: string; files: boolean; by: { id: string; name: string } }
 class Stopped extends Error {}
 const PAGE = 50, MIN_REST = 250, MAX_REST = 10_000, MAX_FILE = 30 * 1024 * 1024;
 
@@ -21,20 +21,20 @@ const PAGE = 50, MIN_REST = 250, MAX_REST = 10_000, MAX_FILE = 30 * 1024 * 1024;
 const exact = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 const stamp = (v: unknown, fallback: string) => { const t = Date.parse(text(v)); return Number.isNaN(t) ? fallback : new Date(t).toISOString(); };
-/** Hudu sends descriptions of tasks in base64. Text that is not is left alone. */
+/** The other system sends descriptions of tasks in base64. Text that is not is left alone. */
 const decoded = (v: unknown) => {
   const s = text(v); if (s.length < 4 || s.replace(/\s/g, '').length % 4 || !/^[A-Za-z0-9+/\s]+={0,2}\s*$/.test(s)) return s;
   const out = Buffer.from(s, 'base64').toString('utf8'); return /[\uFFFD\x00-\x08\x0e-\x1f]/.test(out) ? s : out;
 };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export class HuduImport {
+export class DocumentationImport {
   readonly progress: Progress = { step: '', counts: {}, notes: [] };
   private origin: string;
   private source: string;
   private confidential = new Set<string>();
   private left = new Map<string, { n: number; example: string }>();
-  constructor(private db: DB, private o: HuduOptions, private stopped: () => boolean = () => false, private rest: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  constructor(private db: DB, private o: ImportOptions, private stopped: () => boolean = () => false, private rest: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
     const u = new URL(o.url); this.origin = u.origin; this.source = u.host;
   }
 
@@ -55,11 +55,11 @@ export class HuduImport {
   }
   private async json(path: string): Promise<Row> {
     const res = await this.ask(path);
-    if (res.status === 401) throw Object.assign(new Error('Hudu does not accept this API key'), { denied: true });
+    if (res.status === 401) throw Object.assign(new Error('The other system does not accept this API key'), { denied: true });
     if (res.status === 403) throw Object.assign(new Error('This API key may not read that'), { denied: true });
     if (res.status === 404) throw Object.assign(new Error('Not found'), { missing: true });
-    if (!res.ok) throw new Error(`Hudu answered ${res.status}. Is the address right?`);
-    try { return (await res.json()) as Row; } catch { throw new Error('This address does not answer like Hudu'); }
+    if (!res.ok) throw new Error(`The other system answered ${res.status}. Is the address right?`);
+    try { return (await res.json()) as Row; } catch { throw new Error('This address does not answer like a documentation system Atlas can import'); }
   }
   /** All pages of a list. Some lists come bare, others inside an object under their name. */
   private async *list(path: string, name: string, size = PAGE): AsyncGenerator<Row> {
@@ -78,17 +78,17 @@ export class HuduImport {
     for await (const r of this.list(path, name)) yield r;
     for await (const r of this.list(`${path}?archived=true`, name)) yield { archived: true, ...r };
   }
-  /** A part an older Hudu does not have, or this key may not read, is noted and skipped. */
+  /** A part an older version does not have, or this key may not read, is noted and skipped. */
   private async part(step: string, work: () => Promise<void>, needed = false): Promise<void> {
     this.progress.step = step;
     try { await work(); } catch (e) { const f = e as { missing?: boolean; denied?: boolean }; if (needed || e instanceof Stopped || !(f.missing || f.denied)) throw e; this.progress.notes.push(f.denied ? `${step}: this API key may not read them` : `${step}: not available there`); }
   }
 
-  static async check(o: HuduOptions): Promise<{ version: string }> {
-    const h = new HuduImport(null as unknown as DB, o, undefined, async () => undefined);
+  static async check(o: ImportOptions): Promise<{ version: string }> {
+    const h = new DocumentationImport(null as unknown as DB, o, undefined, async () => undefined);
     const info = await h.json('/api/v1/api_info').catch((e: Error & { missing?: boolean }) => { if (e.missing) return {} as Row; throw e; });
     const first = await h.json('/api/v1/companies?page=1&page_size=1');
-    if (!Array.isArray(first.companies)) throw new Error('This address does not answer like Hudu');
+    if (!Array.isArray(first.companies)) throw new Error('This address does not answer like a documentation system Atlas can import');
     return { version: text(info.version) };
   }
 
@@ -157,17 +157,17 @@ export class HuduImport {
         if (f.show_in_list) columns.push(label);
         let field = fields.find((x) => same(x.label, label));
         if (!field) {
-          const type = HuduImport.TYPES[kind] ?? 'text', listId = type === 'list' ? this.local('list', f.list_id) ?? this.makeList(`${name}: ${label}`, text(f.options).split(/\r?\n/).map((o) => ({ name: o.trim() }))) : undefined;
+          const type = DocumentationImport.TYPES[kind] ?? 'text', listId = type === 'list' ? this.local('list', f.list_id) ?? this.makeList(`${name}: ${label}`, text(f.options).split(/\r?\n/).map((o) => ({ name: o.trim() }))) : undefined;
           field = { id: newId('fld'), label, section, type, ...(listId ? { listId } : {}), wide: type === 'rich' || type === 'textarea', expiry: type === 'date' && f.expiration === true };
           fields.push(field); changed = true;
         }
-        if (HuduImport.TYPES[kind] === 'secret') {
+        if (DocumentationImport.TYPES[kind] === 'secret') {
           this.confidential.add(field.id);
-          // Never the other way round: a field that is confidential in Hudu becomes secret here, with what it holds already.
+          // Never the other way round: a field that is confidential there becomes secret here, with what it holds already.
           if (field.type !== 'secret' && field.type !== 'asset') {
             const before = [{ ...field }]; Object.assign(field, { type: 'secret', wide: false, expiry: false }); delete field.listId;
             encryptNewSecrets(this.db, [field], before); changed = true;
-            this.progress.notes.push(`“${label}” in ${name} is a secret field now, because it is confidential in Hudu`);
+            this.progress.notes.push(`“${label}” in ${name} is a secret field now, because it is confidential in the other system`);
           }
         }
         this.link('field', f.id, field.id);
@@ -301,7 +301,7 @@ export class HuduImport {
       });
     }
   }
-  /** Fetches pictures that lie in Hudu and puts them into the text; keepInlineImages turns them into files. */
+  /** Fetches pictures that lie there and puts them into the text; keepInlineImages turns them into files. */
   private async pictures(html: string): Promise<string> {
     const found = new Map<string, string>();
     for (const [, src] of html.matchAll(/<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) {
@@ -409,9 +409,9 @@ export class HuduImport {
     const racks: Row[] = [], all_: Row[] = [];
     for await (const r of this.list('rack_storages', 'rack_storages')) if (!r.discarded_at) racks.push(r);
     if (racks.some((r) => !this.known('rack', r.id))) await this.part('Rack contents', async () => { for await (const i of this.list('rack_storage_items', 'rack_storage_items')) all_.push(i); });
-    // Not every Hudu says which rack a thing is in. Where the client has only one rack it is clear all the same.
+    // Not every version says which rack a thing is in. Where the client has only one rack it is clear all the same.
     const only = (r: Row) => racks.filter((x) => x.company_id === r.company_id).length === 1, front = (i: Row) => (Number(i.side) === 1 ? 1 : 0);
-    for (const i of all_) if (i.rack_storage_id === undefined && !racks.some((r) => r.company_id === i.company_id && only(r))) this.skip('things in racks, because Hudu does not say in which one', text(i.asset_name) || text(i.reserved_message));
+    for (const i of all_) if (i.rack_storage_id === undefined && !racks.some((r) => r.company_id === i.company_id && only(r))) this.skip('things in racks, because the other system does not say in which one', text(i.asset_name) || text(i.reserved_message));
     for (const r of racks) {
       if (this.known('rack', r.id)) continue;
       const client = this.client(r, text(r.name)); if (!client) continue;
@@ -431,7 +431,7 @@ export class HuduImport {
 
   private static KIND: Record<string, RecordType> = { Asset: 'asset', AssetPassword: 'password', Company: 'company', Article: 'article', Website: 'website', Procedure: 'process', Network: 'network', RackStorage: 'rack' };
   /** What a flag, a label, a relation or a file hangs on, if that came over and is still here. */
-  private end(type: unknown, id: unknown): { type: RecordType; id: string } | null { const k = HuduImport.KIND[text(type)], l = k && this.local(k, id); return k && l && one(this.db, `SELECT id FROM ${RECORD_TABLES[k]} WHERE id = ?`, l) ? { type: k, id: l } : null; }
+  private end(type: unknown, id: unknown): { type: RecordType; id: string } | null { const k = DocumentationImport.KIND[text(type)], l = k && this.local(k, id); return k && l && one(this.db, `SELECT id FROM ${RECORD_TABLES[k]} WHERE id = ?`, l) ? { type: k, id: l } : null; }
   private async relations(): Promise<void> {
     for await (const r of this.list('relations', 'relations')) {
       if (r.is_inverse || this.known('relation', r.id)) continue;
@@ -494,10 +494,10 @@ export class HuduImport {
   private async files(): Promise<void> {
     for await (const f of this.list('uploads', 'uploads')) {
       const at = this.end(f.uploadable_type, f.uploadable_id), name = text(f.name) || 'file';
-      if (this.known('file', f.id) || f.archived_at || !HuduImport.KIND[text(f.uploadable_type)]) continue;
+      if (this.known('file', f.id) || f.archived_at || !DocumentationImport.KIND[text(f.uploadable_type)]) continue;
       if (!at) { this.skip('files of records that did not come over', name); continue; }
       const bytes = await this.bytes(`/api/v1/uploads/${encodeURIComponent(String(f.id))}?download=true`);
-      // An older Hudu answers with a description of the file instead of the file.
+      // An older version answers with a description of the file instead of the file.
       if (!bytes || (bytes[0] === 0x7b && /"upload"|"uploadable_type"/.test(bytes.subarray(0, 400).toString()))) { this.skip('files that could not be fetched', name); continue; }
       const stored = storeBytes(this.db, bytes, { kind: 'file', record_type: at.type, record_id: at.id, name, created_by: this.o.by.name });
       this.link('file', f.id, stored.id); this.added('Files');
@@ -507,13 +507,13 @@ export class HuduImport {
 
 /* ---------- one import at a time ---------- */
 
-let current: { job: HuduImport; stop: boolean; run: number } | null = null;
+let current: { job: DocumentationImport; stop: boolean; run: number } | null = null;
 export const importState = () => (current ? { running: true, ...current.job.progress } : { running: false });
 export function stopImport(): void { if (current) current.stop = true; }
-export function startImport(db: DB, o: HuduOptions, rest?: (ms: number) => Promise<void>): Promise<void> {
+export function startImport(db: DB, o: ImportOptions, rest?: (ms: number) => Promise<void>): Promise<void> {
   if (current) throw new Error('An import is already running');
   const id = Number(db.prepare("INSERT INTO import_runs (source, started_at, status) VALUES (?, ?, 'running')").run(new URL(o.url).host, nowIso()).lastInsertRowid);
-  const me = { job: null as unknown as HuduImport, stop: false, run: id }; me.job = new HuduImport(db, o, () => me.stop, rest); current = me;
+  const me = { job: null as unknown as DocumentationImport, stop: false, run: id }; me.job = new DocumentationImport(db, o, () => me.stop, rest); current = me;
   return me.job.run().then(() => ({ status: 'ok', error: '' }), (e: Error) => (e instanceof Stopped ? { status: 'stopped', error: '' } : { status: 'error', error: e.message })).then(({ status, error }) => {
     run(db, 'UPDATE import_runs SET finished_at = ?, status = ?, counts = ?, notes = ?, error = ? WHERE id = ?', nowIso(), status, JSON.stringify(me.job.progress.counts), JSON.stringify(me.job.progress.notes), error, id);
   }).finally(() => { current = null; });

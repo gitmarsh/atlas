@@ -1,16 +1,16 @@
-/* Bringing Hudu over, against a stand-in server with made-up data. */
+/* Bringing another documentation system over, against a stand-in server with made-up data. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { importState, startImport, stopImport } from '../import/hudu.js';
-import { fakeHudu, type FakeHudu } from '../test/fake-hudu.js';
+import { importState, startImport, stopImport } from '../import/documentation.js';
+import { fakeDocs, type FakeDocs } from '../test/fake-documentation.js';
 import { decryptSecret } from './crypto.js';
 import { makeTestApp, get, post, type TestApp } from './test-helpers.js';
 
-let t: TestApp, h: FakeHudu, rests: number[];
-beforeEach(async () => { t = await makeTestApp(); h = await fakeHudu(); rests = []; });
+let t: TestApp, h: FakeDocs, rests: number[];
+beforeEach(async () => { t = await makeTestApp(); h = await fakeDocs(); rests = []; });
 afterEach(async () => { h.close(); await t.close(); });
 type Row = Record<string, any>;
 const rows = (sql: string, ...v: (string | number)[]) => t.db.prepare(sql).all(...v) as Row[], row = (sql: string, ...v: (string | number)[]) => rows(sql, ...v)[0]!;
-const bring = async (more: object = {}) => { await startImport(t.db, { url: h.url, key: h.key, files: true, by: { id: row('SELECT id FROM users LIMIT 1').id, name: 'Ada' }, ...more }, async (ms) => { rests.push(ms); }); return (await get(t, '/api/admin/import/hudu')).json().runs[0] as Row; };
+const bring = async (more: object = {}) => { await startImport(t.db, { url: h.url, key: h.key, files: true, by: { id: row('SELECT id FROM users LIMIT 1').id, name: 'Ada' }, ...more }, async (ms) => { rests.push(ms); }); return (await get(t, '/api/admin/import/documentation')).json().runs[0] as Row; };
 const field = (asset: string, label: string) => row('SELECT * FROM asset_fields WHERE asset_id = ? AND label = ?', asset, label);
 
 it('brings every kind of record over', async () => {
@@ -74,7 +74,7 @@ it('uses what is already in Atlas under the same name', async () => {
   expect(row('SELECT city FROM companies WHERE id = ?', mine.id ?? mine.company?.id).city).toBe('York');
 }, 20_000);
 
-it('asks one thing at a time, rests every time, and waits when Hudu is busy', async () => {
+it('asks one thing at a time, rests every time, and waits when the other side is busy', async () => {
   let busy = 2;
   h.before = (p) => (p.endsWith('/companies') && busy-- > 0 ? { status: 429, headers: { 'retry-after': '7' } } : undefined);
   expect((await bring()).status).toBe('ok');
@@ -108,7 +108,7 @@ it('stops when told to, and goes on later with the links between assets intact',
   expect(rows("SELECT 1 FROM import_links WHERE kind = 'wanted'")).toEqual([]);
 }, 20_000);
 
-it('skips what this Hudu does not have, and says so', async () => {
+it('skips what this version does not have, and says so', async () => {
   delete h.data.vlan_zones; h.before = (p) => (p.endsWith('/relations') ? { status: 403 } : undefined);
   const r = await bring();
   expect(r.status).toBe('ok');
@@ -133,11 +133,11 @@ it('fetches files from a cloud storage, without handing it the key', async () =>
 }, 20_000);
 
 it('checks the key first, never follows a redirect, and never stores the key', async () => {
-  const check = (body: object) => post(t, '/api/admin/import/hudu/check', { url: h.url, key: h.key, ...body });
+  const check = (body: object) => post(t, '/api/admin/import/documentation/check', { url: h.url, key: h.key, ...body });
   expect((await check({})).json()).toEqual({ version: '2.39.4' });
   const bad = await check({ key: 'wrong-key-000' }); expect(bad.statusCode).toBe(400); expect(bad.body).toContain('does not accept this API key');
   expect((await check({ url: `${h.url}/api?x=1` })).statusCode).toBe(400);
-  const other = await fakeHudu();
+  const other = await fakeDocs();
   h.before = () => ({ status: 302, headers: { location: `${other.url}/api/v1/companies` } });
   expect((await check({})).statusCode).toBe(400); expect(other.asked).toEqual([]); other.close();
   h.before = () => undefined;
@@ -147,10 +147,10 @@ it('checks the key first, never follows a redirect, and never stores the key', a
 
 it('starts from the admin screen, once at a time, for admins only', async () => {
   const body = { url: h.url, key: h.key, files: false };
-  expect((await post(t, '/api/admin/import/hudu', body)).json()).toMatchObject({ running: true });
-  expect((await post(t, '/api/admin/import/hudu', body)).statusCode).toBe(409);
-  expect((await post(t, '/api/admin/import/hudu/stop', {})).statusCode).toBe(200);
+  expect((await post(t, '/api/admin/import/documentation', body)).json()).toMatchObject({ running: true });
+  expect((await post(t, '/api/admin/import/documentation', body)).statusCode).toBe(409);
+  expect((await post(t, '/api/admin/import/documentation/stop', {})).statusCode).toBe(200);
   await expect.poll(() => importState().running, { timeout: 5000 }).toBe(false);
-  expect((await get(t, '/api/admin/import/hudu')).json().runs[0].status).toBe('stopped');
-  expect((await t.app.inject({ method: 'GET', url: '/api/admin/import/hudu' })).statusCode).toBe(401);
+  expect((await get(t, '/api/admin/import/documentation')).json().runs[0].status).toBe('stopped');
+  expect((await t.app.inject({ method: 'GET', url: '/api/admin/import/documentation' })).statusCode).toBe(401);
 }, 20_000);

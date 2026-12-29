@@ -14,7 +14,7 @@ export default function seedCompanies({ db, seed, adminUserId, demo }: SeedConte
     const created = typeof c.created === 'string' ? c.created : nowIso();
     insCompany.run(
       id, id, String(c.name ?? ''), String(c.type ?? 'Client'), String(c.idNumber ?? ''), String(c.address ?? ''), String(c.city ?? ''), String(c.state ?? ''),
-      String(c.zip ?? ''), String(c.phone ?? ''), String(c.fax ?? ''), String(c.website ?? ''), String(c.notes ?? ''), c.archived ? 1 : 0, created, created, 'HuduBot',
+      String(c.zip ?? ''), String(c.phone ?? ''), String(c.fax ?? ''), String(c.website ?? ''), String(c.notes ?? ''), c.archived ? 1 : 0, created, created, 'Atlas',
     );
   }
 

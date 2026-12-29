@@ -18,7 +18,7 @@
       ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
       [W('Hand over everything about a client'), W('On the client’s page, open the ⋯ menu and choose “Handoff document”. It prints or saves as a PDF, with or without the passwords.')],
       ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],
-      ['Bring everything over from Hudu', to('#/admin/import', 'Import Data') + ' copies it with an API key of Hudu. It can be run again, and never overwrites what is in Atlas.', 1],
+      ['Bring everything over from another documentation system', to('#/admin/import', 'Import Data') + ' copies it with an API key of that system. It can be run again, and never overwrites what is in Atlas.', 1],
       ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
       ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
       [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],

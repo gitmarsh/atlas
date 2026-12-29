@@ -333,7 +333,7 @@
       (recents.length ? '<section class="recents"><h2><button type="button" data-act="recents-fold" aria-expanded="' + !db.prefs.recentsClosed + '">' + icon('chev') + 'Recents</button></h2>' + (db.prefs.recentsClosed ? '' : '<div class="recents__row">' + recents.map(function (c) { return '<a href="#/c/' + c.id + '" title="' + esc(c.name) + '">' + logo(c, 'logo-tile--lg') + '<span>' + esc(c.name) + '</span></a>'; }).join('') + '</div>') + '</section>' : '') +
       '<div class="tabs" role="group">' + tab('clients', 'active', 'Active') + tab('clients', 'archived', 'Archived') + '</div>' +
       A.table({
-        id: 'clients-' + t, rows: rows, alpha: rows.length > 0, empty: t === 'archived' ? W('No client is archived') : W('Everything in Atlas belongs to a client. Create the first one, or bring them over from Hudu or a spreadsheet.'), add: t === 'archived' ? '' : btn(W('New Client'), 'new-client', '', 'plus') + (A.remote && A.isAdmin() ? '<a class="btn" href="#/admin/import">' + icon('upload', 'icon--sm') + 'Import</a>' : ''), rowId: function (c) { return c.id; },
+        id: 'clients-' + t, rows: rows, alpha: rows.length > 0, empty: t === 'archived' ? W('No client is archived') : W('Everything in Atlas belongs to a client. Create the first one, or bring them over from another documentation system or a spreadsheet.'), add: t === 'archived' ? '' : btn(W('New Client'), 'new-client', '', 'plus') + (A.remote && A.isAdmin() ? '<a class="btn" href="#/admin/import">' + icon('upload', 'icon--sm') + 'Import</a>' : ''), rowId: function (c) { return c.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (c) { return '<a href="#/c/' + c.id + '" style="display:inline-flex;align-items:center;gap:8px">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; } },
           { key: 'idNumber', label: 'ID Number', low: 1 }, { key: 'type', label: 'Type', low: 1 }, { key: 'city', label: 'City', low: 2 }, { key: 'state', label: 'State/Province', low: 1 },
@@ -569,7 +569,7 @@
     if (A.remote) aside = A.articleShare(a);
     aside +=
       group('art-related', 'Related Items', A.relCount('article', id), A.relatedBody('article', id)) + (A.remote ? A.filesGroup('article', id) : '') +
-      group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar(a.createdBy || 'HuduBot', 'avatar--sm') + '<span class="grow"><span>' + (A.remote && a.createdBy ? esc(a.createdBy) + ' created' : 'Created') + '</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
+      group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar(a.createdBy || 'Atlas', 'avatar--sm') + '<span class="grow"><span>' + (A.remote && a.createdBy ? esc(a.createdBy) + ' created' : 'Created') + '</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
     var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('article', id) + asideToggle() + '</div></div>' +
       '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('article', id) + '<article class="card" style="padding:24px"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p><div class="rich">' + show(a.html) + '</div></article></div>' +
       '<aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';

@@ -13,7 +13,7 @@
     if (!db.relations) db.relations = [];
     if (!db.runs) {
       db.runs = [];
-      db.processes.forEach(function (p) { for (var i = 0; i < (p.runs || 0); i++) db.runs.push({ id: id('run'), process: p.id, started: '2026-05-30T02:22:00', by: 'HuduBot', done: {} }); });
+      db.processes.forEach(function (p) { for (var i = 0; i < (p.runs || 0); i++) db.runs.push({ id: id('run'), process: p.id, started: '2026-05-30T02:22:00', by: 'Atlas', done: {} }); });
     }
     if (!db.photoFolders) { db.photoFolders = [{ id: 'pf-1', company: 'exampleco', name: 'Server Room' }]; db.photos.forEach(function (p) { if (!p.folder) p.folder = 'pf-1'; }); }
     if (!db.settings) db.settings = { singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', ipControl: false, ips: [], csp: { frame: true, media: true, style: true, script: true }, frames: (more().frameSources || []).slice(), accentLight: '', accentDark: '' };
@@ -352,7 +352,7 @@
   }
   function importPage() {
     var tpl = function (k, label) { return '<button type="button" class="btn" data-act="tpl" data-key="' + esc(k) + '">' + icon('file', 'icon--sm') + esc(label) + '</button>'; };
-    return adminHead('import', btn('Import CSV', 'imp-open', '', 'upload', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring a Hudu over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.huduCard ? A.huduCard() : '') +
+    return adminHead('import', btn('Import CSV', 'imp-open', '', 'upload', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring another documentation system over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.docsCard ? A.docsCard() : '') +
       '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
       '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
       '<p class="note">Each template downloads a CSV with the right header row. “Import CSV” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';

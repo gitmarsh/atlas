@@ -23,7 +23,7 @@ describe('processes', () => {
     expect(onboarding).toMatchObject({ runs: 1, complete: 0 });
     const runs = await get(t, '/api/processes/3c7602507009/runs');
     expect(runs.json().items).toHaveLength(1);
-    expect(runs.json().items[0]).toMatchObject({ by: 'HuduBot', done: {}, completed: 0, percent: 0 });
+    expect(runs.json().items[0]).toMatchObject({ by: 'Atlas', done: {}, completed: 0, percent: 0 });
     expect(runs.json().items[0].total).toBe(19);
   });
 

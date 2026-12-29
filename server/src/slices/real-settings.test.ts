@@ -123,7 +123,7 @@ describe('idle sign-out and the sharing switch', () => {
   });
 });
 
-describe('layouts matched to Hudu', () => {
+describe('layouts matched to the ones in use', () => {
   it('has the fields of the originals, and expiry dates that reach Expirations', async () => {
     const t = await makeTestApp();
     const get = async (id: string) => (await t.asAdmin({ method: 'GET', url: '/api/asset-layouts' })).json().items.find((l: { id: string }) => l.id === id);
