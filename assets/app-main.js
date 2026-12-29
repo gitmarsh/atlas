@@ -434,7 +434,7 @@
     root = document.getElementById('app');
     A.load();
     var stored = null; try { stored = JSON.parse(localStorage.getItem('docs-proto-v1') || 'null'); } catch (e) {}
-    if (stored && stored.prefs) A.db.prefs = stored.prefs;
+    if (stored && stored.prefs) { A.db.prefs = Object.assign(A.db.prefs, stored.prefs); A.prefsOf = stored.of || 'before'; }
     Api.probe().then(function (remote) {
       A.remote = remote;
       /* The server knows whether this browser has a session; a new tab does not have to ask again. */

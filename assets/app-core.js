@@ -23,7 +23,9 @@
   App.loadRemote = function () {
     return Api.get('/api/workspace', { noRedirect: true }).then(function (ws) {
       var mine = App.db && App.db.prefs, same = App.db && App.db.user && App.db.user.id === ws.user.id; /* a change still on its way to the server counts */
-      App.db = ws; if (same && mine) App.db.prefs = mine; else if (!ws.prefsSaved && mine && mine.theme) App.db.prefs.theme = mine.theme;
+      App.db = ws;
+      if (same && mine) App.db.prefs = mine; else if (!ws.prefsSaved && mine && App.prefsOf && (App.prefsOf === ws.user.id || App.prefsOf === 'before')) App.db.prefs = Object.assign(App.db.prefs, mine); /* kept in this browser by an older version */
+      App.prefsOf = ws.user.id;
       App.save = App.savePrefs;
       return true;
     }, function () { return false; });
@@ -31,7 +33,7 @@
   var prefsLater = null;
   App.savePrefs = function () {
     clearTimeout(prefsLater); prefsLater = setTimeout(function () { if (App.signedIn()) Api.request('PUT', '/api/auth/prefs', { prefs: App.db.prefs }, { noRedirect: true }).catch(function () {}); }, 1500);
-    try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs })); } catch (e) {} };
+    try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs, of: App.db.user && App.db.user.id })); } catch (e) {} };
   App.signedIn = function () {
     try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
   };

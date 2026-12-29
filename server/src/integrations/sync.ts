@@ -17,7 +17,7 @@ export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string 
   const syncs = only ? provider.syncs.filter((s) => s.key === only) : provider.syncs;
   if (!syncs.length) throw ApiError.badRequest('Unknown sync', { sync: 'No such sync for this provider' });
   const missing = missingCredentials(row.provider, contextFor(row).credentials);
-  if (missing.length) throw ApiError.badRequest(`Missing credentials: ${missing.join(', ')}`, { credentials: missing.join(', ') });
+  if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
   if (row.status === 'paused') throw ApiError.badRequest('Integration is paused');
   if (running.has(row.id)) throw new ApiError(409, 'conflict', 'A sync of this connection is already running');
 

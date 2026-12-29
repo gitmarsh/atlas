@@ -390,7 +390,7 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 ## Everyday work (migration 125)
 
-- **Museum**: `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
+- **Archive** (called Museum in Hudu, and in the code): `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
   older `archived`), are left out of lists, searches, dates, monitoring and the leaked-password check, and come in the workspace as `museum`.
 - **Moving**: `POST /api/records/:type/:id/move {companyId}`. Links that would cross clients are cut; records a connection owns are refused.
 - **Runs** have an assignee and a due date; the assignee gets a mail. `#/tasks` lists what is open.
@@ -450,3 +450,15 @@ Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) an
 ## Size of the interface
 
 `--ui` at the top of `assets/app.css` scales everything (1.2). Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
+
+## Working comfortably (migration 131)
+
+- **Settings per person**: theme, columns, dashboard and folded parts are saved with `PUT /api/auth/prefs` and come in the workspace as `prefs`.
+- **Asset groups**: a layout has a `category` (its group in the sidebar) and a `singular` (what one record is called). Kinds without records stay
+  hidden in a client's sidebar until somebody asks for them.
+- **Earlier passwords** (`slices/password-history.ts`): the last ten values, encrypted. Showing one is written to the activity log.
+- **Runs keep their ticks**: `PUT /api/processes/:id` takes `was`, the place each step had before ("0.2"), next to `tasks`.
+- **Free addresses**: `firstFree` leaves out addresses that an asset of the client names in one of its fields.
+- **The page** draws itself anew after every change. `A.focusKey` and `A.refocus` put the keyboard focus back; `A.showErrors` puts what the server refused
+  next to its field; `A.toast(text, true)` stays until it is dismissed and `A.toast(text, {undo})` offers a way back; `A.askDelete` is the one dialog for
+  deleting; when a session ends while a form is open, `A.sessionEnded` keeps the form behind a sign-in dialog.

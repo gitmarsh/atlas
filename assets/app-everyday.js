@@ -1,4 +1,4 @@
-/* Archive (Museum), moving records, gold standards, documentation quality, leaderboard, my tasks and planned runs,
+/* The archive, moving records, gold standards, documentation quality, leaderboard, my tasks and planned runs,
    creating several records in a row. Server only. */
 (function () {
   'use strict';
