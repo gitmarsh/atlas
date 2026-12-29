@@ -265,10 +265,10 @@
   var toastTimer;
   /* `opts`: true for a failure, which stays until it is dismissed; or {undo: function} for something that can be taken back. */
   var undo = null, toastAt = 0;
-  App.toast = function (msg, opts) {
+  App.toast = function (msg, opts) { /* {undo, label}: what the button says, if not Undo */
     var el = document.getElementById('toast'), failed = opts === true; undo = opts && opts.undo || null;
     el.className = 'toast' + (failed ? ' toast--bad' : ''); el.setAttribute('role', failed ? 'alert' : 'status');
-    el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button" data-act="toast-undo">Undo</button>' : '') + (failed ? '<button type="button" data-act="toast-close" aria-label="Dismiss">' + icon('x', 'icon--sm') + '</button>' : '');
+    el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button" data-act="toast-undo">' + esc(opts.label || 'Undo') + '</button>' : '') + (failed ? '<button type="button" data-act="toast-close" aria-label="Dismiss">' + icon('x', 'icon--sm') + '</button>' : '');
     el.hidden = true; void el.offsetWidth; el.hidden = false; toastAt = Date.now(); App.placeToast();
     clearTimeout(toastTimer); if (!failed) toastTimer = setTimeout(App.hideToast, undo ? 8000 : 3400);
   };
@@ -279,6 +279,9 @@
   };
   App.leaveToast = function () { var el = document.getElementById('toast'); if (el.classList.contains('toast--bad') && Date.now() - toastAt > 1000) App.hideToast(); };
   App.hideToast = function () { document.getElementById('toast').hidden = true; undo = null; };
+  /* A newer Atlas is there: offered at once, and loaded with the next page when nothing is open or half done. */
+  App.updated = function () { App.toast('Atlas was updated', { undo: function () { location.reload(); }, label: 'Reload' }); };
+  App.loadUpdate = function () { if (!Api.outdated || Api.active || document.getElementById('modal-root').firstChild || !App.signedIn()) return false; location.reload(); return true; };
   App.undoToast = function () { var f = undo; App.hideToast(); if (f) f(); };
   App.demo = function (what) { App.toast('Demo only: ' + what + ' needs the real server and is not part of this prototype.'); };
 
