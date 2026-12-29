@@ -87,6 +87,12 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `seed.SEED_MORE.catalog`), delete only.
 - Labels/lists `/api/admin/lists` (from `seed.SEED_MORE.lists`).
 - Activity `GET /api/activity?action=&type=&companyId=&q=` -> `{items}` newest first.
+- Implemented additions: `PUT /api/auth/profile {name}`; `POST /api/admin/users/:id/password {password}` (sets an
+  invited user's password); `PUT /api/admin/groups/:id`; `POST /api/admin/lists/bulk-delete {ids}` and
+  `PUT /api/admin/lists/:id`; `GET /api/admin/integrations` returns `{items, catalog}`. The API-key hook is
+  installed as `ctx.apiKeyAuth` (shared context) rather than on the Fastify instance, because a child scope
+  cannot write a property the root hook would see. API keys with a non-empty `ips` list only work from those
+  IPs (exact match on `req.ip`).
 
 ### B — Companies, layouts, assets, record meta
 

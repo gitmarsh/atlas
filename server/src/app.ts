@@ -15,6 +15,8 @@ export interface RequestContext {
   db: DB;
   /** Paths served without a session. Add to it from a plugin before `ready`. */
   publicPaths: Set<string>;
+  /** Installed by the identity slice before `ready`; the auth hook asks it about `X-API-Key` when no session was found. */
+  apiKeyAuth?: (req: FastifyRequest) => Promise<SessionUser | null>;
 }
 
 export type RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => void | Promise<void>;
@@ -60,7 +62,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
     if (token) req.user = userForToken(db, token);
-    if (!req.user && app.apiKeyAuth) req.user = await app.apiKeyAuth(req);
+    if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);
     if (!req.user && !ctx.publicPaths.has(path)) {
       throw new ApiError(401, 'unauthorized', 'Sign in to continue');
     }
@@ -93,13 +95,6 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   }
 
   return app;
-}
-
-declare module 'fastify' {
-  interface FastifyInstance {
-    /** Installed by a slice (identity) to accept `X-API-Key` or other credentials. Returns a user or null. */
-    apiKeyAuth?: (req: FastifyRequest) => Promise<SessionUser | null>;
-  }
 }
 
 

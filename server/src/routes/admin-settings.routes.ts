@@ -1,0 +1,97 @@
+/* Slice A — Admin > Settings: one JSON object per section (general, security, design).
+   PUT takes a full object or a partial patch (merged over the saved values). */
+import type { FastifyInstance } from 'fastify';
+import { z, type ZodObject, type ZodRawShape, type ZodType } from 'zod';
+import type { RoutePlugin } from '../app.js';
+import { tx } from '../db.js';
+import { ApiError, parse } from '../http.js';
+import { logActivity } from '../records.js';
+import { getSettings, requireAdmin, saveSettings, settingsWithDefaults } from '../identity/shared.js';
+
+const hex = /^#[0-9a-fa-f]{6}$/i;
+const ipText = /^[0-9a-fA-F:.\/]+$/;
+const frameText = /^https:\/\/\S+$/;
+
+export const generalSchema = z.object({
+  instance: z.string().trim().min(1, 'Business name cannot be empty').max(120),
+  singular: z.string().trim().min(1, 'Enter a singular name').max(60),
+  plural: z.string().trim().min(1, 'Enter a plural name').max(60),
+  weekStart: z.enum(['Sunday', 'Monday']),
+  timezone: z.string().trim().min(1).max(120),
+});
+
+export const securitySchema = z.object({
+  ipControl: z.boolean(),
+  ips: z.array(z.object({ ip: z.string().trim().regex(ipText, 'Enter an IP address or CIDR range'), desc: z.string().trim().max(200).default('') })).max(200),
+  csp: z.object({ frame: z.boolean(), media: z.boolean(), style: z.boolean(), script: z.boolean() }),
+  frames: z.array(z.string().trim().regex(frameText, 'Enter a source starting with https://')).max(200),
+});
+
+export const designSchema = z.object({
+  accentLight: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb colour')]),
+  accentDark: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb colour')]),
+});
+
+type Security = z.infer<typeof securitySchema>;
+
+type LooseObject = ZodObject<ZodRawShape, any, any>;
+type Loose = ZodType<Record<string, unknown>, any, any>;
+
+interface SectionDef {
+  schema: LooseObject;
+  /** Same schema with every leaf optional, for PATCH-style bodies. */
+  patchSchema: LooseObject;
+  /** Shallow merge over the saved object; nested `csp` merges one level deep. */
+  merge: (current: Record<string, unknown>, patch: Record<string, unknown>) => Record<string, unknown>;
+  validate?: (value: Record<string, unknown>) => void;
+}
+
+const sections: Record<string, SectionDef> = {
+  general: { schema: generalSchema, patchSchema: generalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
+  security: {
+    schema: securitySchema,
+    patchSchema: securitySchema.extend({ csp: securitySchema.shape.csp.partial() }).partial(),
+    merge: (c, p) => {
+      const out = { ...c, ...p };
+      if (p.csp && c.csp) out.csp = { ...(c.csp as object), ...(p.csp as object) };
+      return out;
+    },
+    validate: (v) => {
+      const s = v as unknown as Security;
+      if (s.ipControl && s.ips.length === 0) throw ApiError.badRequest('Add at least one IP address to enable IP access control', { ipControl: 'Add at least one IP address first' });
+    },
+  },
+  design: { schema: designSchema, patchSchema: designSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
+};
+
+const settings: RoutePlugin = (app, ctx) => {
+  requireAdmin(app);
+  const db = ctx.db;
+
+  const sectionOf = (raw: string): SectionDef => {
+    const def = sections[raw];
+    if (!def) throw ApiError.notFound('Settings section');
+    return def;
+  };
+
+  app.get('/api/admin/settings/:section', async (req) => {
+    const { section } = req.params as { section: string };
+    sectionOf(section);
+    return settingsWithDefaults<Record<string, unknown>>(db, section);
+  });
+
+  app.put('/api/admin/settings/:section', async (req) => {
+    const { section } = req.params as { section: string };
+    const def = sectionOf(section);
+    const patch = parse(def.patchSchema as unknown as Loose, req.body);
+    const next = parse(def.schema as unknown as Loose, def.merge(settingsWithDefaults<Record<string, unknown>>(db, section), patch));
+    def.validate?.(next);
+    tx(db, () => {
+      saveSettings(db, section, next, req.user!.id);
+      logActivity(db, { actorUserId: req.user!.id, action: 'updated settings', title: `Admin › ${section} settings` });
+    });
+    return getSettings(db, section);
+  });
+};
+
+export default settings;
