@@ -1,0 +1,317 @@
+/* Assets: per-company and global lists, create / update / delete, comments, expirations, CSV import and export. */
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import type { RequestContext } from '../app.js';
+import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { ApiError, parse } from '../http.js';
+import { logActivity, removeRecordMeta } from '../records.js';
+import { coerceFieldValue, parseDateValue, templateRows, type Layout, type LayoutField } from '../lib/asset-fields.js';
+import { parseCsv, toCsv } from '../lib/csv.js';
+import { companyName } from '../lib/record-lookup.js';
+import { getCompany } from './companies.routes.js';
+import { getLayout, layoutFields } from './asset-layouts.routes.js';
+
+export interface AssetRow {
+  id: string;
+  company_id: string | null;
+  layout_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+interface FieldRow {
+  field_id: string | null;
+  heading: string | null;
+  label: string | null;
+  value: string;
+  full: number;
+  href: string | null;
+  html: string | null;
+}
+
+const COLS = 'id, company_id, layout_id, name, created_at, updated_at, created_by, updated_by';
+
+export function getAsset(db: DB, id: string): AssetRow {
+  const row = one<AssetRow>(db, `SELECT ${COLS} FROM assets WHERE id = ?`, id);
+  if (!row) throw ApiError.notFound('Asset');
+  return row;
+}
+
+/** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in order. */
+export function assetFields(db: DB, assetId: string) {
+  return all<FieldRow>(db, 'SELECT heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId).map((r) =>
+    r.heading !== null ? { h: r.heading } : { l: r.label ?? '', v: r.value, full: r.full, ...(r.href ? { href: r.href } : {}), ...(r.html ? { html: r.html } : {}) },
+  );
+}
+
+export function assetJson(db: DB, row: AssetRow, withCompany = true) {
+  const comments = all<{ id: string; who: string; text: string; created_at: string }>(db, 'SELECT id, who, text, created_at FROM asset_comments WHERE asset_id = ? ORDER BY created_at DESC, id DESC', row.id);
+  const flags = db.prepare('SELECT id, flag_type_id AS flagTypeId, description FROM flags WHERE record_type = ? AND record_id = ? ORDER BY created_at DESC').all('asset', row.id);
+  return {
+    id: row.id,
+    company: row.company_id,
+    layout: row.layout_id,
+    name: row.name,
+    fields: assetFields(db, row.id),
+    created: row.created_at,
+    updated: row.updated_at,
+    createdBy: row.created_by,
+    updatedBy: row.updated_by,
+    comments: comments.map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
+    flags,
+    ...(withCompany ? { companyName: row.company_id ? companyName(db, row.company_id) : '' } : {}),
+  };
+}
+
+export const fieldsInput = z.array(z.object({ fieldId: z.string().min(1), value: z.union([z.string(), z.number(), z.boolean()]).optional() }));
+
+export const assetCreate = z.object({
+  layoutId: z.string().min(1, 'Choose a layout'),
+  name: z.string().trim().min(1, 'Name is required'),
+  fields: fieldsInput.optional(),
+});
+export const assetUpdate = z.object({
+  name: z.string().trim().min(1, 'Name is required').optional(),
+  fields: fieldsInput.optional(),
+});
+
+function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
+  const details: Record<string, string> = {};
+  const byId = new Map(layout.fields.map((f) => [f.id, f]));
+  const given = new Map<string, string>();
+  input.forEach((f, i) => {
+    if (!byId.has(f.fieldId)) { details[`fields.${i}.fieldId`] = `No field "${f.fieldId}" in layout ${layout.name}`; return; }
+    given.set(f.fieldId, String(f.value ?? ''));
+  });
+  const prevById = new Map<string, FieldRow>();
+  previous?.forEach((p) => { if (p.field_id !== null) prevById.set(p.field_id, p); });
+
+  const rows = templateRows(layout.fields);
+  const out: Array<{ position: number; heading: string | null; label: string | null; value: string; full: number; href: string | null; html: string | null; fieldId: string | null; expiry: string | null }> = [];
+  rows.forEach((row, position) => {
+    if ('h' in row) { out.push({ position, heading: row.h, label: null, value: '', full: 0, href: null, html: null, fieldId: null, expiry: null }); return; }
+    const field = row.field;
+    const old = prevById.get(field.id);
+    const raw = given.get(field.id);
+    try {
+      const value = coerceFieldValue(field, raw);
+      const changed = !old || old.value !== value;
+      const html = !changed && old?.html ? old.html : null;
+      const href = html ? null : !changed && old?.href ? old.href : /^https?:\/\/\S+$/.test(value) ? value : null;
+      const expiry = field.expiry ? parseDateValue(value) : null;
+      out.push({ position, heading: null, label: field.label, value, full: field.wide ? 1 : 0, href, html, fieldId: field.id, expiry });
+    } catch (e) {
+      details[`fields.${field.id}`] = (e as Error).message;
+    }
+  });
+  if (Object.keys(details).length) throw ApiError.badRequest('Validation failed', details);
+  run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', assetId);
+  const ins = db.prepare(
+    'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  for (const r of out) ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
+}
+
+const routes = (app: FastifyInstance, { db }: RequestContext) => {
+  const listFor = (where: string, args: string[], withCompany = true) => ({
+    items: all<AssetRow>(db, `SELECT ${COLS} FROM assets ${where} ORDER BY name COLLATE NOCASE`, ...args).map((r) => assetJson(db, r, withCompany)),
+  });
+
+  app.get('/api/companies/:cid/assets/:layoutId', async (req) => {
+    const { cid, layoutId } = req.params as { cid: string; layoutId: string };
+    getCompany(db, cid);
+    getLayout(db, layoutId);
+    return listFor('WHERE company_id = ? AND layout_id = ?', [cid, layoutId]);
+  });
+
+  app.get('/api/global/assets/:layoutId', async (req) => {
+    const { layoutId } = req.params as { layoutId: string };
+    getLayout(db, layoutId);
+    return listFor('WHERE layout_id = ?', [layoutId], true);
+  });
+
+  app.post('/api/companies/:cid/assets', async (req, rep: FastifyReply) => {
+    const { cid } = req.params as { cid: string };
+    const body = parse(assetCreate, req.body);
+    getCompany(db, cid);
+    const layout = layoutFields(db, body.layoutId);
+    const user = req.user!;
+    const id = newId('ast');
+    const now = nowIso();
+    tx(db, () => {
+      db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, cid, layout.id, body.name, now, now, user.name);
+      storeFields(db, id, layout, body.fields ?? []);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name, record: { type: 'asset', id }, companyId: cid });
+    });
+    return rep.code(201).send(assetJson(db, getAsset(db, id)));
+  });
+
+  app.get('/api/assets/:id', async (req) => assetJson(db, getAsset(db, (req.params as { id: string }).id)));
+
+  app.put('/api/assets/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const body = parse(assetUpdate, req.body);
+    const row = getAsset(db, id);
+    if (body.name === undefined && body.fields === undefined) throw ApiError.badRequest('Nothing to update');
+    const layout = layoutFields(db, row.layout_id);
+    const user = req.user!;
+    tx(db, () => {
+      if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
+      if (body.fields !== undefined) {
+        const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
+        storeFields(db, id, layout, body.fields, previous);
+      }
+      run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), user.name, id);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
+    });
+    return assetJson(db, getAsset(db, id));
+  });
+
+  app.delete('/api/assets/:id', async (req, rep: FastifyReply) => {
+    const { id } = req.params as { id: string };
+    const row = getAsset(db, id);
+    const user = req.user!;
+    tx(db, () => {
+      removeRecordMeta(db, 'asset', id);
+      run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', id);
+      run(db, 'DELETE FROM asset_comments WHERE asset_id = ?', id);
+      run(db, 'DELETE FROM assets WHERE id = ?', id);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'deleted', title: row.name, companyId: row.company_id });
+    });
+    return rep.code(204).send();
+  });
+
+  /* ---------- comments ---------- */
+  app.get('/api/assets/:id/comments', async (req) => {
+    const row = getAsset(db, (req.params as { id: string }).id);
+    return { items: assetJson(db, row, false).comments };
+  });
+
+  app.post('/api/assets/:id/comments', async (req, rep: FastifyReply) => {
+    const { id } = req.params as { id: string };
+    const body = parse(z.object({ text: z.string().trim().min(1, 'Comment is required') }), req.body);
+    const row = getAsset(db, id);
+    const user = req.user!;
+    const commentId = newId('cmt');
+    const at = nowIso();
+    tx(db, () => {
+      db.prepare('INSERT INTO asset_comments (id, asset_id, who, text, created_at) VALUES (?, ?, ?, ?, ?)').run(commentId, id, user.name, body.text, at);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'commented', title: row.name, record: { type: 'asset', id }, companyId: row.company_id });
+    });
+    return rep.code(201).send({ item: { id: commentId, who: user.name, text: body.text, at } });
+  });
+
+  app.delete('/api/assets/:id/comments/:commentId', async (req, rep: FastifyReply) => {
+    const { id, commentId } = req.params as { id: string; commentId: string };
+    getAsset(db, id);
+    if (!run(db, 'DELETE FROM asset_comments WHERE id = ? AND asset_id = ?', commentId, id)) throw ApiError.notFound('Comment');
+    return rep.code(204).send();
+  });
+
+  /* ---------- expirations (derived from expiry fields) ---------- */
+  app.get('/api/expirations', async (req) => {
+    const q = parse(z.object({ days: z.coerce.number().int().min(0).max(3650).optional(), companyId: z.string().min(1).optional() }), req.query);
+    const args: string[] = [];
+    let where = 'WHERE af.expiry_date IS NOT NULL';
+    if (q.days !== undefined) { where += ' AND af.expiry_date BETWEEN ? AND ?'; args.push(todayIso(), addDays(todayIso(), q.days)); }
+    if (q.companyId) { where += ' AND a.company_id = ?'; args.push(q.companyId); }
+    const rows = all<{ asset_id: string; name: string; company_id: string | null; label: string; expiry_date: string }>(
+      db,
+      `SELECT af.asset_id, a.name, a.company_id, af.label, af.expiry_date FROM asset_fields af JOIN assets a ON a.id = af.asset_id ${where} ORDER BY af.expiry_date, a.name`,
+      ...args,
+    );
+    return {
+      items: rows.map((r) => ({
+        asset: r.asset_id,
+        assetName: r.name,
+        type: r.label,
+        date: r.expiry_date,
+        days: Math.round((Date.parse(r.expiry_date) - Date.parse(todayIso())) / 86400000),
+        companyId: r.company_id,
+        companyName: r.company_id ? companyName(db, r.company_id) : '',
+      })),
+    };
+  });
+
+  /* ---------- CSV ---------- */
+  app.post('/api/companies/:cid/assets/import', async (req) => {
+    const { cid } = req.params as { cid: string };
+    const body = parse(z.object({ layoutId: z.string().min(1, 'Choose a layout'), csv: z.string().min(1, 'Paste CSV text') }), req.body);
+    getCompany(db, cid);
+    const layout = layoutFields(db, body.layoutId);
+    const rows = parseCsv(body.csv);
+    if (rows.length < 2) throw ApiError.badRequest('Paste a header row and at least one data row', { csv: 'Paste a header row and at least one data row' });
+    const head = rows[0]!.map((h) => h.trim().toLowerCase());
+    if (!head.includes('name')) throw ApiError.badRequest('The header row needs a "name" column', { csv: 'The header row needs a "name" column' });
+    const byLabel = new Map(layout.fields.map((f) => [f.label.toLowerCase(), f]));
+    const shown = new Map<string, string>();
+    head.forEach((h, j) => shown.set(h, rows[0]![j] ?? h));
+    const problems: Record<string, string> = {};
+    const parsed: Array<{ name: string; values: Array<{ fieldId: string; value: string }> }> = [];
+    rows.slice(1).forEach((r, i) => {
+      const cells = new Map<string, string>();
+      head.forEach((h, j) => cells.set(h, (r[j] ?? '').trim()));
+      const name = cells.get('name') ?? '';
+      if (!name) return;
+      const values: Array<{ fieldId: string; value: string }> = [];
+      for (const [h, v] of cells) {
+        if (h === 'name' || !v) continue;
+        const f = byLabel.get(h);
+        if (!f) continue;
+        try { coerceFieldValue(f, v); } catch (e) { problems[`row${i + 2}.${shown.get(h) ?? h}`] = (e as Error).message; }
+        values.push({ fieldId: f.id, value: v });
+      }
+      parsed.push({ name, values });
+    });
+    if (Object.keys(problems).length) throw ApiError.badRequest('Some rows do not match the layout', problems);
+    if (!parsed.length) throw ApiError.badRequest('No rows with a name were found', { csv: 'No rows with a name were found' });
+    const user = req.user!;
+    const now = nowIso();
+    tx(db, () => {
+      for (const p of parsed) {
+        const id = newId('ast');
+        db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, cid, layout.id, p.name, now, now, user.name);
+        storeFields(db, id, layout, p.values);
+      }
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'imported', title: `${parsed.length} ${layout.name} rows`, companyId: cid });
+    });
+    return { imported: parsed.length };
+  });
+
+  app.get('/api/companies/:cid/assets/:layoutId/export.csv', async (req, rep: FastifyReply) => {
+    const { cid, layoutId } = req.params as { cid: string; layoutId: string };
+    const company = getCompany(db, cid);
+    const layout = layoutFields(db, layoutId);
+    const valueFields = layout.fields.map((f) => f.label);
+    const rows = all<{ id: string }>(db, 'SELECT id FROM assets WHERE company_id = ? AND layout_id = ? ORDER BY name COLLATE NOCASE', cid, layoutId)
+      .map((r) => [getAsset(db, r.id).name, ...assetFieldValues(db, r.id, layout.fields.map((f) => f.id))]);
+    const csv = toCsv([['name', ...valueFields], ...rows]);
+    return rep.code(200).headers({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${slugify(company.name)}-${slugify(layout.name)}.csv"` }).send(csv);
+  });
+};
+
+function assetFieldValues(db: DB, assetId: string, fieldIds: string[]): string[] {
+  const byId = new Map(all<{ field_id: string | null; value: string }>(db, 'SELECT field_id, value FROM asset_fields WHERE asset_id = ?', assetId).map((r) => [r.field_id, r.value]));
+  return fieldIds.map((id) => byId.get(id) ?? '');
+}
+
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1) + n * 86400000);
+  return t.toISOString().slice(0, 10);
+}
+
+function slugify(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'export';
+}
+
+export default routes;
