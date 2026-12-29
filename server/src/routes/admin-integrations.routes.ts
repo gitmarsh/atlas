@@ -8,7 +8,9 @@ import { logActivity } from '../records.js';
 import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
+import { previewPasswords, syncState } from '../integrations/password-sync.js';
 import { runSyncs } from '../integrations/sync.js';
+import { ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
 import {
@@ -43,11 +45,12 @@ function getRow(db: DB, id: string): IntegrationRow {
 const integrations: RoutePlugin = (app, ctx) => {
   requireAdmin(app);
   const db = ctx.db;
+  const listed = (r: IntegrationRow) => ({ ...integrationJson(db, r), ...(r.provider === 'bitwarden' ? { passwordSync: syncState(db, r.id) } : {}) });
 
   app.get('/api/admin/integrations/providers', async () => ({ items: PROVIDERS }));
 
   app.get('/api/admin/integrations', async () => ({
-    items: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((r) => integrationJson(db, r)),
+    items: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((r) => listed(r)),
     providers: PROVIDERS,
   }));
 
@@ -65,13 +68,13 @@ const integrations: RoutePlugin = (app, ctx) => {
       ).run(id, name, body.provider, body.companyId ?? null, 'active', JSON.stringify(body.config ?? {}), encryptCredentials(credentials), body.schedule ?? 'daily', created);
       logActivity(db, { actorUserId: req.user!.id, action: 'created integration', title: name });
     });
-    return rep.code(201).send(integrationJson(db, getRow(db, id)));
+    return rep.code(201).send(listed(getRow(db, id)));
   });
 
   app.get('/api/admin/integrations/:id', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
     const runs = all<RecordRow>(db, 'SELECT * FROM integration_runs WHERE integration_id = ? ORDER BY started_at DESC LIMIT 20', row.id).map(runJson);
-    return { ...integrationJson(db, row), runs };
+    return { ...listed(row), runs };
   });
 
   app.put('/api/admin/integrations/:id', async (req) => {
@@ -99,7 +102,7 @@ const integrations: RoutePlugin = (app, ctx) => {
         next.name, next.provider, next.company_id, next.status, next.config, next.credentials, next.schedule, next.last_error, next.next_run, id);
       logActivity(db, { actorUserId: req.user!.id, action: 'updated integration', title: next.name });
     });
-    return integrationJson(db, getRow(db, id));
+    return listed(getRow(db, id));
   });
 
   app.delete('/api/admin/integrations/:id', async (req) => {
@@ -146,10 +149,23 @@ const integrations: RoutePlugin = (app, ctx) => {
 
   app.put('/api/admin/integrations/:id/sources', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder', 'organization']), id: z.string(), companyId: z.string().min(1).nullable(), create: z.boolean().optional() })).max(5000) }), req.body);
+    const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder', 'organization']), id: z.string(), companyId: z.string().min(1).nullable(), create: z.boolean().optional(), home: z.boolean().optional() })).max(5000) }), req.body);
     mapSources(db, row.id, body.items, req.user!);
     logActivity(db, { actorUserId: req.user!.id, action: 'changed the client mapping of', title: row.name });
     return { items: sourcesJson(db, row.id) };
+  });
+
+  /* What the next sync of a Bitwarden connection would do, with these settings instead of the saved ones. */
+  app.post('/api/admin/integrations/:id/preview', async (req) => {
+    const row = getRow(db, (req.params as { id: string }).id);
+    if (row.provider !== 'bitwarden') throw ApiError.badRequest('Only a Bitwarden connection has a preview');
+    const missing = missingCredentials(row.provider, contextFor(row).credentials);
+    if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
+    const body = parse(z.object({ push: z.boolean().optional(), sendNew: z.boolean().optional() }), req.body ?? {});
+    try { return await previewPasswords(db, { ...row, status: 'active', config: JSON.stringify({ ...contextFor(row).config, ...body }) }); } catch (e) {
+      if (e instanceof ConnectError) throw new ApiError(502, 'bitwarden', e.message);
+      throw e;
+    }
   });
 
   app.get('/api/admin/integrations/:id/objects', async (req) => {

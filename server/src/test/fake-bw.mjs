@@ -18,9 +18,11 @@ if (cmd === 'login') { if (process.env.BW_CLIENTSECRET !== 'api-secret') reply(f
 if (!existsSync(logged)) reply(false, 'You are not logged in.');
 if (cmd === 'unlock') process.env.BW_PASSWORD === v.password ? reply(true, { raw: 'session' }) : reply(false, 'Cryptography error, The decryption operation failed');
 if (process.env.BW_SESSION !== 'session') reply(false, 'Vault is locked.');
+if (v.offline) reply(false, 'request to https://vault.example failed, reason: connect ECONNREFUSED');
 if (cmd === 'sync') reply(true, {});
 if (cmd === 'list') reply(true, { object: 'list', data: v[what] });
 const at = v.items.findIndex((i) => i.id === id);
+if (cmd === 'create' && v.full) reply(false, 'You do not have permission to create items here.');
 if (cmd === 'create') { const item = { ...input(), id: `new-${v.items.length}`, revisionDate: stamp() }; v.items.push(item); reply(true, item); }
 if (at < 0) reply(false, 'Not found.');
 if (cmd === 'get') reply(true, v.items[at]);

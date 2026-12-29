@@ -212,6 +212,9 @@ ul { margin: 0; padding: 0; list-style: none; }
 .portal .rich { max-width: none; } .portal .rich > :first-child { margin-top: 0; }
 .portal__fields { display: grid; grid-template-columns: minmax(120px, 30%) 1fr; gap: 8px 16px; margin: 0; } .portal__fields dt { color: var(--text-muted); font-size: var(--fs-sm); } .portal__fields dd { margin: 0; overflow-wrap: anywhere; }
 .portal__dialog { width: min(440px, 92vw); padding: 24px; color: var(--text); } .portal__dialog::backdrop { background: var(--scrim); }
+.modal .data thead th { position: static; }
+.banner--warn { border-color: var(--danger); } .banner--warn > .icon, .warn { color: var(--danger); } .btn--sm { min-height: 28px; padding: 2px var(--s2); margin-top: var(--s1); font-size: var(--fs-sm); }
+.peek { margin: var(--s2) 0; padding: var(--s2) var(--s3); } .peek summary { cursor: pointer; } .peek ul { margin: var(--s2) 0 0; max-height: 220px; overflow: auto; } .modal__body h3 + .peek { margin-top: var(--s2); } .peek + h3 { margin-top: var(--s4); }
 .banner--gold { border-color: var(--gold); } .banner--gold > .icon { color: var(--gold); }
 .stars { color: var(--gold); letter-spacing: 1px; } .stars span { color: var(--border-strong); }
 .board { margin: 0; padding: 8px 16px; list-style: none; }

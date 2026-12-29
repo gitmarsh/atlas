@@ -5,7 +5,7 @@ import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
 
 export type SourceKind = 'collection' | 'folder' | 'organization';
-export interface SourceRow { integration_id: string; kind: SourceKind; external_id: string; organization_id: string | null; name: string; items: number; client_id: string | null }
+export interface SourceRow { integration_id: string; kind: SourceKind; external_id: string; organization_id: string | null; name: string; items: number; client_id: string | null; is_home: number }
 export interface SourceInput { kind: SourceKind; id: string; name: string; items: number; organizationId?: string | null }
 
 export function sources(db: DB, integrationId: string): SourceRow[] {
@@ -33,11 +33,11 @@ export function sourcesJson(db: DB, integrationId: string) {
   const companies = all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => ({ id: c.id, key: norm(c.name) }));
   return sources(db, integrationId).map((s) => {
     const parts = s.kind === 'organization' ? [norm(s.name)] : s.name.split('/').map(norm);
-    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? null };
+    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, ...(s.kind === 'organization' ? {} : { home: s.is_home === 1 }), suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? null };
   });
 }
 
-export interface Mapping { kind: string; id: string; companyId: string | null; /** Create a client named like the source. */ create?: boolean }
+export interface Mapping { kind: string; id: string; companyId: string | null; /** Create a client named like the source. */ create?: boolean; /** Passwords of the client that are made in Atlas go here. */ home?: boolean }
 
 export function mapSources(db: DB, integrationId: string, items: Mapping[], user: { id: string; name: string }): void {
   tx(db, () => {
@@ -46,6 +46,7 @@ export function mapSources(db: DB, integrationId: string, items: Mapping[], user
       if (!source) throw ApiError.notFound(i.kind === 'organization' ? 'Organization' : 'Collection');
       if (i.companyId && !one(db, 'SELECT id FROM companies WHERE id = ?', i.companyId)) throw ApiError.notFound('Company');
       const client = i.create ? createClient(db, source.name, user) : i.companyId;
+      if (i.home !== undefined) run(db, 'UPDATE integration_sources SET is_home = ? WHERE integration_id = ? AND kind = ? AND external_id = ?', i.home && client ? 1 : 0, integrationId, i.kind, i.id);
       if (client === source.client_id) continue;
       run(db, 'UPDATE integration_sources SET client_id = ? WHERE integration_id = ? AND kind = ? AND external_id = ?', client, integrationId, i.kind, i.id);
       // A new client is a fresh start: assets deleted under the old one may be imported again.

@@ -5,6 +5,7 @@ import { logActivity } from '../records.js';
 import { checkSomePasswords } from '../slices/pwned.js';
 import { adapterFor } from './adapters/index.js';
 import { PROVIDERS } from './providers.js';
+import { retryWaiting, wantsRun } from './password-sync.js';
 import { contextFor, missingCredentials, nextRun, runJson, type IntegrationRow } from './runner.js';
 
 const KEEP_RUNS = 50;
@@ -74,7 +75,7 @@ export async function runDue(db: DB, now = Date.now()): Promise<number> {
   for (const row of all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at')) {
     const at = nextRun(row);
     // A connection that never ran is due at once; comparing two readings of the clock could say "not yet".
-    if (!at || (row.last_run_at && Date.parse(at) > now) || running.has(row.id)) continue;
+    if (!at || (row.last_run_at && Date.parse(at) > now && !wantsRun(row.id)) || running.has(row.id)) continue;
     n++;
     await runSyncs(db, row, null).catch((e: Error) => run(db, "UPDATE integrations SET last_run_at = ?, last_error = ?, status = 'error' WHERE id = ?", nowIso(), e.message, row.id));
   }
@@ -88,6 +89,6 @@ export function startScheduler(db: DB, everyMs = 60_000): NodeJS.Timeout {
   return setInterval(() => {
     if (busy) return;
     busy = true;
-    void runDue(db).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
+    void runDue(db).then(() => retryWaiting(db)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
   }, everyMs).unref();
 }

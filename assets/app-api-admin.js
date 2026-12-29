@@ -8,7 +8,7 @@
   var remote = function () { return !!A.remote; };
   var S = { items: null, providers: [], error: null, busy: {}, expanded: null };
   var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets' };
-  var SCHEDULE = [['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
+  var SCHEDULE = [['quarter', 'Every 15 minutes'], ['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
   var STATUS = { active: 'Active', paused: 'Paused', error: 'Error' };
   /* Providers whose collections or organizations are mapped to clients. */
   var MAPPED = { bitwarden: { from: 'In Bitwarden', none: 'No collections found yet.', item: 'login', note: W('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.') },
@@ -59,7 +59,7 @@
       columns: [
         { key: 'name', label: 'Name', html: function (i) { return '<span class="with-logo">' + A.providerLogo(i.provider, true) + '<span><strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p></span></span>'; } },
         { key: 'company', label: 'Scope', low: 2, html: function (i) { return i.companyId ? esc(companyName(i.companyId) || W('Removed client')) : '<span class="muted">Whole workspace</span>'; } },
-        { key: 'status', label: 'Status', html: statusPill },
+        { key: 'status', label: 'Status', html: function (i) { return statusPill(i) + A.bw.state(i); } },
         { key: 'schedule', label: 'Schedule', low: 1, get: function (i) { return label(SCHEDULE, i.schedule); } },
         { key: 'lastRunAt', label: 'Last run', html: function (i) { return when(i.lastRunAt) + (i.lastError ? '<p class="small muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.lastError) + '">' + esc(i.lastError) + '</p>' : ''); } },
         { key: 'next', label: 'Next run', low: 1, get: function (i) { return when(i.next); } },
@@ -68,7 +68,7 @@
           var busy = S.busy[i.id];
           var one = function (ic, text, what, off) { return '<button type="button" class="menu__item' + (what === 'int-del' ? ' menu__item--danger' : '') + '" data-act="' + what + '" ' + ref(i.id) + (off ? ' disabled' : '') + '>' + icon(ic, 'icon--sm') + esc(text) + '</button>'; };
           return '<span class="btn-group">' + act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') + A.menu('int-' + i.id, icon('more', 'icon--sm'), 'class="btn btn--ghost btn--icon" aria-label="More for ' + esc(i.name) + '"',
-            one('edit', 'Edit', 'int-edit') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
+            one('edit', 'Edit', 'int-edit') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
         } }
       ] });
     var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
@@ -121,7 +121,7 @@
   function connectForm(existing, code) {
     var p = existing ? provider(existing.provider) : provider(code), n = !existing;
     if (!p) { A.toast('Unknown provider'); return; }
-    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: 'daily' };
+    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: p.code === 'bitwarden' ? 'quarter' : 'daily' };
     var scope = [['', 'Whole workspace']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
     var auth = p.auth.fields.map(function (f) {
       var saved = !n && !existing.missingCredentials.includes(f.key);
@@ -134,17 +134,18 @@
         field(p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl, list: p.regions ? 'regions' : '' }) +
         (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and only the “Monitoring” scope.</p>' : '') +
         (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
-        (p.code === 'bitwarden' ? '<label class="check"><input type="checkbox" name="push"' + (!n && (existing.config || {}).push ? ' checked' : '') + '> Let Atlas change Bitwarden: edits, new passwords and deletes made here are written back</label>' +
-          note(W('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.')) : '') +
         (p.code === 'ninjaone' ? field('Custom fields to copy', 'customFields', (n ? {} : existing.config || {}).customFields || '', { placeholder: 'Asset tag, Purchase date', hint: 'Names, separated by commas. Encrypted fields are never copied' }) : '') +
-        field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE }) +
+        (p.code === 'bitwarden' ? field('Direction', 'push', !n && (existing.config || {}).push ? 'both' : '', { type: 'select', options: [['', 'From Bitwarden to Atlas'], ['both', 'Both ways']], hint: 'Both ways: edits, new passwords and deletes in Atlas also happen in Bitwarden' }) : '') +
+        field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden'; }) }) +
+        (p.code === 'bitwarden' ? note(W('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.')) : '') +
         (n ? '' : '<label class="check"><input type="checkbox" name="clearCredentials"> Remove the saved credentials</label>') +
         note(n ? 'Credentials are encrypted on the server and never shown again. Use “Test” to check them.' : 'Leave a field empty to keep its stored value.'),
       onSubmit: function (v) {
         if (!v.name.trim()) return false;
         var config = Object.assign({}, n ? {} : existing.config); delete config.baseUrl;
         if (v.baseUrl.trim()) config.baseUrl = v.baseUrl.trim();
-        if (p.code === 'bitwarden') config.push = !!v.push;
+        if (p.code === 'bitwarden') { config.push = !!v.push; if (!v.push) delete config.sendNew; }
+        var turned = p.code === 'bitwarden' && v.push && !n && !(existing.config || {}).push;
         if (p.code === 'ninjaone') config.customFields = v.customFields.trim();
         var body = { name: v.name.trim(), companyId: v.companyId || null, config: config, schedule: v.schedule };
         var creds = {}, any = false;
@@ -152,7 +153,7 @@
         if (any) body.credentials = creds;
         if (v.clearCredentials) body.clearCredentials = true;
         var req = n ? Api.post(I, Object.assign({ provider: p.code }, body)) : Api.put(I + '/' + encodeURIComponent(existing.id), body);
-        Api.try(req, n ? 'Connected ' + p.name : 'Saved ' + v.name.trim()).then(function (r) { if (r) { A.closeModal(); return refreshed(); } });
+        Api.try(req, n ? 'Connected ' + p.name : 'Saved ' + v.name.trim()).then(function (r) { if (r) { A.closeModal(); return refreshed().then(function () { if (turned && find(r.id)) preview(find(r.id)); }); } });
         return false;
       } });
   }
@@ -177,22 +178,32 @@
       A.modal({ title: 'Objects · ' + i.name, cancel: 'Close', body: body + note(W('Pulled objects wait here until they are mapped onto clients and records (next phase).')) });
     }, function (e) { A.toast(e.message); });
   }
+  function preview(i) {
+    A.bw.preview(i, function (sendNew) {
+      if (sendNew === undefined) return sync(i);
+      Api.try(Api.put(I + '/' + encodeURIComponent(i.id), { config: Object.assign({}, i.config, { sendNew: sendNew }) }), sendNew ? null : 'New passwords stay in Atlas').then(function (r) { if (!r) return; if (sendNew) sync(r); else refreshed(); });
+    });
+  }
   /* Which client each Bitwarden collection or folder, or NinjaOne organization, belongs to. */
   function mapModal(i) {
-    var m = MAPPED[i.provider], orgs = i.provider !== 'bitwarden';
+    var m = MAPPED[i.provider], orgs = i.provider !== 'bitwarden', homes = !orgs && (i.config || {}).push;
     Api.get(I + '/' + encodeURIComponent(i.id) + '/sources').then(function (r) {
       var items = r.items || [], clients = (A.db.companies || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
       if (!items.length) { A.modal({ title: W('Clients · ') + i.name, cancel: 'Close', body: '<div class="empty"><p>' + m.none + ' Press “Sync now” first.</p></div>' }); return; }
       var none = i.companyId ? companyName(i.companyId) + ' (the whole connection)' : 'Do not import';
+      var clientOf = function (s) { return s.companyId || s.suggestedCompanyId || ''; };
+      var alone = function (s) { return !!clientOf(s) && items.filter(function (x) { return clientOf(x) === clientOf(s); }).length === 1; }; /* a client's only collection is where its new passwords go */
       var row = function (s, n) {
-        var cur = s.companyId || s.suggestedCompanyId || '';
+        var cur = clientOf(s);
         return '<tr><td>' + icon(orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.items + ' ' + (s.items === 1 || !m.items ? m.item + (s.items === 1 ? '' : 's') : m.items) + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
-          clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td></tr>';
+          clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td>' + (homes ? '<td><label class="check"><input type="checkbox" name="home' + n + '"' + (s.home || alone(s) ? ' checked' : '') + '><span class="sr-only">New passwords go to ' + esc(s.name) + '</span></label></td>' : '') + '</tr>';
       };
-      A.modal({ title: W('Clients · ') + i.name, submit: 'Save and sync', body: (orgs && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + W('</th><th>Client in Atlas</th></tr></thead><tbody>') + items.map(row).join('') + '</tbody></table></div>' +
-          note(m.note),
+      A.modal({ title: W('Clients · ') + i.name, submit: 'Save and sync', body: (orgs && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + W('</th><th>Client in Atlas</th>') + (homes ? '<th>New ones go here</th>' : '') + '</tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
+          note(m.note + (homes ? W(' New passwords made in Atlas go to the client’s collection. Tick one where a client has several.') : '')),
         onSubmit: function (v) {
-          var body = { items: items.map(function (s, n) { var c = v['src' + n]; return c === '+' ? { kind: s.kind, id: s.id, companyId: null, create: true } : { kind: s.kind, id: s.id, companyId: c || null }; }) };
+          var taken = {}, twice = homes && items.some(function (s, n) { var c = v['src' + n]; if (!c || !v['home' + n]) return false; if (taken[c]) return true; taken[c] = 1; return false; });
+          if (twice) { A.toast(W('Tick only one collection per client'), true); return false; }
+          var body = { items: items.map(function (s, n) { var c = v['src' + n]; return c === '+' ? { kind: s.kind, id: s.id, companyId: null, create: true } : Object.assign({ kind: s.kind, id: s.id, companyId: c || null }, homes ? { home: !!v['home' + n] } : {}); }) };
           Api.try(Api.put(I + '/' + encodeURIComponent(i.id) + '/sources', body), null).then(function (r2) { if (r2) { A.closeModal(); sync(i, null, true); } });
           return false;
         } });
@@ -212,7 +223,7 @@
   }
 
   /* ---------- actions ---------- */
-  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
   function handles(act, el) {
     if (!remote()) return false;
     if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
@@ -236,6 +247,8 @@
         break;
       case 'int-sync': i = find(d('id')); if (i && !S.busy[i.id]) sync(i); break;
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
+      case 'int-preview': i = find(d('id')); if (i) preview(i); break;
+      case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;
       case 'int-map-create':
         Array.prototype.forEach.call(document.querySelectorAll('#modal-form select'), function (s) { if (!s.value && s.querySelector('option[value="+"]')) s.value = '+'; });
         break;

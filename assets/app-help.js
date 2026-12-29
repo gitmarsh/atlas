@@ -22,6 +22,7 @@
       ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
       ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
       [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
+      ['Keep passwords the same in Atlas and Bitwarden', 'Edit the Bitwarden connection under ' + to('#/admin/integrations', 'Integrations') + ' and choose “Both ways”. Atlas first shows what would happen. When somebody changes the same password on both sides, the password asks which version stays.', 1],
       ['Connect NinjaOne, Bitwarden, Microsoft 365 and others', 'Under ' + to('#/admin/integrations', 'Integrations') + W(', connect the provider, then choose which of its customers is which client. Nothing is imported before that.'), 1],
       ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],
       ['Back up Atlas', 'Under ' + to('#/admin/export', 'Export Data') + ', give Atlas an S3 bucket. Keep a copy of the server’s ATLAS_SECRET somewhere else: without it a backup cannot be read.', 1],
