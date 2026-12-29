@@ -358,10 +358,10 @@
   }
   function importPage() {
     var tpl = function (k, label) { return '<button type="button" class="btn" data-act="tpl" data-key="' + esc(k) + '">' + icon('file', 'icon--sm') + esc(label) + '</button>'; };
-    return adminHead('import', btn('Import', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' +
+    return adminHead('import', btn('Import CSV', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring a Hudu over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.huduCard ? A.huduCard() : '') +
       '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
       '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
-      '<p class="note">Each template downloads a CSV with the right header row. “Import” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
+      '<p class="note">Each template downloads a CSV with the right header row. “Import CSV” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
   }
   function exportPage() {
     var row = function (title, text, button) { return '<section class="card"><div class="line" style="border:0;align-items:flex-start"><div><h2 style="margin-bottom:4px">' + title + '</h2><p class="muted">' + text + '</p></div><div class="btn-group">' + button + '</div></div></section>'; };
