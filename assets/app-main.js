@@ -1,0 +1,366 @@
+/* Router, rendering and every interaction (clicks, forms, keyboard). */
+(function () {
+  'use strict';
+  var A = window.App, V = A.views, UI = A.ui, esc = A.esc;
+  var root, CUR = null, navigated = true;
+
+  /* ---------- routing ---------- */
+  function route() {
+    var h = location.hash.replace(/^#/, '') || '/dashboard', i = h.indexOf('?');
+    if (i >= 0) h = h.slice(0, i);
+    return h.split('/').filter(Boolean).map(decodeURIComponent);
+  }
+  function go(hash) { if (location.hash === hash) A.render(); else location.hash = hash; }
+  function recordOf(p) {
+    if (p[0] === 'a' && p[1]) return { type: 'asset', id: p[1] };
+    if (p[0] === 'passwords' && p[1]) return { type: 'password', id: p[1] };
+    if (p[0] === 'kba' && p[1]) return { type: 'article', id: p[1] };
+    if (p[0] === 'c' && p[1] && !p[2]) return { type: 'company', id: p[1] };
+    return null;
+  }
+  function dispatch(p) {
+    switch (p[0]) {
+      case 'login': return V.login(p[1]);
+      case 'dashboard': return V.dashboard();
+      case 'c':
+        if (!p[1]) return V.clients();
+        var c = A.company(p[1]);
+        if (!c) return { nav: 'c', title: 'Not found', html: '<div class="page"><div class="card"><div class="empty"><h2>Client not found</h2><p><a href="#/c">Back to clients</a></p></div></div></div>' };
+        return p[2] ? V.clientSection(c, p[2], p[3]) : V.clientHome(c);
+      case 'a': return V.asset(p[1]);
+      case 'passwords': return V.password(p[1]);
+      case 'processes': return V.process(p[1]);
+      case 'racks': return V.rack(p[1]);
+      case 'websites': return V.website(p[1]);
+      case 'networks': return V.network(p[1]);
+      case 'kba': return p[1] ? V.article(p[1]) : V.kb();
+      case 'global': return V.global(p[1], p[2]);
+      case 'vault': return V.vault();
+      case 'admin': return V.admin(p[1]);
+      case 'search': return V.search();
+      default: return V.dashboard();
+    }
+  }
+  A.render = function () {
+    var p = route();
+    if (!A.signedIn() && p[0] !== 'login') { location.hash = '#/login'; return; }
+    if (A.signedIn() && p[0] === 'login') { location.hash = '#/dashboard'; return; }
+    if (navigated) {
+      var r = recordOf(p);
+      if (r && A.info(r.type, r.id)) A.visit(r.type, r.id);
+      UI.mobileNav = false; UI.search.q = ''; UI.search.idx = -1;
+    }
+    var view = dispatch(p);
+    var ae = document.activeElement, fid = ae && ae.id, pos = null;
+    try { pos = ae && ae.selectionStart; } catch (e) {}
+    document.documentElement.setAttribute('data-theme', A.db.prefs.theme);
+    root.innerHTML = (view.bare ? '' : V.header(view.nav)) + view.html;
+    document.title = view.title + ' - ' + A.db.instance;
+    CUR = view.cur || null;
+    if (navigated) { window.scrollTo(0, 0); var af = root.querySelector('[autofocus]'); if (af) af.focus(); }
+    else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
+    navigated = false;
+  };
+
+  /* ---------- menus and header search ---------- */
+  function closeMenus() {
+    var open = document.querySelectorAll('.menu:not([hidden])');
+    for (var i = 0; i < open.length; i++) open[i].hidden = true;
+    var b = document.querySelectorAll('[data-menu][aria-expanded="true"]');
+    for (var j = 0; j < b.length; j++) b[j].setAttribute('aria-expanded', 'false');
+  }
+  function toggleMenu(btn) {
+    var m = document.getElementById('menu-' + btn.getAttribute('data-menu')); if (!m) return;
+    var open = m.hidden; closeMenus();
+    if (open) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+  }
+  function panel() { return document.getElementById('hpanel'); }
+  function openSearch() { var p = panel(); if (!p) return; p.innerHTML = V.searchPanel(); p.hidden = false; UI.search.idx = -1; }
+  function closeSearch() { var p = panel(); if (p) p.hidden = true; }
+  function moveSearch(d) {
+    var p = panel(); if (!p || p.hidden) return;
+    var items = p.querySelectorAll('.search-panel__body .menu__item'); if (!items.length) return;
+    UI.search.idx = (UI.search.idx + d + items.length) % items.length;
+    for (var i = 0; i < items.length; i++) items[i].classList.toggle('is-active', i === UI.search.idx);
+    items[UI.search.idx].scrollIntoView({ block: 'nearest' });
+  }
+
+  /* ---------- text helpers for forms ---------- */
+  function toText(html) {
+    var t = document.createElement('textarea');
+    t.innerHTML = String(html || '').replace(/<\/(p|li|h[1-6]|tr|div)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, '');
+    return t.value.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function toHtml(text) { return String(text || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>'; }).join(''); }
+  var HINT = '<p class="note">Saved in this browser only. Use “Reset demo data” in the account menu to start over.</p>';
+
+  /* ---------- create / edit forms ---------- */
+  function clientForm(c) {
+    var n = !c; c = c || { type: 'Client' };
+    A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
+      body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field('Client ID Number', 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
+        A.field('City', 'city', c.city) + A.field('State/Province', 'state', c.state) + A.field('Postal code', 'zip', c.zip) + A.field('Phone', 'phone', c.phone) + A.field('Fax', 'fax', c.fax) + A.field('Website', 'website', c.website) + HINT,
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        if (n) { c = { id: A.uid('c'), archived: false, created: A.now(), notes: '' }; A.db.companies.push(c); }
+        ['name', 'type', 'idNumber', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'website'].forEach(function (k) { c[k] = d[k].trim(); });
+        A.log(n ? 'created' : 'updated', c.name, { type: 'company', id: c.id, company: c.id }); A.save();
+        if (n) { navigated = true; location.hash = '#/c/' + c.id; }
+      } });
+  }
+  function assetForm(a, layoutId, cid) {
+    var n = !a, l = A.layout(n ? layoutId : a.layout) || { name: 'Asset' }, tpl;
+    if (n) {
+      var ex = A.db.assets.filter(function (x) { return x.layout === layoutId; })[0];
+      tpl = ex ? ex.fields.map(function (f) { return f.h ? { h: f.h } : { l: f.l, v: '', full: f.full, long: !!(f.full || f.html) }; }) : [{ l: 'Notes', v: '', full: 1, long: true }];
+    } else tpl = a.fields.map(function (f) { return f.h ? { h: f.h } : { l: f.l, v: f.html ? toText(f.html) : f.v, full: f.full, long: !!(f.full || f.html) }; });
+    A.modal({ title: n ? 'New ' + l.name : 'Edit ' + a.name, submit: n ? 'Create' : 'Save',
+      body: A.field('Name', 'name', n ? '' : a.name, { required: true }) + tpl.map(function (f, i) {
+        return f.h ? '<h3 style="margin:16px 0 8px">' + esc(f.h) + '</h3>' : A.field(f.l, 'f' + i, f.v, f.long ? { type: 'textarea' } : {});
+      }).join('') + HINT,
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        var fields = tpl.map(function (f, i) {
+          if (f.h) return { h: f.h };
+          var v = String(d['f' + i] || '').trim(), o = { l: f.l, v: v };
+          if (f.full) o.full = 1;
+          var old = !n && a.fields[i];
+          if (old && v === f.v) { if (old.html) o.html = old.html; if (old.href) o.href = old.href; }
+          else if (/^https?:\/\/\S+$/.test(v)) o.href = v;
+          return o;
+        });
+        if (n) { a = { id: A.uid('a'), company: cid, layout: layoutId, created: A.now(), createdBy: A.db.user.name, comments: [] }; A.db.assets.push(a); }
+        a.name = d.name.trim(); a.fields = fields; a.updated = A.now();
+        A.log(n ? 'created' : 'updated', a.name, { type: 'asset', id: a.id, company: a.company }); A.save();
+        if (n) { navigated = true; location.hash = '#/a/' + a.id; }
+      } });
+  }
+  function passwordForm(p, cid) {
+    var n = !p; p = p || {};
+    A.modal({ title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
+      body: A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', p.username) + A.field('URL', 'url', p.url) + A.field('Notes', 'notes', p.notes, { type: 'textarea' }) +
+        '<p class="note">There is deliberately no password field: the prototype never stores secret values.</p>',
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        if (n) { p = { id: A.uid('p'), company: cid }; A.db.passwords.push(p); }
+        p.name = d.name.trim(); p.username = d.username.trim(); p.url = d.url.trim(); p.notes = d.notes.trim();
+        A.log(n ? 'created' : 'updated', p.name, { type: 'password', id: p.id, company: p.company }); A.save();
+      } });
+  }
+  function articleForm(a, cid) {
+    var n = !a, before = n ? '' : toText(a.html); a = a || { folder: '' };
+    A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save',
+      body: A.field('Title', 'name', a.name, { required: true }) + A.field('Folder', 'folder', a.folder) + A.field('Content', 'body', before, { type: 'textarea' }) +
+        '<p class="note">Plain text only here; blank lines start a new paragraph. Editing the content replaces the original formatting.</p>',
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        if (n) { a = { id: A.uid('kb'), company: cid || '', created: A.now(), public: false, archived: false, html: '' }; A.db.articles.push(a); }
+        a.name = d.name.trim(); a.folder = d.folder.trim(); a.updated = A.now();
+        if (n || d.body.trim() !== before) a.html = toHtml(d.body);
+        A.log(n ? 'created' : 'updated', a.name, { type: 'article', id: a.id, company: a.company }); A.save();
+        if (n) { navigated = true; location.hash = '#/kba/' + a.id; }
+      } });
+  }
+  function websiteForm(cid) {
+    A.modal({ title: 'New Website', submit: 'Create', body: A.field('URL', 'name', 'https://', { required: true }) + A.field('Notes', 'notes', '', { type: 'textarea' }) + HINT,
+      onSubmit: function (d) {
+        if (!/^https?:\/\/\S+/.test(d.name.trim())) { A.toast('Enter a full address starting with http:// or https://'); return false; }
+        var w = { id: A.uid('w'), company: cid, name: d.name.trim(), notes: d.notes.trim(), status: '', monitored: '' };
+        A.db.websites.push(w); A.log('created', w.name, { type: 'website', id: w.id, company: cid }); A.save();
+      } });
+  }
+  function vaultForm() {
+    A.modal({ title: 'New Vault Entry', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field('Username', 'username', '') + A.field('Notes', 'notes', '', { type: 'textarea' }) +
+      '<p class="note">There is deliberately no password field: the prototype never stores secret values.</p>',
+      onSubmit: function (d) { if (!d.name.trim()) return false; A.db.vault.push({ id: A.uid('v'), name: d.name.trim(), username: d.username.trim(), notes: d.notes.trim() }); A.save(); } });
+  }
+  function flagForm(type, id) {
+    var i = A.info(type, id); if (!i) return;
+    A.modal({ title: 'Flag ' + i.name, submit: 'Add flag',
+      body: A.field('Flag', 'flag', A.db.flagTypes[0].id, { type: 'select', options: A.db.flagTypes.map(function (f) { return [f.id, f.name]; }) }) + A.field('Description', 'desc', '', { type: 'textarea' }),
+      onSubmit: function (d) {
+        A.db.flags.unshift({ id: A.uid('f'), type: type, record: id, flag: d.flag, desc: d.desc.trim(), by: A.db.user.name, date: A.now() });
+        A.log('flagged', i.name, { type: type, id: id, company: i.company && i.company.id }); A.save();
+      } });
+  }
+  function parentHash(i) {
+    if (i.type === 'company') return '#/c';
+    if (i.type === 'asset') return '#/c/' + i.rec.company + '/l/' + i.rec.layout;
+    if (i.type === 'password') return '#/c/' + i.rec.company + '/passwords';
+    if (i.type === 'article') return i.rec.company ? '#/c/' + i.rec.company + '/kb' : '#/kba';
+    return '#/dashboard';
+  }
+  function deleteRecord(type, id) {
+    var i = A.info(type, id); if (!i) return;
+    A.confirm('Permanent delete', 'Delete “' + i.name + '”? This removes it from the prototype data in this browser.', 'Delete', function () {
+      var back = parentHash(i);
+      if (type === 'company') ['assets', 'passwords', 'articles', 'processes', 'websites', 'networks', 'racks', 'photos'].forEach(function (k) { A.db[k] = A.db[k].filter(function (r) { return r.company !== id; }); });
+      A.removeRecord(type, id); A.log('deleted', i.name);
+      navigated = true; location.hash = back;
+    });
+  }
+  function favorite(type, id) { var on = A.toggleFav(type, id); A.toast(on ? 'Added to favorites' : 'Removed from favorites'); A.render(); }
+  function shortcuts() {
+    var row = function (k, t) { return '<div class="fields__row fields__row--full" style="grid-template-columns:140px 1fr;padding:8px 0"><dt>' + k + '</dt><dd>' + t + '</dd></div>'; };
+    A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
+      row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
+  }
+  function bulk(tableId, act) {
+    var ids = A.selected(tableId), db = A.db, st = A.tstate(tableId);
+    if (!ids.length) return;
+    var done = function () { st.sel = {}; A.save(); A.render(); };
+    if (act === 'archive-clients') { db.companies.forEach(function (c) { if (ids.indexOf(c.id) >= 0) c.archived = !c.archived; }); return done(); }
+    if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
+    if (act === 'archive-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = true; }); A.toast(ids.length + ' archived'); return done(); }
+    A.confirm('Delete ' + ids.length + ' selected', 'This removes the selected items from the prototype data in this browser.', 'Delete', function () {
+      if (act === 'del-flags') db.flags = db.flags.filter(function (f) { return ids.indexOf(f.id) < 0; });
+      else if (act === 'del-vault') db.vault = db.vault.filter(function (v) { return ids.indexOf(v.id) < 0; });
+      else if (act.indexOf('del:') === 0) ids.forEach(function (id) { A.removeRecord(act.slice(4), id); });
+      else if (A.extraBulk) A.extraBulk(act, ids);
+      st.sel = {}; A.save();
+    });
+  }
+
+  /* ---------- clicks ---------- */
+  function onClick(e) {
+    var mb = e.target.closest('[data-menu]');
+    if (mb) { e.preventDefault(); toggleMenu(mb); return; }
+    if (!e.target.closest('.menu')) closeMenus();
+    if (!e.target.closest('#hsearch')) closeSearch();
+    var el = e.target.closest('[data-act]'); if (!el) return;
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
+    var act = el.getAttribute('data-act'), d = function (k) { return el.getAttribute('data-' + k); }, db = A.db, st;
+    switch (act) {
+      case 'demo': e.preventDefault(); closeMenus(); A.demo(d('what')); break;
+      case 'modal-back': if (e.target === el) A.closeModal(); break;
+      case 'modal-close': A.closeModal(); break;
+      case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
+      case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
+      case 'signout': A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
+      case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
+      case 'shortcuts': closeMenus(); shortcuts(); break;
+      case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
+      case 's-chip': UI.search[d('key')] = !UI.search[d('key')]; if (d('key') === 'museum' && UI.search.museum) A.toast('The museum holds no archived records in this prototype.'); openSearch(); break;
+      case 's-adv': UI.adv.q = UI.search.q; closeSearch(); break;
+      case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
+      case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
+      case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
+      case 'aside-toggle': db.prefs.asideHidden = !db.prefs.asideHidden; A.save(); A.render(); break;
+      case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
+      case 'fav': closeMenus(); favorite(d('type'), d('id')); break;
+      case 'flag-add': flagForm(d('type'), d('id')); break;
+      case 'flag-del': db.flags = db.flags.filter(function (f) { return f.id !== d('id'); }); A.save(); A.render(); break;
+      case 'rec-del': closeMenus(); deleteRecord(d('type'), d('id')); break;
+      case 'rec-edit':
+        var i = A.info(d('type'), d('id')); if (!i) break;
+        if (i.type === 'company') clientForm(i.rec); else if (i.type === 'asset') assetForm(i.rec); else if (i.type === 'password') passwordForm(i.rec); else if (i.type === 'article') articleForm(i.rec);
+        break;
+      case 'new-client': clientForm(null); break;
+      case 'new-asset': e.preventDefault(); assetForm(null, d('layout'), d('company')); break;
+      case 'new-password': e.preventDefault(); passwordForm(null, d('company')); break;
+      case 'new-article': e.preventDefault(); articleForm(null, d('company')); break;
+      case 'new-website': e.preventDefault(); websiteForm(d('company')); break;
+      case 'new-vault': vaultForm(); break;
+      case 'comment-add':
+        var a = A.asset(d('id')); if (!a) break;
+        A.modal({ title: 'New comment', submit: 'Add', body: A.field('Comment', 'text', '', { type: 'textarea', required: true }),
+          onSubmit: function (f) { if (!f.text.trim()) return false; a.comments.unshift({ who: db.user.name, text: f.text.trim(), at: A.now() }); A.save(); } });
+        break;
+      case 'copy':
+        var text = d('text');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { A.toast('Copied'); }, function () { A.toast('Copy was blocked by the browser'); });
+        else A.toast('Copy is not available in this browser');
+        break;
+      case 'reveal': UI.reveal[d('id')] = !UI.reveal[d('id')]; A.render(); break;
+      case 't-sort': st = A.tstate(d('table')); if (st.sort === d('key')) st.dir = -st.dir; else { st.sort = d('key'); st.dir = 1; } A.render(); break;
+      case 't-filters': st = A.tstate(d('table')); st.open = !st.open; A.render(); break;
+      case 't-clear': st = A.tstate(d('table')); st.filters = {}; st.q = ''; st.alpha = ''; A.render(); break;
+      case 't-alpha': A.tstate(d('table')).alpha = d('key'); A.render(); break;
+      case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
+      case 't-bulk': bulk(d('table'), d('key')); break;
+      case 'adv-tab': UI.adv.tab = d('key'); A.render(); break;
+      case 'adv-clear': UI.adv.comp = false; UI.adv.layout = ''; UI.adv.ctype = ''; A.render(); break;
+      default: if (A.extraClick) A.extraClick(act, el, e);
+    }
+  }
+
+  /* ---------- change / input / submit / keys ---------- */
+  function onChange(e) {
+    var el = e.target, act = el.getAttribute && el.getAttribute('data-act'); if (!act) return;
+    var t = el.getAttribute('data-table'), k = el.getAttribute('data-key'), db = A.db, st = t && A.tstate(t);
+    switch (act) {
+      case 't-col':
+        var hidden = (db.prefs.cols[t] || []).filter(function (x) { return x !== k; });
+        if (!el.checked) hidden.push(k);
+        db.prefs.cols[t] = hidden; A.save(); A.render(); break;
+      case 't-filter': st.filters[k] = el.value; A.render(); break;
+      case 't-row': st.sel[k] = el.checked; A.render(); break;
+      case 't-all':
+        var boxes = document.querySelectorAll('[data-act="t-row"][data-table="' + t + '"]');
+        for (var i = 0; i < boxes.length; i++) st.sel[boxes[i].getAttribute('data-key')] = el.checked;
+        A.render(); break;
+      case 'proc-task':
+        var p = A.find(db.processes, el.getAttribute('data-id')); if (!p) break;
+        p.done = p.done || {}; p.done[k] = el.checked; A.save(); A.render(); break;
+      case 'adv-comp': UI.adv.comp = el.checked; A.render(); break;
+      case 'adv-ctype': UI.adv.ctype = el.value; A.render(); break;
+      case 'adv-layout': UI.adv.layout = el.value; if (el.value) UI.adv.tab = 'asset'; A.render(); break;
+      case 'demo-check': el.checked = false; A.demo(el.getAttribute('data-what')); break;
+      default: if (A.extraChange) A.extraChange(act, el);
+    }
+  }
+  function onInput(e) {
+    var el = e.target;
+    if (el.id === 'hq') { UI.search.q = el.value; openSearch(); return; }
+    var act = el.getAttribute && el.getAttribute('data-act');
+    if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
+    else if (act === 'adv-q') { UI.adv.q = el.value; A.render(); }
+    else if (act && A.extraInput) A.extraInput(act, el);
+  }
+  function onSubmit(e) {
+    var f = e.target; e.preventDefault();
+    if (f.id === 'modal-form') A.submitModal(f);
+    else if (f.id === 'login-email') { navigated = true; location.hash = '#/login/password'; }
+    else if (f.id === 'login-pass') {
+      A.setSignedIn(true); A.log('signed in', A.db.user.name); navigated = true; location.hash = '#/dashboard';
+    }
+  }
+  function onKey(e) {
+    var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName), modal = document.getElementById('modal-form');
+    if (e.key === 'Escape') {
+      if (modal) { A.closeModal(); return; }
+      closeMenus(); closeSearch(); if (ae && ae.id === 'hq') ae.blur(); return;
+    }
+    if (ae && ae.id === 'hq') {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSearch(-1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        var cur = document.querySelector('#hpanel .menu__item.is-active');
+        if (cur) { closeSearch(); location.hash = cur.getAttribute('href'); }
+        else if (UI.search.q.trim()) { UI.adv.q = UI.search.q; closeSearch(); location.hash = '#/search'; }
+      }
+      return;
+    }
+    if (modal || !A.signedIn()) return;
+    if (e.key === '/' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); shortcuts(); return; }
+    if (typing) return;
+    if (e.key === '/') { e.preventDefault(); var q = document.getElementById('hq'); if (q) q.focus(); }
+    else if (e.key === 'F' && e.shiftKey && CUR) { e.preventDefault(); favorite(CUR.type, CUR.id); }
+  }
+  function onFocusIn(e) { if (e.target.id === 'hq') openSearch(); }
+
+  /* ---------- start ---------- */
+  document.addEventListener('DOMContentLoaded', function () {
+    root = document.getElementById('app');
+    A.load();
+    document.addEventListener('click', onClick);
+    document.addEventListener('change', onChange);
+    document.addEventListener('input', onInput);
+    document.addEventListener('submit', onSubmit);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('hashchange', function () { navigated = true; A.render(); });
+    A.render();
+  });
+})();

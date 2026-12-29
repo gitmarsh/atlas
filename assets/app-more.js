@@ -1,0 +1,513 @@
+/* Second pass: KB folders, process runs, network / website pages, photo folders, museum, related items,
+   admin settings pages, dashboard customizing and profile editing. Loaded after app-views.js. */
+(function () {
+  'use strict';
+  var A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
+  var link = H.link, btn = H.btn, demoBtn = H.demoBtn, tab = H.tab, tabState = H.tabState;
+
+  /* ---------- defaults for data added in this pass ---------- */
+  var load0 = A.load;
+  A.load = function () {
+    load0();
+    var db = A.db, id = function (p) { return A.uid(p); };
+    if (!db.relations) db.relations = [];
+    if (!db.runs) {
+      db.runs = [];
+      db.processes.forEach(function (p) { for (var i = 0; i < (p.runs || 0); i++) db.runs.push({ id: id('run'), process: p.id, started: '2026-05-30T02:22:00', by: 'HuduBot', done: {} }); });
+    }
+    if (!db.photoFolders) { db.photoFolders = [{ id: 'pf-1', company: 'exampleco', name: 'Server Room' }]; db.photos.forEach(function (p) { if (!p.folder) p.folder = 'pf-1'; }); }
+    if (!db.settings) db.settings = { singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', ipControl: false, ips: [], csp: { frame: true, media: true, style: true, script: true }, frames: (M.frameSources || []).slice(), accentLight: '', accentDark: '' };
+    if (!db.groups) db.groups = [{ id: 'grp-default', name: 'Default Group', members: 0, type: 'Allow', created: '2026-05-30' }];
+    if (!db.lists) db.lists = (M.lists || []).map(function (l, i) { return { id: 'list-' + i, name: l.name, items: l.items, created: '2026-05-30' }; });
+    ['labels', 'alerts', 'workflows', 'templates', 'passwordFolders', 'rackRoles'].forEach(function (k) { if (!db[k]) db[k] = []; });
+    if (!db.prefs.dash) db.prefs.dash = { order: [], hidden: [] };
+    db.processes.forEach(function (p) { if (p.desc == null) p.desc = (M.procDesc || {})[p.name] || ''; });
+    var w = db.websites[0];
+    if (w && w.id === 'web-1' && !w.checked) { w.status = 'execution expired'; w.checked = '2026-07-12T22:00:00'; w.domainExpires = '2026-08-12'; w.sslExpires = '2026-08-29'; }
+    var n = db.networks[0];
+    if (n && n.id === 'net-1' && n.assigned == null) { n.assigned = 4; n.firstFree = '192.168.1.2'; n.notes = 'Primary office network. Device discovery is not part of this prototype.'; }
+  };
+
+  /* accent colours chosen on Admin > Design */
+  function applyAccent() {
+    var s = A.db.settings, v = s && (A.db.prefs.theme === 'dark' ? s.accentDark : s.accentLight), st = document.documentElement.style;
+    if (v) { st.setProperty('--accent', v); st.setProperty('--accent-hover', v); } else { st.removeProperty('--accent'); st.removeProperty('--accent-hover'); }
+  }
+  var header0 = V.header; V.header = function (nav) { applyAccent(); return header0(nav); };
+  var login0 = V.login; V.login = function (step) { applyAccent(); return login0(step); };
+
+  /* ================= related items ================= */
+  function same(x, type, id) { return x.type === type && x.id === id; }
+  function related(type, id) {
+    return A.db.relations.map(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean)
+      .map(function (x) { return A.info(x.type, x.id); }).filter(Boolean);
+  }
+  A.relCount = function (type, id) { return related(type, id).length; };
+  A.relatedBody = function (type, id) {
+    var list = related(type, id), R = 'data-type="' + type + '" data-id="' + esc(id) + '"';
+    return (list.length ? '<ul class="rows">' + list.map(function (i) {
+      return '<li><div>' + icon(i.icon, 'icon--sm') + '<span class="grow"><a class="t" href="' + i.href + '">' + esc(i.name) + '</a><span class="s">' + esc(i.kind || i.companyName || '') + '</span></span>' +
+        '<button type="button" class="btn btn--ghost btn--icon" data-act="rel-del" ' + R + ' data-otype="' + i.type + '" data-oid="' + esc(i.id) + '" aria-label="Remove link to ' + esc(i.name) + '">' + icon('x', 'icon--sm') + '</button></div></li>';
+    }).join('') + '</ul>' : '<p class="muted" style="margin-bottom:8px">Add related items to link important information together</p>') +
+      btn('Add related item', 'rel-add', R, 'plus', 'btn--ghost');
+  };
+  function relAdd(type, id) {
+    var db = A.db, have = related(type, id), opts = [];
+    [['company', db.companies], ['asset', db.assets], ['password', db.passwords], ['article', db.articles]].forEach(function (g) {
+      g[1].forEach(function (r) {
+        if (same({ type: g[0], id: r.id }, type, id) || have.some(function (h) { return same(h, g[0], r.id); })) return;
+        var i = A.info(g[0], r.id); opts.push([g[0] + '|' + r.id, i.name + ' — ' + (i.kind || g[0].charAt(0).toUpperCase() + g[0].slice(1))]);
+      });
+    });
+    if (!opts.length) { A.toast('Everything is already linked to this record'); return; }
+    A.modal({ title: 'Add related item', submit: 'Link', body: A.field('Record', 'target', opts[0][0], { type: 'select', options: opts }) + '<p class="note">The link shows on both records.</p>',
+      onSubmit: function (d) { var p = d.target.split('|'); db.relations.push({ a: { type: type, id: id }, b: { type: p[0], id: p.slice(1).join('|') } }); A.save(); } });
+  }
+
+  /* ================= museum ================= */
+  function archived(c) { return A.db.articles.filter(function (a) { return a.company === c.id && a.archived; }); }
+  A.museumCount = function (c) { return archived(c).length; };
+  V.museum = function (c) {
+    var arts = archived(c), chips = ['Passwords', 'Processes', 'Articles', 'Photos', 'Networks', 'VLANs', 'VLAN Zones', 'Racks', 'Websites', 'Assets', 'Expirations'];
+    return '<div class="chips" style="margin-bottom:12px">' + chips.map(function (n) { return '<span class="pill">' + n + ' (' + (n === 'Articles' ? arts.length : 0) + ')</span>'; }).join('') + '</div>' +
+      A.table({ id: 'museum-' + c.id, rows: arts, rowId: function (a) { return a.id; }, bulk: [{ label: 'Restore', act: 'restore-articles' }], search: false,
+        columns: [{ key: 'name', label: 'Name', html: function (a) { return link('#/kba/' + a.id, a.name); } }, { key: 'updated', label: 'Date Archived', html: function (a) { return A.date(a.updated, true); } }] });
+  };
+
+  /* ================= client sections: KB folders and photos ================= */
+  var section0 = V.clientSection;
+  V.clientSection = function (c, key, sub) {
+    var db = A.db, cid = c.id, base = [['Clients', '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
+    if (key === 'kb') {
+      var arts = H.byCompany(db.articles, cid).filter(function (a) { return !a.archived; });
+      var newBtn = btn('New Article', 'new-article', C, 'plus', 'btn--primary');
+      if (sub) {
+        main = H.listHead(base.concat([['Knowledge Base', '#/c/' + cid + '/kb'], [sub]]), 'folder', sub, '', btn('Edit', 'kbf-rename', C + ' data-key="' + esc(sub) + '"', 'edit') + newBtn) +
+          H.articlesTable('kbf-' + cid + '-' + sub.replace(/[^a-z0-9]+/gi, '-'), arts.filter(function (a) { return a.folder === sub; }));
+      } else {
+        var folders = {}; arts.forEach(function (a) { if (a.folder) folders[a.folder] = (folders[a.folder] || 0) + 1; });
+        var loose = arts.filter(function (a) { return !a.folder; }), names = Object.keys(folders).sort();
+        main = H.listHead(base.concat([['Knowledge Base']]), 'book', c.name + ' Knowledge Base', '', newBtn) +
+          (names.length ? '<div class="linkcards">' + names.map(function (n) { return '<a class="linkcard" href="#/c/' + cid + '/kb/' + encodeURIComponent(n) + '"><span class="icon-tile">' + icon('folder') + '</span><span><strong>' + esc(n) + ' (' + folders[n] + ')</strong><p>Folder</p></span></a>'; }).join('') + '</div>' : '') +
+          H.articlesTable('kb-' + cid, loose);
+      }
+      return { nav: 'c', title: 'Knowledge Base · ' + c.name, html: H.shell(H.clientSidebar(c, 'kb'), main) };
+    }
+    if (key === 'photos') {
+      var mode = UI.photoMode || 'large', sort = UI.photoSort || 'name';
+      var folder = sub ? A.find(db.photoFolders, sub) : null;
+      if (sub && !folder) return H.notFound('Photo folder');
+      var photos = H.byCompany(db.photos, cid).filter(function (p) { return folder ? p.folder === folder.id : !p.folder; })
+        .sort(function (a, b) { return sort === 'name' ? a.name.localeCompare(b.name) : sort === 'za' ? b.name.localeCompare(a.name) : 0; });
+      var tiles = (folder ? [] : H.byCompany(db.photoFolders, cid).map(function (f) {
+        return '<a class="photo-tile" href="#/c/' + cid + '/photos/' + f.id + '">' + icon('folder', 'icon--lg') + '<strong>' + esc(f.name) + '</strong><span class="small muted">' + db.photos.filter(function (p) { return p.folder === f.id; }).length + ' photos</span></a>';
+      })).concat(photos.map(function (p) { return '<div class="photo-tile">' + icon('camera', 'icon--lg') + '<span>' + esc(p.name) + '</span></div>'; }));
+      var seg = [['large', 'Large grid'], ['small', 'Small grid'], ['list', 'List']].map(function (m) { return '<button type="button" data-act="photo-mode" data-key="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>'; }).join('');
+      var opt = function (v, l) { return '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>'; };
+      main = H.listHead(folder ? base.concat([['Photos', '#/c/' + cid + '/photos'], [folder.name]]) : base.concat([['Photos']]), 'camera', folder ? folder.name : 'Photos', '',
+          folder ? btn('Rename', 'pf-rename', 'data-id="' + folder.id + '"', 'edit') + btn('Delete folder', 'pf-del', 'data-id="' + folder.id + '"', 'trash', 'btn--danger') : btn('New Folder', 'pf-new', C, 'folder')) +
+        '<div class="toolbar"><div class="seg" role="group" aria-label="View">' + seg + '</div><label class="small">Sort by: <select class="input" style="display:inline-block;width:auto" data-act="photo-sort">' + opt('name', 'Name A→Z') + opt('za', 'Name Z→A') + opt('new', 'Newest') + '</select></label></div>' +
+        (tiles.length ? '<div class="photo-grid photo-grid--' + mode + '">' + tiles.join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>') +
+        '<p class="note">Photo files were not copied into the prototype, so tiles are placeholders. Uploading is not available.</p>';
+      return { nav: 'c', title: 'Photos · ' + c.name, html: H.shell(H.clientSidebar(c, 'photos'), main) };
+    }
+    return section0(c, key, sub);
+  };
+
+  /* ================= process: tasks + runs ================= */
+  function subCount(p) { var n = 0; (p.tasks || []).forEach(function (t) { n += (t.subs || []).length; }); return n; }
+  function runDone(run) { return Object.keys(run.done).filter(function (k) { return run.done[k]; }).length; }
+  function syncProcess(p) {
+    var runs = A.db.runs.filter(function (r) { return r.process === p.id; }), total = subCount(p);
+    var complete = runs.filter(function (r) { return total && runDone(r) >= total; }).length;
+    p.runs = runs.length; p.complete = runs.length ? Math.round(complete / runs.length * 100) : 0;
+    return { runs: runs, completed: complete, total: total };
+  }
+  V.process = function (id) {
+    var db = A.db, p = A.find(db.processes, id); if (!p) return H.notFound('Process');
+    var c = A.company(p.company), s = syncProcess(p), t = tabState('proc-' + id, 'tasks'), body;
+    if (t === 'tasks') {
+      body = (p.desc ? '<section class="card" style="padding:16px;margin-bottom:12px"><h2>Process Description</h2><p>' + esc(p.desc) + '</p></section>' : '') + '<h2 class="section-title">Tasks</h2>' +
+        ((p.tasks || []).map(function (task, i) {
+          return H.group('pt-' + id + '-' + i, (i + 1) + '. ' + task.name + ' · ' + (task.subs || []).length + ' subtasks', null,
+            (task.desc ? '<p class="muted" style="margin-bottom:8px">' + esc(task.desc) + '</p>' : '') + '<ul style="list-style:disc;padding-left:24px">' + (task.subs || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>');
+        }).join('') || '<div class="card"><div class="empty"><p>No tasks</p></div></div>');
+    } else {
+      var showDone = !!UI.showDoneRuns, stat = function (n, l) { return '<div class="card" style="padding:16px"><strong style="font-size:22px">' + n + '</strong><p class="small muted">' + l + '</p></div>'; };
+      var list = s.runs.filter(function (r) { return showDone || runDone(r) < s.total || !s.total; });
+      body = '<div class="statrow">' + stat(s.completed, 'Completed Runs') + stat(s.runs.length, 'Total Runs') + stat(p.complete + '%', 'Completion Rate') + '</div>' +
+        '<label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="runs-done"' + (showDone ? ' checked' : '') + '>Show completed runs</label>' +
+        (list.map(function (run, n) {
+          var d = runDone(run), pct = s.total ? Math.round(d / s.total * 100) : 0;
+          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%', null,
+            '<div class="progress" role="img" aria-label="' + pct + '% complete"><span style="width:' + pct + '%"></span></div>' +
+            (p.tasks || []).map(function (task, i) {
+              return '<h3 style="margin:12px 0 4px">' + (i + 1) + '. ' + esc(task.name) + '</h3>' + (task.subs || []).map(function (x, j) {
+                var k = i + '.' + j;
+                return '<label class="check"><input type="checkbox" data-act="run-task" data-id="' + run.id + '" data-key="' + k + '"' + (run.done[k] ? ' checked' : '') + '>' + esc(x) + '</label>';
+              }).join('');
+            }).join(''),
+            '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
+        }).join('') || '<div class="card"><div class="empty"><p>' + (s.runs.length ? 'All runs are complete' : 'No runs yet') + '</p></div></div>');
+    }
+    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
+      demoBtn('Print', 'Printing a process', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
+      '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div style="max-width:880px">' + body + '</div>';
+    return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
+  };
+
+  /* ================= network and website pages ================= */
+  function cidrInfo(cidr) {
+    var m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(\d+)$/.exec(cidr || ''); if (!m) return null;
+    var bits = +m[5], mask = bits === 0 ? 0 : (0xFFFFFFFF << (32 - bits)) >>> 0;
+    var ip = function (n) { return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'); };
+    return { mask: ip(mask), wildcard: ip((~mask) >>> 0), bits: bits, usable: bits >= 31 ? 0 : Math.pow(2, 32 - bits) - 2 };
+  }
+  function dl(l, v) { return '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>'; }
+  V.network = function (id) {
+    var n = A.find(A.db.networks, id); if (!n) return H.notFound('Network');
+    var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.round(used / ci.usable * 100) : 0;
+    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks'], [n.name]]) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div></div>' +
+      '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
+      dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
+      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
+      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Notes</h2><p>' + (esc(n.notes) || '<span class="muted">No notes...</span>') + '</p></section>' +
+      '<h2 class="section-title">Subnets (' + (n.subnets || 0) + ')</h2><div class="card"><div class="empty"><p>None</p></div></div>';
+    return { nav: 'c', title: n.name, html: H.shell(H.clientSidebar(c, 'networks'), main) };
+  };
+  V.website = function (id) {
+    var w = A.find(A.db.websites, id); if (!w) return H.notFound('Website');
+    var c = A.company(w.company);
+    var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
+    var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
+    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + demoBtn('Refresh', 'Website monitoring', 'redo') +
+      '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
+      '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
+      '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored in the prototype</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
+      '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + '</div>';
+    return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
+  };
+
+  /* ================= admin pages ================= */
+  var SIMPLE = {
+    groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups allow you to organize users and apply permissions to information.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
+      cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['created', 'Created', 1]] },
+    labels: { store: 'labels', intro: ['Create Custom Labels', 'Improve documentation quality with custom color-coded labels.'], add: 'New Label', fields: [['name', 'Name'], ['color', 'Colour']], empty: 'None yet. Add custom, color-coded labels to better organize documentation',
+      cols: [['name', 'Name'], ['color', 'Colour'], ['created', 'Created', 1]] },
+    lists: { store: 'lists', intro: ['Create Custom Lists', 'Lists are customizable groupings of items that can be used across the workspace.'], add: 'New list', fields: [['name', 'Name']], make: function () { return { items: 0 }; },
+      cols: [['name', 'Name'], ['items', 'Number of Items'], ['created', 'Created', 1]] },
+    alerts: { store: 'alerts', intro: ['Create Automatic Alerts', 'Configure alerts for things such as expirations, website outages, record changes and more.'], add: 'New Alert', fields: [['name', 'Name'], ['type', 'Type'], ['email', 'Email']],
+      cols: [['name', 'Name'], ['type', 'Type'], ['email', 'Email'], ['created', 'Created', 1]], note: 'Alerts are saved as rows only; nothing is ever sent.' },
+    workflows: { store: 'workflows', intro: ['Set Up Workflows', 'Set up workflows to automate behaviors when events occur.'], add: 'New Workflow', fields: [['name', 'Name']], empty: 'You haven’t created any workflows yet',
+      cols: [['name', 'Name'], ['created', 'Created', 1]], note: 'Workflows are saved as rows only; they do not run.' },
+    'process-templates': { store: 'templates', intro: ['Create Global Process Templates', 'Global process templates can be accessed and re-used easily across all client spaces.'], add: 'New Process Template', fields: [['name', 'Name']], make: function () { return { tasks: 0 }; },
+      cols: [['name', 'Name'], ['tasks', 'Number of tasks'], ['created', 'Created', 1]] },
+    'password-folders': { store: 'passwordFolders', intro: ['Organize Passwords and Access', 'Create global or client specific folders to organize passwords and set folder permissions.'], add: 'New Password Folder',
+      fields: [['name', 'Name'], ['client', 'Client', function () { return [['Global', 'Global']].concat(A.db.companies.map(function (c) { return [c.name, c.name]; })); }], ['visibility', 'Visibility', function () { return [['All users', 'All users'], ['Specific groups', 'Specific groups']]; }]],
+      cols: [['name', 'Name'], ['client', 'Client'], ['visibility', 'Visibility']], note: 'Folders are listed here only; password entries are not yet filed into them.' },
+    racks: { store: 'rackRoles', intro: ['Rack Storage Roles', 'Define global defaults for rack storage roles.'], add: 'New Rack Storage Role', fields: [['name', 'Name'], ['description', 'Description'], ['color', 'Color']], empty: 'None.',
+      cols: [['name', 'Name'], ['description', 'Description'], ['color', 'Color']] }
+  };
+  function intro(i) { return '<section class="card" style="padding:16px;margin-bottom:16px"><h2>' + esc(i[0]) + '</h2><p class="muted">' + esc(i[1]) + '</p></section>'; }
+  function adminHead(key, buttons) {
+    var item = null; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) item = x; }); });
+    return H.listHead([['Admin', '#/admin'], [item[1]]], item[2], item[1], '', buttons);
+  }
+  function simplePage(key) {
+    var cfg = SIMPLE[key], rows = A.db[cfg.store];
+    return adminHead(key, btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus', 'btn--primary')) + intro(cfg.intro) +
+      A.table({ id: 'ad-' + key, rows: rows, rowId: function (r) { return r.id; }, empty: cfg.empty, bulk: [{ label: 'Delete', act: 'simple-del:' + cfg.store }],
+        columns: cfg.cols.map(function (c) { return c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }) }) +
+      (cfg.note ? '<p class="note">' + cfg.note + '</p>' : '');
+  }
+  function generalPage() {
+    var s = A.db.settings, sel = function (name, cur, opts) { return '<label class="field"><span>' + name[1] + '</span><select id="set-' + name[0] + '">' + opts.map(function (o) { return '<option' + (o === cur ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>'; };
+    var inp = function (id, label, v, hint) { return '<label class="field"><span>' + label + '</span><input type="text" id="set-' + id + '" value="' + esc(v) + '">' + (hint ? '<span class="small muted" style="font-weight:400">' + hint + '</span>' : '') + '</label>'; };
+    return adminHead('general') + intro(['Customize General Settings', 'Update basic info for your instance such as business name, start of the week, default time zone and more.']) +
+      '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
+      inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
+      sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin']) +
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.</p></section></div>';
+  }
+  function securityPage() {
+    var s = A.db.settings, chk = function (k, l) { return '<label class="check"><input type="checkbox" data-act="csp" data-key="' + k + '"' + (s.csp[k] ? ' checked' : '') + '>' + l + '</label>'; };
+    return adminHead('security') + intro(['Customize Security Settings', 'Customize security settings such as 2FA, IP access and password generator defaults.']) + '<div class="settings">' +
+      '<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>' +
+      '<section class="card"><h2>IP Access Control</h2><p class="muted" style="margin-bottom:12px">Turning on IP Access Control will only allow specified IP addresses access. These rules do not apply to publicly shared pages.</p>' +
+      '<div class="seg" role="group" aria-label="IP access control"><button type="button" data-act="ip-set" data-key="off" aria-pressed="' + !s.ipControl + '">Off</button><button type="button" data-act="ip-set" data-key="on" aria-pressed="' + !!s.ipControl + '">On</button></div>' +
+      '<div style="margin-top:12px">' + (s.ips.length ? s.ips.map(function (x, i) { return '<div class="line"><span><span class="mono">' + esc(x.ip) + '</span> <span class="muted">' + esc(x.desc) + '</span></span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-del" data-key="' + i + '" aria-label="Remove ' + esc(x.ip) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') : '<p class="muted">None. Add at least one IP address to enable this feature.</p>') +
+      '</div><p style="margin-top:12px">' + btn('New IP Address', 'ip-add', '', 'plus') + '</p><p class="note">This switch is recorded only. The prototype has no server, so no access is restricted.</p></section>' +
+      '<section class="card"><h2>Content Security</h2><p class="muted" style="margin-bottom:8px">Enable CSPs for:</p>' + chk('frame', 'Frame sources') + chk('media', 'Media sources') + chk('style', 'Style sources') + chk('script', 'Script sources') +
+      '<h3 style="margin:16px 0 8px">Approved Frame Sources</h3>' + s.frames.map(function (f, i) { return '<div class="line"><span class="mono">' + esc(f) + '</span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="frame-del" data-key="' + i + '" aria-label="Remove ' + esc(f) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') +
+      '<p style="margin-top:12px">' + btn('Add Frame Source', 'frame-add', '', 'plus') + '</p></section></div>';
+  }
+  function designPage() {
+    var s = A.db.settings, col = function (k, l, def) { return '<div class="line"><label for="acc-' + k + '"><strong>' + l + '</strong></label><input type="color" id="acc-' + k + '" data-act="accent" data-key="' + k + '" value="' + (s[k] || def) + '"></div>'; };
+    return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
+      '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#0b5cad') + col('accentDark', 'Dark mode accent color', '#7db7ff') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
+      '<p class="note">The accent colours apply straight away. Check that text on buttons stays readable with the colour you pick.</p></section>' +
+      '<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section></div>';
+  }
+  function integrationsPage() {
+    var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });
+    var cat = (M.catalog || []).filter(function (i) { return !q || (i.name + ' ' + i.desc).toLowerCase().indexOf(q) >= 0; }), groups = {};
+    cat.forEach(function (i) { (groups[i.cat] = groups[i.cat] || []).push(i); });
+    return adminHead('integrations') +
+      '<h2 class="section-title">Active</h2><div class="linkcards">' + db.integrations.map(function (i) { return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>Active · next run at ' + esc(i.next) + '</p><p>' + demoBtn('Configure', 'Configuring an integration') + '</p></span></div>'; }).join('') + '</div>' +
+      '<label class="toolbar__search" style="margin-bottom:12px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI.integQ || '') + '" data-act="integ-q"></label>' +
+      (Object.keys(groups).map(function (g) {
+        return '<h2 class="section-title">' + esc(g) + ' (' + groups[g].length + ')</h2><div class="linkcards">' + groups[g].map(function (i) {
+          return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>' + esc(i.desc) + '</p><p>' + demoBtn('Configure', 'Connecting ' + i.name) + '</p></span></div>';
+        }).join('') + '</div>';
+      }).join('') || '<div class="card"><div class="empty"><p>No results found</p></div></div>') + (active.length ? '' : '');
+  }
+  /* ---------- import / export / IPAM defaults ---------- */
+  var STD = { companies: ['Companies', ['name', 'type', 'id_number', 'address', 'city', 'state', 'zip', 'phone', 'website']], articles: ['Knowledge Base Articles', ['name', 'folder', 'content']], passwords: ['Passwords', ['name', 'username', 'url', 'notes']] };
+  function layoutHeaders(l) {
+    var ex = A.db.assets.filter(function (a) { return a.layout === l.id; })[0];
+    return ['name'].concat(ex ? ex.fields.filter(function (f) { return f.l; }).map(function (f) { return f.l; }) : (l.cols || []));
+  }
+  function kindInfo(kind) {
+    if (STD[kind]) return { label: STD[kind][0], headers: STD[kind][1] };
+    var l = A.layout(kind); return l ? { label: l.name, headers: layoutHeaders(l), layout: l } : null;
+  }
+  function cell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function toCsv(rows) { return rows.map(function (r) { return r.map(cell).join(','); }).join('\n') + '\n'; }
+  function parseCsv(text) {
+    var rows = [], row = [], cur = '', q = false, i, ch;
+    text = String(text || '').replace(/\r\n?/g, '\n');
+    for (i = 0; i < text.length; i++) {
+      ch = text.charAt(i);
+      if (q) { if (ch === '"') { if (text.charAt(i + 1) === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cur); cur = ''; }
+      else if (ch === '\n') { row.push(cur); cur = ''; rows.push(row); row = []; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
+  }
+  function download(name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/csv' })), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000); A.toast('Downloaded ' + name);
+  }
+  function runImport(kind, cid, text) {
+    var db = A.db, info = kindInfo(kind), rows = parseCsv(text), n = 0;
+    if (!info) return 'Choose what to import';
+    if (rows.length < 2) return 'Paste a header row and at least one data row';
+    var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
+    if (head.indexOf('name') < 0) return 'The header row needs a "name" column';
+    if (kind !== 'companies' && !A.company(cid)) return 'Choose a client to import into';
+    rows.slice(1).forEach(function (r) {
+      var o = {}; head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); });
+      if (!o.name) return;
+      var now = A.now();
+      if (kind === 'companies') db.companies.push({ id: A.uid('c'), name: o.name, type: o.type || 'Client', idNumber: o.id_number || '', address: o.address || '', city: o.city || '', state: o.state || '', zip: o.zip || '', phone: o.phone || '', fax: '', website: o.website || '', archived: false, created: now, notes: '' });
+      else if (kind === 'articles') db.articles.push({ id: A.uid('kb'), company: cid, folder: o.folder || '', name: o.name, html: (o.content || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()) + '</p>'; }).join(''), created: now, updated: now, public: false, archived: false });
+      else if (kind === 'passwords') db.passwords.push({ id: A.uid('p'), company: cid, name: o.name, username: o.username || '', url: o.url || '', notes: o.notes || '' });
+      else db.assets.push({ id: A.uid('a'), company: cid, layout: info.layout.id, name: o.name, created: now, updated: now, createdBy: db.user.name, comments: [],
+        fields: info.headers.slice(1).map(function (l) { return { l: l, v: o[l.toLowerCase()] || '' }; }) });
+      n++;
+    });
+    if (!n) return 'No rows with a name were found';
+    A.log('imported ' + n + ' ' + info.label.toLowerCase() + ' rows', 'CSV import'); A.save();
+    return n;
+  }
+  function importPage() {
+    var tpl = function (k, label) { return '<button type="button" class="btn" data-act="tpl" data-key="' + esc(k) + '">' + icon('file', 'icon--sm') + esc(label) + '</button>'; };
+    return adminHead('import', btn('Import', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' +
+      '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
+      '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
+      '<p class="note">Each template downloads a CSV with the right header row. “Import” takes pasted CSV text and adds the rows to the data in this browser. A password column is ignored on purpose.</p></div>';
+  }
+  function exportPage() {
+    var row = function (title, text, button) { return '<section class="card"><div class="line" style="border:0;align-items:flex-start"><div><h2 style="margin-bottom:4px">' + title + '</h2><p class="muted">' + text + '</p></div><div class="btn-group">' + button + '</div></div></section>'; };
+    return adminHead('export') + intro(['Export Data', 'Export data manually as PDF or CSV files, or run automatic weekly CSV exports.']) + '<div class="settings">' +
+      row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
+      row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
+      row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export')) +
+      row('CSV Export', 'Download a copy of your data in a CSV format for one or all clients.', btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
+      row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports')) +
+      '<p class="note">The CSV exports are real downloads built from the data in this browser. They never contain password values, because the prototype holds none.</p></div>';
+  }
+  function exportCsv(kind, cid) {
+    var db = A.db, keep = function (r) { return !cid || (kind === 'companies' ? r.id === cid : r.company === cid); }, cn = function (r) { var c = A.company(r.company); return c ? c.name : ''; }, rows;
+    if (kind === 'companies') rows = [STD.companies[1]].concat(db.companies.filter(keep).map(function (c) { return [c.name, c.type, c.idNumber, c.address, c.city, c.state, c.zip, c.phone, c.website]; }));
+    else if (kind === 'assets') rows = [['client', 'layout', 'name', 'fields']].concat(db.assets.filter(keep).map(function (a) { var l = A.layout(a.layout); return [cn(a), l ? l.name : '', a.name, a.fields.filter(function (f) { return f.l && f.v; }).map(function (f) { return f.l + ': ' + f.v; }).join('; ')]; }));
+    else if (kind === 'passwords') rows = [['client', 'name', 'username', 'url', 'notes']].concat(db.passwords.filter(keep).map(function (p) { return [cn(p), p.name, p.username, p.url || '', p.notes || '']; }));
+    else if (kind === 'articles') rows = [['client', 'folder', 'name', 'content']].concat(db.articles.filter(keep).map(function (a) { return [cn(a), a.folder || '', a.name, String(a.html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()]; }));
+    else rows = [['client', 'name', 'notes']].concat(db.websites.filter(keep).map(function (w) { return [cn(w), w.name, w.notes || '']; }));
+    download(kind + '-export.csv', toCsv(rows));
+  }
+  function ipamPage() {
+    var s = A.db.settings, sel = function (id, label, cur) { return '<label class="field"><span>' + label + '</span><select id="set-' + id + '"><option value="">Select an option</option>' + A.db.lists.map(function (l) { return '<option' + (l.name === cur ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('') + '</select></label>'; };
+    return adminHead('ipam') + intro(['IPAM', 'Define global defaults for network and VLAN statuses and roles.']) + '<div class="settings"><section class="card"><h2>IPAM Defaults</h2>' +
+      '<p class="muted" style="margin-bottom:12px">Select the lists you’d like to use to populate network and VLAN status and role options. Lists can be created and edited in ' + link('#/admin/lists', 'Admin/Lists') + '. Leave these blank if you do not want status and/or role to be a field option for new networks or VLANs.</p>' +
+      sel('ipamStatus', 'Status list', s.ipamStatus) + sel('ipamRole', 'Role list', s.ipamRole) + btn('Save', 'ipam-save', '', 'check', 'btn--primary') +
+      '<p class="note">The choice is saved. Networks in the prototype do not have status or role fields yet, so it has no visible effect elsewhere.</p></section></div>';
+  }
+
+  var admin0 = V.admin;
+  V.admin = function (key) {
+    var main = SIMPLE[key] ? simplePage(key) : key === 'general' ? generalPage() : key === 'security' ? securityPage() : key === 'design' ? designPage() : key === 'integrations' ? integrationsPage() : key === 'import' ? importPage() : key === 'export' ? exportPage() : key === 'ipam' ? ipamPage()
+      : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
+      : null;
+    if (main == null) return admin0(key);
+    var title = 'Admin'; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) title = x[1]; }); });
+    return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), main) };
+  };
+
+  /* ================= dashboard customizing ================= */
+  var block0 = A.block, collecting = null;
+  A.block = function (ic, title, body, foot, cls) {
+    var html = block0(ic, title, body, foot, cls);
+    if (!collecting) return html;
+    collecting.push({ title: title, html: html }); return '\u0001';
+  };
+  function dashOrder(titles) {
+    var d = A.db.prefs.dash, known = d.order.filter(function (t) { return titles.indexOf(t) >= 0; });
+    return known.concat(titles.filter(function (t) { return known.indexOf(t) < 0; }));
+  }
+  var dash0 = V.dashboard, dashTitles = [];
+  V.dashboard = function () {
+    collecting = []; var view; try { view = dash0(); } finally { var got = collecting; collecting = null; }
+    dashTitles = got.map(function (b) { return b.title; });
+    var hidden = A.db.prefs.dash.hidden, ordered = dashOrder(dashTitles).filter(function (t) { return hidden.indexOf(t) < 0; })
+      .map(function (t) { return got.filter(function (b) { return b.title === t; })[0].html; }).join('');
+    var first = view.html.indexOf('\u0001');
+    view.html = view.html.slice(0, first) + (ordered || '<div class="card" style="grid-column:1/-1"><div class="empty"><p>Every block is hidden. Use “Customize Dashboard” to bring some back.</p></div></div>') + view.html.slice(first).replace(/\u0001/g, '');
+    return view;
+  };
+  function customize() {
+    var d = A.db.prefs.dash, order = dashOrder(dashTitles);
+    A.modal({ title: 'Customize Dashboard', cancel: 'Done', body: '<p class="muted" style="margin-bottom:12px">Show, hide and reorder the dashboard blocks.</p>' + order.map(function (t, i) {
+      return '<div class="line"><label class="check"><input type="checkbox" data-act="dash-show" data-key="' + esc(t) + '"' + (d.hidden.indexOf(t) < 0 ? ' checked' : '') + '>' + esc(t) + '</label><span class="btn-group">' +
+        '<button type="button" class="btn btn--ghost btn--icon" data-act="dash-move" data-key="' + esc(t) + '" data-dir="-1" aria-label="Move ' + esc(t) + ' up"' + (i === 0 ? ' disabled' : '') + '><span aria-hidden="true">↑</span></button>' +
+        '<button type="button" class="btn btn--ghost btn--icon" data-act="dash-move" data-key="' + esc(t) + '" data-dir="1" aria-label="Move ' + esc(t) + ' down"' + (i === order.length - 1 ? ' disabled' : '') + '><span aria-hidden="true">↓</span></button></span></div>';
+    }).join('') + '<p style="margin-top:12px">' + btn('Reset layout', 'dash-reset', '', 'redo', 'btn--ghost') + '</p>' });
+  }
+  function profile() {
+    var u = A.db.user;
+    A.modal({ title: 'Edit profile', body: A.field('Full name', 'name', u.name, { required: true }) + '<p class="note">The avatar shows your initials. Earlier activity entries keep the old name.</p>',
+      onSubmit: function (d) {
+        var n = d.name.trim().replace(/\s+/g, ' '); if (!n) return false;
+        var parts = n.split(' '), old = u.name;
+        u.name = n; u.first = parts[0]; u.short = parts[0] + (parts.length > 1 ? ' ' + parts[parts.length - 1].charAt(0) + '.' : '');
+        A.db.users.forEach(function (x) { if (x.name === old) x.name = n; });
+        A.log('updated profile', n); A.save();
+      } });
+  }
+
+  /* ================= actions ================= */
+  A.extraClick = function (act, el, e) {
+    var db = A.db, d = function (k) { return el.getAttribute('data-' + k); }, s = db.settings, cfg, p, f;
+    switch (act) {
+      case 'profile': profile(); break;
+      case 'dash-custom': customize(); break;
+      case 'dash-move':
+        var order = dashOrder(dashTitles), i = order.indexOf(d('key')), j = i + (+d('dir'));
+        if (i < 0 || j < 0 || j >= order.length) break;
+        order.splice(j, 0, order.splice(i, 1)[0]); db.prefs.dash.order = order; A.save(); A.render(); customize(); break;
+      case 'dash-reset': db.prefs.dash = { order: [], hidden: [] }; A.save(); A.render(); customize(); break;
+      case 'rel-add': relAdd(d('type'), d('id')); break;
+      case 'rel-del':
+        db.relations = db.relations.filter(function (r) { return !((same(r.a, d('type'), d('id')) && same(r.b, d('otype'), d('oid'))) || (same(r.b, d('type'), d('id')) && same(r.a, d('otype'), d('oid')))); });
+        A.save(); A.render(); break;
+      case 'kbf-rename':
+        var old = d('key'), cid = d('company');
+        A.modal({ title: 'Edit folder', body: A.field('Folder name', 'name', old, { required: true }), onSubmit: function (v) {
+          var n = v.name.trim(); if (!n) return false;
+          db.articles.forEach(function (a) { if (a.company === cid && a.folder === old) a.folder = n; }); A.save(); location.hash = '#/c/' + cid + '/kb/' + encodeURIComponent(n);
+        } }); break;
+      case 'photo-mode': UI.photoMode = d('key'); A.render(); break;
+      case 'pf-new':
+        A.modal({ title: 'New Folder', submit: 'Create', body: A.field('Folder name', 'name', '', { required: true }), onSubmit: function (v) { if (!v.name.trim()) return false; db.photoFolders.push({ id: A.uid('pf'), company: d('company'), name: v.name.trim() }); A.save(); } }); break;
+      case 'pf-rename':
+        f = A.find(db.photoFolders, d('id')); if (!f) break;
+        A.modal({ title: 'Rename folder', body: A.field('Folder name', 'name', f.name, { required: true }), onSubmit: function (v) { if (!v.name.trim()) return false; f.name = v.name.trim(); A.save(); } }); break;
+      case 'pf-del':
+        f = A.find(db.photoFolders, d('id')); if (!f) break;
+        A.confirm('Delete folder', 'Delete “' + f.name + '”? Its photos move back to the top level.', 'Delete', function () {
+          db.photos.forEach(function (x) { if (x.folder === f.id) x.folder = ''; }); db.photoFolders = db.photoFolders.filter(function (x) { return x.id !== f.id; }); A.save(); location.hash = '#/c/' + f.company + '/photos';
+        }); break;
+      case 'run-start':
+        p = A.find(db.processes, d('id')); if (!p) break;
+        db.runs.unshift({ id: A.uid('run'), process: p.id, started: A.now(), by: db.user.name, done: {} }); syncProcess(p);
+        UI.tabs['proc-' + p.id] = 'runs'; A.log('started a run of', p.name); A.save(); A.render(); break;
+      case 'run-del':
+        var run = A.find(db.runs, d('id')); if (!run) break;
+        db.runs = db.runs.filter(function (r) { return r.id !== run.id; }); p = A.find(db.processes, run.process); if (p) syncProcess(p); A.save(); A.render(); break;
+      case 'simple-new':
+        cfg = SIMPLE[d('key')];
+        A.modal({ title: cfg.add, submit: 'Create', body: cfg.fields.map(function (x, n) { var o = x[2] ? x[2]() : null; return o ? A.field(x[1], x[0], o[0][0], { type: 'select', options: o }) : A.field(x[1], x[0], '', n === 0 ? { required: true } : {}); }).join(''), onSubmit: function (v) {
+          if (!v.name.trim()) return false;
+          var row = cfg.make ? cfg.make(v) : {}; row.id = A.uid('row'); row.created = A.now();
+          cfg.fields.forEach(function (x) { row[x[0]] = v[x[0]].trim(); }); db[cfg.store].push(row); A.save();
+        } }); break;
+      case 'settings-save':
+        var val = function (k) { var x = document.getElementById('set-' + k); return x ? x.value.trim() : ''; };
+        if (!val('business')) { A.toast('Business name cannot be empty'); break; }
+        db.instance = val('business'); s.singular = val('singular'); s.plural = val('plural'); s.weekStart = val('weekStart'); s.timezone = val('timezone');
+        A.save(); A.render(); A.toast('Settings saved'); break;
+      case 'ip-set': s.ipControl = d('key') === 'on' && s.ips.length > 0; if (d('key') === 'on' && !s.ips.length) A.toast('Add at least one IP address first'); A.save(); A.render(); break;
+      case 'ip-add':
+        A.modal({ title: 'New IP Address', submit: 'Add', body: A.field('Allowed IP address', 'ip', '', { required: true }) + A.field('Description', 'desc', ''), onSubmit: function (v) {
+          if (!/^[0-9a-fA-F:.\/]+$/.test(v.ip.trim())) { A.toast('Enter an IP address or CIDR range'); return false; }
+          s.ips.push({ ip: v.ip.trim(), desc: v.desc.trim() }); A.save();
+        } }); break;
+      case 'ip-del': s.ips.splice(+d('key'), 1); if (!s.ips.length) s.ipControl = false; A.save(); A.render(); break;
+      case 'frame-add':
+        A.modal({ title: 'Add Frame Source', submit: 'Add', body: A.field('Source', 'src', 'https://', { required: true }), onSubmit: function (v) {
+          if (!/^https:\/\/\S+$/.test(v.src.trim())) { A.toast('Enter a source starting with https://'); return false; }
+          s.frames.push(v.src.trim()); A.save();
+        } }); break;
+      case 'frame-del': s.frames.splice(+d('key'), 1); A.save(); A.render(); break;
+      case 'tpl':
+        var ti = kindInfo(d('key')); if (ti) download(ti.label.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-template.csv', toCsv([ti.headers]));
+        break;
+      case 'imp-open':
+        var kinds = Object.keys(STD).map(function (k) { return [k, STD[k][0]]; }).concat(db.layouts.map(function (l) { return [l.id, l.name]; }));
+        A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
+          A.field('Client (not used for Companies)', 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
+          A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + '<p class="note">Download a template from the page behind this dialog to get the expected header row.</p>',
+          onSubmit: function (v) { var r = runImport(v.kind, v.company, v.csv); if (typeof r === 'string') { A.toast(r); return false; } A.toast('Imported ' + r + (r === 1 ? ' row' : ' rows')); } });
+        break;
+      case 'exp-csv':
+        A.modal({ title: 'Export Data via CSV', submit: 'Download', body: A.field('Records', 'kind', 'assets', { type: 'select', options: [['companies', 'Clients'], ['assets', 'Assets'], ['passwords', 'Passwords (no secret values)'], ['articles', 'Articles'], ['websites', 'Websites']] }) +
+          A.field('Client', 'company', '', { type: 'select', options: [['', 'All clients']].concat(db.companies.map(function (c) { return [c.id, c.name]; })) }),
+          onSubmit: function (v) { exportCsv(v.kind, v.company); } });
+        break;
+      case 'exp-activity':
+        download('activity-export.csv', toCsv([['record', 'action', 'user', 'when']].concat(db.activity.map(function (a) { return [a.title, a.action, a.who, a.at]; })))); break;
+      case 'ipam-save':
+        s.ipamStatus = (document.getElementById('set-ipamStatus') || {}).value || ''; s.ipamRole = (document.getElementById('set-ipamRole') || {}).value || '';
+        A.save(); A.render(); A.toast('IPAM defaults saved'); break;
+      case 'accent-reset': s.accentLight = ''; s.accentDark = ''; A.save(); A.render(); break;
+    }
+  };
+  A.extraChange = function (act, el) {
+    var db = A.db, k = el.getAttribute('data-key');
+    switch (act) {
+      case 'dash-show':
+        var h = db.prefs.dash.hidden.filter(function (t) { return t !== k; }); if (!el.checked) h.push(k);
+        db.prefs.dash.hidden = h; A.save(); A.render(); break;
+      case 'photo-sort': UI.photoSort = el.value; A.render(); break;
+      case 'runs-done': UI.showDoneRuns = el.checked; A.render(); break;
+      case 'run-task':
+        var run = A.find(db.runs, el.getAttribute('data-id')); if (!run) break;
+        run.done[k] = el.checked; var p = A.find(db.processes, run.process); if (p) syncProcess(p); A.save(); A.render(); break;
+      case 'csp': db.settings.csp[k] = el.checked; A.save(); break;
+      case 'accent': db.settings[k] = el.value; A.save(); A.render(); break;
+    }
+  };
+  A.extraInput = function (act, el) { if (act === 'integ-q') { UI.integQ = el.value; A.render(); } };
+  A.extraBulk = function (act, ids) {
+    var db = A.db;
+    if (act.indexOf('simple-del:') === 0) { var k = act.slice(11); db[k] = db[k].filter(function (r) { return ids.indexOf(r.id) < 0; }); }
+    else if (act === 'restore-articles') db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; });
+  };
+})();

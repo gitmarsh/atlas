@@ -1,0 +1,339 @@
+/* Core of the prototype: storage, helpers, icons, table component, modal, toast, search.
+   Everything is client-side. Records live in localStorage under KEY; nothing is sent anywhere. */
+(function () {
+  'use strict';
+  var KEY = 'docs-proto-v1';
+  var SESSION = 'docs-proto-session';
+  var App = window.App = {};
+
+  /* ---------- storage ---------- */
+  App.load = function () {
+    var db = null;
+    try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { db = null; }
+    if (!db || !db.companies) {
+      db = JSON.parse(JSON.stringify(window.SEED));
+      db.prefs = { theme: 'dark', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false };
+    }
+    App.db = db;
+  };
+  App.save = function () { try { localStorage.setItem(KEY, JSON.stringify(App.db)); } catch (e) {} };
+  App.reset = function () { try { localStorage.removeItem(KEY); } catch (e) {} App.load(); };
+  App.signedIn = function () { try { return sessionStorage.getItem(SESSION) === '1'; } catch (e) { return !!App._mem; } };
+  App.setSignedIn = function (v) { App._mem = v; try { v ? sessionStorage.setItem(SESSION, '1') : sessionStorage.removeItem(SESSION); } catch (e) {} };
+
+  /* ---------- helpers ---------- */
+  var esc = App.esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  App.uid = function (p) { return (p || 'id') + '-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); };
+  App.now = function () { return new Date().toISOString(); };
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  App.date = function (iso, withTime) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d)) return esc(iso);
+    var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
+    if (withTime) {
+      var h = d.getHours(), m = d.getMinutes();
+      s += ' ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+    }
+    return s;
+  };
+  App.ago = function (iso) {
+    var s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (isNaN(s)) return '';
+    if (s < 60) return 'less than a minute ago';
+    var units = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
+    for (var i = units.length - 1; i >= 0; i--) {
+      if (s >= units[i][0]) { var n = Math.floor(s / units[i][0]); return n + ' ' + units[i][1] + (n === 1 ? '' : 's') + ' ago'; }
+    }
+    return '';
+  };
+  App.daysUntil = function (iso) { return Math.round((new Date(iso).getTime() - Date.now()) / 86400000); };
+  App.daysLabel = function (iso) { var n = App.daysUntil(iso); return n >= 0 ? n + ' days from now' : Math.abs(n) + ' days ago'; };
+  App.initials = function (name) { return String(name || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); };
+  App.find = function (list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };
+
+  /* ---------- icons (one simple line-icon family, drawn for this prototype) ---------- */
+  var I = {
+    home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+    store: '<path d="M4 9l1-5h14l1 5"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3 3 15 0 18"/><path d="M12 3c-3 3-3 15 0 18"/>',
+    book: '<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.5-4.5"/>',
+    grid: '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
+    circle: '<circle cx="12" cy="12" r="8"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M16 7l3 3"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 017-2.5A4 4 0 0119 10c0 5.5-7 10-7 10z"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    plug: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 01-12 0z"/><path d="M12 17v4"/>',
+    send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+    sparkle: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
+    moon: '<path d="M20 14A8 8 0 0110 4a8 8 0 1010 10z"/>',
+    flag: '<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chev: '<path d="M6 9l6 6 6-6"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
+    columns: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M10 4v16M15 4v16"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><path d="M4 4l16 16"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/>',
+    edit: '<path d="M4 20h4l11-11-4-4L4 16z"/><path d="M13 7l4 4"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v7H4V6h7"/>',
+    print: '<path d="M7 8V4h10v4"/><path d="M7 17H4v-7h16v7h-3"/><path d="M7 14h10v6H7z"/>',
+    more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    camera: '<path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3"/>',
+    network: '<rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/>',
+    rack: '<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M5 9h14M5 15h14M8 6h2M8 12h2M8 18h2"/>',
+    tool: '<path d="M15 4a5 5 0 00-5 7l-7 7 3 3 7-7a5 5 0 007-5l-3 3-3-1-1-3z"/>',
+    wrench: '<path d="M15 4a5 5 0 00-5 7l-7 7 3 3 7-7a5 5 0 007-5l-3 3-3-1-1-3z"/>',
+    redo: '<path d="M20 5v6h-6"/><path d="M20 11a8 8 0 10-2 6"/>',
+    signal: '<path d="M5 20v-3M10 20v-7M15 20V9M20 20V4"/>',
+    laptop: '<rect x="5" y="5" width="14" height="10" rx="1"/><path d="M3 19h18"/>',
+    file: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
+    database: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3 3 7 3s7-1.3 7-3"/>',
+    door: '<path d="M6 21V4h9v17M4 21h16"/><path d="M15 6l3 1v14M11 12h1"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 7 9-7"/>',
+    folder: '<path d="M3 6h6l2 3h10v10H3z"/>',
+    umbrella: '<path d="M3 12a9 9 0 0118 0z"/><path d="M12 12v7a2 2 0 01-4 0"/>',
+    mobile: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    hdd: '<rect x="3" y="13" width="18" height="7" rx="1"/><path d="M5 13l2-8h10l2 8M11 17h6"/>',
+    phone: '<path d="M5 4h4l2 5-3 2a12 12 0 005 5l2-3 5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/>',
+    video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+    battery: '<rect x="3" y="8" width="16" height="9" rx="1"/><path d="M21 11v3M7 11v3M11 11v3"/>',
+    cloud: '<path d="M7 18a4 4 0 010-8 6 6 0 0111-1 4.5 4.5 0 01-1 9z"/>',
+    chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>',
+    star: '<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3L12 17.5 6.5 20.4l1-6.3L3 9.7l6.2-.9z"/>',
+    sync: '<path d="M4 12a8 8 0 0114-5l2 2M20 4v5h-5"/><path d="M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5"/>',
+    alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
+    logout: '<path d="M10 4H5v16h5"/><path d="M15 8l4 4-4 4M19 12H9"/>',
+    keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
+    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>'
+  };
+  var icon = App.icon = function (name, cls) {
+    return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
+  };
+
+  /* ---------- record lookups ---------- */
+  App.company = function (id) { return App.find(App.db.companies, id); };
+  App.layout = function (id) { return App.find(App.db.layouts, id); };
+  App.asset = function (id) { return App.find(App.db.assets, id); };
+  App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };
+  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites' };
+  App.info = function (type, id) {
+    var list = App.db[COLL[type]]; if (!list) return null;
+    var r = App.find(list, id); if (!r) return null;
+    var cid = type === 'company' ? r.id : r.company, c = cid ? App.company(cid) : null;
+    var o = { type: type, id: id, rec: r, name: r.name, company: c, companyName: c && type !== 'company' ? c.name : '' };
+    if (type === 'company') { o.icon = 'store'; o.href = '#/c/' + id; }
+    else if (type === 'asset') { var l = App.layout(r.layout); o.icon = l ? l.icon : 'circle'; o.href = '#/a/' + id; o.kind = l ? l.name : 'Asset'; }
+    else if (type === 'password') { o.icon = 'key'; o.href = '#/passwords/' + id; }
+    else if (type === 'article') { o.icon = 'book'; o.href = '#/kba/' + id; }
+    else if (type === 'process') { o.icon = 'check'; o.href = '#/c/' + r.company + '/processes'; }
+    else if (type === 'website') { o.icon = 'globe'; o.href = '#/c/' + r.company + '/websites'; }
+    return o;
+  };
+  App.flagsFor = function (type, id) { return App.db.flags.filter(function (f) { return f.type === type && f.record === id; }); };
+  App.isFav = function (type, id) { return App.db.favorites.some(function (f) { return f.type === type && f.id === id; }); };
+  App.toggleFav = function (type, id) {
+    var db = App.db, was = App.isFav(type, id);
+    db.favorites = db.favorites.filter(function (f) { return !(f.type === type && f.id === id); });
+    if (!was) db.favorites.unshift({ type: type, id: id });
+    App.save(); return !was;
+  };
+  App.visit = function (type, id) {
+    var db = App.db, k = type + ':' + id;
+    db.recents = db.recents.filter(function (r) { return !(r.type === type && r.id === id); });
+    db.recents.unshift({ type: type, id: id });
+    db.recents = db.recents.slice(0, 10);
+    db.prefs.visits[k] = (db.prefs.visits[k] || 0) + 1;
+    App.save();
+  };
+  App.log = function (action, title, ref) {
+    var e = { who: App.db.user.name, title: title, action: action, at: App.now() };
+    if (ref) { e.type = ref.type; e.id = ref.id; e.company = ref.company; }
+    App.db.activity.unshift(e); App.db.activity = App.db.activity.slice(0, 60); App.save();
+  };
+  /* remove a record and anything pointing at it */
+  App.removeRecord = function (type, id) {
+    var db = App.db, same = function (x) { return !(x.type === type && (x.id === id || x.record === id)); };
+    db[COLL[type]] = db[COLL[type]].filter(function (r) { return r.id !== id; });
+    db.flags = db.flags.filter(same); db.favorites = db.favorites.filter(same); db.recents = db.recents.filter(same);
+    if (type === 'asset') db.expirations = db.expirations.filter(function (e) { return e.asset !== id; });
+    App.save();
+  };
+
+  /* ---------- small UI pieces ---------- */
+  App.flagPills = function (flags) {
+    return flags.map(function (f) { var t = App.flagType(f.flag); return '<span class="pill"><span class="dot dot--' + t.color + '"></span>' + esc(t.name) + '</span>'; }).join(' ');
+  };
+  App.rowList = function (items, emptyText) {
+    if (!items.length) return '<div class="empty">' + icon('circle', 'icon--lg') + '<p>' + esc(emptyText) + '</p></div>';
+    return '<ul class="rows">' + items.map(function (it) {
+      var lead = it.lead || icon(it.icon || 'circle');
+      var inner = lead + '<span class="grow"><span class="t">' + esc(it.title) + '</span>' + (it.sub ? '<span class="s">' + esc(it.sub) + '</span>' : '') + '</span>';
+      return '<li>' + (it.href ? '<a href="' + it.href + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
+    }).join('') + '</ul>';
+  };
+  App.block = function (ic, title, body, foot, cls) {
+    return '<section class="block ' + (cls || '') + '"><header class="block__head">' + icon(ic) + '<h2>' + esc(title) + '</h2></header>' +
+      '<div class="block__body">' + body + '</div>' + (foot ? '<footer class="block__foot">' + foot + '</footer>' : '') + '</section>';
+  };
+  App.avatar = function (name, cls) { return '<span class="avatar ' + (cls || '') + '" aria-hidden="true">' + esc(App.initials(name)) + '</span>'; };
+  App.menu = function (id, triggerHtml, triggerAttrs, bodyHtml, left) {
+    return '<div class="menu-wrap"><button type="button" ' + triggerAttrs + ' data-menu="' + id + '" aria-haspopup="true" aria-expanded="false">' + triggerHtml + '</button>' +
+      '<div class="menu ' + (left ? 'menu--left' : '') + '" id="menu-' + id + '" hidden>' + bodyHtml + '</div></div>';
+  };
+
+  /* ---------- toast ---------- */
+  var toastTimer;
+  App.toast = function (msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg; el.hidden = true; void el.offsetWidth; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 3400);
+  };
+  App.demo = function (what) { App.toast('Demo only: ' + what + ' needs the real server and is not part of this prototype.'); };
+
+  /* ---------- modal ---------- */
+  var modalCb = null, lastFocus = null;
+  App.modal = function (opts) {
+    var root = document.getElementById('modal-root');
+    modalCb = opts.onSubmit || null; lastFocus = document.activeElement;
+    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal" id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+      '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
+      '<div class="modal__body">' + opts.body + '</div>' +
+      '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
+      (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
+    var first = root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
+    if (first) first.focus();
+  };
+  App.closeModal = function () {
+    document.getElementById('modal-root').innerHTML = ''; modalCb = null;
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  };
+  App.submitModal = function (form) {
+    var data = {}, els = form.elements;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i]; if (!el.name) continue;
+      if (el.type === 'checkbox') data[el.name] = el.checked; else if (el.type !== 'radio' || el.checked) data[el.name] = el.value;
+    }
+    var cb = modalCb; if (!cb) return;
+    if (cb(data) !== false) { App.closeModal(); App.render(); }
+  };
+  App.field = function (label, name, value, o) {
+    o = o || {};
+    var v = esc(value == null ? '' : value), req = o.required ? ' required' : '';
+    var ctl = o.type === 'textarea' ? '<textarea name="' + name + '"' + req + '>' + v + '</textarea>'
+      : o.type === 'select' ? '<select name="' + name + '">' + o.options.map(function (op) { return '<option value="' + esc(op[0]) + '"' + (op[0] === value ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') + '</select>'
+      : '<input type="text" name="' + name + '" value="' + v + '"' + req + '>';
+    return '<label class="field"><span>' + esc(label) + '</span>' + ctl + '</label>';
+  };
+  App.confirm = function (title, text, label, fn) {
+    App.modal({ title: title, body: '<p>' + esc(text) + '</p>', submit: label, danger: true, onSubmit: function () { fn(); } });
+  };
+
+  /* ---------- data table ----------
+     cfg: { id, rows, columns:[{key,label,get,html,sort,hide,clip}], rowId, filters:[{key,label,get}], alpha, bulk:[{label,act}], empty, search }
+     State (query, sort, selection, filters) is kept per table id for the session; hidden columns are saved. */
+  var TS = App.tableState = {};
+  App.tstate = function (id) { return TS[id] || (TS[id] = { q: '', sort: null, dir: 1, sel: {}, filters: {}, alpha: '', open: false }); };
+  App.table = function (cfg) {
+    var st = App.tstate(cfg.id), hidden = App.db.prefs.cols[cfg.id] || [];
+    var cols = cfg.columns.filter(function (c) { return hidden.indexOf(c.key) < 0; });
+    var val = function (c, r) { var v = c.get ? c.get(r) : r[c.key]; return v == null ? '' : v; };
+    var rows = cfg.rows.filter(function (r) {
+      if (st.q) { var hay = cfg.columns.map(function (c) { return String(val(c, r)); }).join(' ').toLowerCase(); if (hay.indexOf(st.q.toLowerCase()) < 0) return false; }
+      if (st.alpha) { var ch = String(val(cfg.columns[0], r)).charAt(0).toUpperCase(); if (st.alpha === '#' ? /[A-Z]/.test(ch) : ch !== st.alpha) return false; }
+      for (var k in st.filters) { if (st.filters[k]) { var f = App.find((cfg.filters || []).map(function (x) { return { id: x.key, f: x }; }), k); if (f && String(f.f.get(r)) !== st.filters[k]) return false; } }
+      return true;
+    });
+    if (st.sort) {
+      var sc = App.find(cfg.columns.map(function (c) { return { id: c.key, c: c }; }), st.sort);
+      if (sc) rows = rows.slice().sort(function (a, b) {
+        var x = val(sc.c, a), y = val(sc.c, b);
+        if (typeof x === 'number' && typeof y === 'number') return (x - y) * st.dir;
+        return String(x).localeCompare(String(y), undefined, { numeric: true }) * st.dir;
+      });
+    }
+    var selectable = !!cfg.bulk, ids = rows.map(cfg.rowId), nSel = ids.filter(function (i) { return st.sel[i]; }).length;
+    var T = ' data-table="' + cfg.id + '"';
+    var h = '<div class="toolbar">';
+    if (cfg.search !== false) h += '<label class="toolbar__search">' + icon('search', 'icon--sm') + '<span class="sr-only">Search this list</span><input type="search" id="tq-' + cfg.id + '" placeholder="Search" value="' + esc(st.q) + '" data-act="t-search"' + T + '></label>';
+    h += '<div class="btn-group">';
+    if (cfg.filters && cfg.filters.length) h += '<button type="button" class="btn btn--ghost" data-act="t-filters"' + T + ' aria-expanded="' + st.open + '">' + icon('filter', 'icon--sm') + 'Filters</button>';
+    var hideable = cfg.columns.filter(function (c) { return c.hide !== false && c !== cfg.columns[0]; });
+    if (hideable.length) h += App.menu('cols-' + cfg.id, icon('columns', 'icon--sm') + icon('chev', 'icon--sm'), 'class="btn" aria-label="Customize table columns"',
+      hideable.map(function (c) { return '<label class="check menu__item"><input type="checkbox" data-act="t-col"' + T + ' data-key="' + c.key + '"' + (hidden.indexOf(c.key) < 0 ? ' checked' : '') + '>' + esc(c.label) + '</label>'; }).join(''));
+    h += '</div></div>';
+    if (st.open && cfg.filters) {
+      h += '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
+        var opts = {}; cfg.rows.forEach(function (r) { var v = f.get(r); if (v !== '' && v != null) opts[v] = 1; });
+        return '<label class="field"><span>' + esc(f.label) + '</span><select data-act="t-filter"' + T + ' data-key="' + f.key + '"><option value="">All</option>' +
+          Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
+      }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';
+    }
+    if (cfg.alpha) {
+      h += '<div class="alpha" role="group" aria-label="Filter by first letter">' + ['', '#'].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).map(function (l) {
+        return '<button type="button" data-act="t-alpha"' + T + ' data-key="' + l + '" aria-pressed="' + (st.alpha === l) + '">' + (l || 'All') + '</button>';
+      }).join('') + '</div>';
+    }
+    h += '<div class="table-wrap"><table class="data"><thead><tr>';
+    if (selectable) h += '<th class="sel"><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></th>';
+    cols.forEach(function (c) {
+      h += '<th>' + (c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
+        '<span class="dir" aria-hidden="true">' + (st.sort === c.key ? (st.dir > 0 ? '▲' : '▼') : '↕') + '</span></button>') + '</th>';
+    });
+    h += '</tr></thead><tbody>';
+    if (!rows.length) h += '<tr><td colspan="' + (cols.length + (selectable ? 1 : 0)) + '"><div class="empty"><p>' + esc(cfg.empty || 'No results found') + '</p></div></td></tr>';
+    rows.forEach(function (r) {
+      var id = cfg.rowId(r);
+      h += '<tr>' + (selectable ? '<td class="sel"><input type="checkbox" aria-label="Select row" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></td>' : '');
+      cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      h += '</tr>';
+    });
+    h += '</tbody></table><div class="table-foot"><span>' + rows.length + ' of ' + cfg.rows.length + '</span></div></div>';
+    if (selectable && nSel) {
+      h += '<div class="bulkbar" role="status"><span>' + nSel + ' selected</span>' + cfg.bulk.map(function (b) {
+        return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';
+      }).join('') + '<button type="button" class="btn btn--ghost" data-act="t-unsel"' + T + ' aria-label="Clear selection" style="color:inherit">' + icon('x', 'icon--sm') + '</button></div>';
+    }
+    return h;
+  };
+  App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
+
+  /* ---------- search ---------- */
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe']];
+  App.search = function (q, opts) {
+    opts = opts || {}; q = String(q || '').trim().toLowerCase();
+    var db = App.db, out = { company: [], asset: [], password: [], article: [], process: [], website: [] };
+    if (!q) return out;
+    var hit = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };
+    var deep = !!opts.comprehensive;
+    var push = function (type, id) { var i = App.info(type, id); if (i) out[type].push(i); };
+    db.companies.forEach(function (c) { if (hit(c.name) || (deep && (hit(c.city) || hit(c.idNumber)))) push('company', c.id); });
+    db.assets.forEach(function (a) {
+      if (opts.layout && a.layout !== opts.layout) return;
+      var ok = hit(a.name) || (deep && a.fields.some(function (f) { return hit(f.v); }));
+      if (ok) push('asset', a.id);
+    });
+    db.passwords.forEach(function (p) { if (hit(p.name) || hit(p.username) || (deep && hit(p.notes))) push('password', p.id); });
+    db.articles.forEach(function (a) { if (hit(a.name) || (deep && hit(String(a.html).replace(/<[^>]+>/g, ' ')))) push('article', a.id); });
+    db.processes.forEach(function (p) { if (hit(p.name)) push('process', p.id); });
+    db.websites.forEach(function (w) { if (hit(w.name)) push('website', w.id); });
+    if (opts.scope) Object.keys(out).forEach(function (k) { if (k !== opts.scope) out[k] = []; });
+    return out;
+  };
+})();
