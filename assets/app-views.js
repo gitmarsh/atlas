@@ -308,19 +308,21 @@
   V.clients = function () {
     var db = A.db, t = tabState('clients', 'active');
     var rows = db.companies.filter(function (c) { return t === 'archived' ? c.archived : !c.archived; });
-    var recents = db.recents.filter(function (r) { return r.type === 'company'; }).map(function (r) { return A.company(r.id); }).filter(Boolean);
+    /* The clients of what was opened last, each once: an asset counts for its client. */
+    var recents = [];
+    db.recents.forEach(function (r) { var i = A.info(r.type, r.id), c = i && A.company(r.type === 'company' ? r.id : i.rec.company); if (c && !c.archived && recents.indexOf(c) < 0) recents.push(c); });
     var html = '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('store') + W('</span><h1>Clients</h1></div>') +
       '<div class="btn-group">' + btn(W('New Client'), 'new-client', '', 'plus', 'btn--primary') + '</div></div>' +
-      (recents.length ? '<h2 class="section-title">Recents</h2><div class="btn-group">' + recents.map(function (c) { return '<a class="btn" href="#/c/' + c.id + '">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; }).join('') + '</div>' : '') +
+      (recents.length ? '<section class="recents"><h2><button type="button" data-act="recents-fold" aria-expanded="' + !db.prefs.recentsClosed + '">' + icon('chev') + 'Recents</button></h2>' + (db.prefs.recentsClosed ? '' : '<div class="recents__row">' + recents.map(function (c) { return '<a href="#/c/' + c.id + '" title="' + esc(c.name) + '">' + logo(c, 'logo-tile--lg') + '<span>' + esc(c.name) + '</span></a>'; }).join('') + '</div>') + '</section>' : '') +
       '<div class="tabs" role="tablist">' + tab('clients', 'active', 'Active') + tab('clients', 'archived', 'Archived') + '</div>' +
       A.table({
-        id: 'clients-' + t, rows: rows, alpha: true, filters: labelFilter('company'), rowId: function (c) { return c.id; },
+        id: 'clients-' + t, rows: rows, alpha: true, rowId: function (c) { return c.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (c) { return '<a href="#/c/' + c.id + '" style="display:inline-flex;align-items:center;gap:8px">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; } },
           { key: 'idNumber', label: 'ID Number' }, { key: 'type', label: 'Type' }, { key: 'city', label: 'City' }, { key: 'state', label: 'State/Province' },
           flagCol('company')
         ],
-        filters: [{ key: 'type', label: 'Type', get: function (c) { return c.type; } }],
+        filters: [{ key: 'type', label: 'Type', get: function (c) { return c.type; } }].concat(labelFilter('company')),
         bulk: [{ label: t === 'archived' ? 'Unarchive' : 'Archive', act: 'archive-clients' }]
       }) + '</div>';
     return { nav: 'c', title: W('Clients'), html: html };
