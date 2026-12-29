@@ -76,6 +76,7 @@
         A.menu('exp', icon('calendar'), 'class="tool-btn tool-btn--opt" aria-label="Expiring soon"', '<h3>Expiring soon</h3>' + (exp || '<p class="menu__empty">Nothing expires in the next 30 days</p>')) +
         A.menu('integ', icon('plug'), 'class="tool-btn tool-btn--opt" aria-label="Active Integrations"', '<h3>Active Integrations</h3>' +
           db.integrations.map(function (i) { return '<div class="menu__item"><span class="grow">' + link('#/admin/integrations', i.name) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="demo" data-what="Refreshing an integration" aria-label="Refresh ' + esc(i.name) + '">' + icon('redo', 'icon--sm') + '</button></div>'; }).join('')) +
+        (A.remote && db.assistant ? '<a class="tool-btn" href="#/assistant" aria-label="Assistant">' + icon('sparkle') + '</a>' : '') +
         (A.remote && db.settings.sharing !== false ? '<button type="button" class="tool-btn tool-btn--opt" data-act="note-new" aria-label="New secure note">' + icon('send') + '</button>' : '') +
         local('<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="Secure notes" aria-label="New secure note">' + icon('send') + '</button>' +
         '<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="The AI assistant" aria-label="AI assistant">' + icon('sparkle') + 'AI</button>') +
@@ -241,7 +242,7 @@
       sideGroup('g-other', 'Other', db.layouts.map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: db.assets.filter(function (a) { return a.layout === l.id; }).length, current: cur === 'l:' + l.id }); })) + '</nav></aside>';
   }
   /* Pages without anything behind them on the server. */
-  var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, ai: 1, license: 1 };
+  var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
   function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
   var ADMIN = [
     ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'sun', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'user', 'Add security groups for easy user management'], ['labels', 'Labels', 'file', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],

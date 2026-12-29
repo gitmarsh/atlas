@@ -9,6 +9,7 @@ import type { SessionUser } from '../auth.js';
 import { nextRun, type IntegrationRow } from '../integrations/runner.js';
 import type { DB } from '../db.js';
 import { fileJson, type FileRow } from '../lib/files.js';
+import { aiSettings } from '../assistant/chat.js';
 import { getSettings } from '../identity/shared.js';
 import { museum } from '../routes/records.routes.js';
 import { brandingUrls } from '../routes/branding.routes.js';
@@ -51,6 +52,7 @@ const shared: Collector = (db, user) => {
     standards: getSettings(db, 'standards') ?? { rules: [] },
     people: all(db, "SELECT id, name FROM users WHERE role <> 'portal' ORDER BY name COLLATE NOCASE"),
     portal: { layouts: (getSettings<{ layouts?: string[] }>(db, 'portal')?.layouts ?? []), records: all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records').filter((r) => visible(r.type, r.id)) },
+    assistant: aiSettings(db).provider !== 'off',
     labels: all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
     recordLabels: all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels').filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
     files: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE").filter((f) => visible(f.record_type, f.record_id)).map(fileJson),

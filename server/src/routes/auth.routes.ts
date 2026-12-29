@@ -77,7 +77,8 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
   /* X-API-Key: maps to the user who created the key. Installed before `ready`, read by the hook in app.ts. */
   ctx.apiKeyAuth = async (req) => {
     const header = req.headers['x-api-key'];
-    const raw = Array.isArray(header) ? header[0] : header;
+    const bearer = /^Bearer (atlas_\S+)$/.exec(String(req.headers.authorization ?? ''))?.[1]; // what MCP clients send
+    const raw = (Array.isArray(header) ? header[0] : header) ?? bearer;
     if (typeof raw !== 'string' || !raw) return null;
     const key = one<{ id: string; scope: string; created_by: string | null; ips: string; expires_at: string | null }>(
       ctx.db,

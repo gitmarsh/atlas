@@ -28,7 +28,7 @@ describe('a key limited to one client', () => {
     expect([(await ask('GET', `/api/assets/${a.id}`)).statusCode, (await ask('PUT', `/api/companies/${mine}`, { phone: '1' })).statusCode, (await ask('PUT', `/api/records/asset/${a.id}/gold`, { on: true })).statusCode]).toEqual([200, 200, 200]);
     // Every route once, pointed at the other client's records.
     const real: Record<string, string> = { cid: theirs, type: 'asset', layoutId: 'computer-assets' }, first: Record<string, string> = { assets: w.assets[0].id, passwords: w.passwords[0].id, articles: w.articles[0].id, processes: w.processes[0].id, websites: w.websites[0].id, networks: w.networks[0].id, racks: w.racks[0].id, companies: theirs, records: w.assets[0].id };
-    const open = new Set(['GET /api/asset-layouts', 'GET /api/labels', 'GET /api/auth/me', 'GET /api/openapi.json', 'GET /api/search', 'GET /api/companies', 'GET /api/password-targets', 'GET /api/global/passwords', 'POST /api/mcp']);
+    const open = new Set(['GET /api/asset-layouts', 'GET /api/labels', 'GET /api/auth/me', 'GET /api/openapi.json', 'GET /api/search', 'GET /api/companies', 'GET /api/password-targets', 'GET /api/global/passwords', 'POST /api/mcp', 'GET /api/mcp' /* only says 405 */]);
     for (const r of t.app.ctx.routes.filter((x) => !t.app.ctx.publicPaths.has(x.url) && !open.has(`${x.method} ${x.url}`))) {
       const id = first[r.url.split('/')[2]!] ?? 'x', url = r.url.replace(/:(\w+)/g, (_m, k: string) => (k === 'id' ? id : real[k] ?? 'x'));
       expect([r.method, r.url, (await ask(r.method, url, r.method === 'GET' ? undefined : {})).statusCode]).toEqual([r.method, r.url, 403]);
