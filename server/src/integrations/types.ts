@@ -29,8 +29,11 @@ export interface Adapter {
   test(ctx: ConnectContext): Promise<void>;
   /** Lists the objects of one provider sync. */
   pull(ctx: SyncContext, syncKey: string): Promise<PulledObject[]>;
-  /** Replaces `pull` for providers whose objects must not be stored in clear. */
-  sync?(db: DB, row: IntegrationRow, syncKey: string): Promise<{ fetched: number; upserted: number; note: string | null }>;
+  /** Writes records itself instead of storing raw objects; null hands this sync key back to `pull`. */
+  sync?(db: DB, row: IntegrationRow, syncKey: string): Promise<{ fetched: number; upserted: number; note: string | null } | null>;
 }
 
-export class ConnectError extends Error {}
+export class ConnectError extends Error {
+  /** `status` is the provider's HTTP status, when it answered at all. */
+  constructor(message: string, public status?: number) { super(message); }
+}

@@ -1,4 +1,4 @@
-/* Small JSON fetch helper: timeout, Bearer/API-key headers, clear errors. Adapters never call fetch directly. */
+/* Small JSON fetch helper: timeout, retries when a provider is busy, clear errors. Adapters never call fetch directly. */
 import { ConnectError } from './types.js';
 
 export interface FetchOptions {
@@ -8,6 +8,16 @@ export interface FetchOptions {
   body?: unknown;
   form?: Record<string, string>;
   timeoutMs?: number;
+}
+
+const ATTEMPTS = 4;
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
+const MAX_WAIT_MS = 60_000;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** What the provider asks for (seconds or a date), else 1, 2, 4 seconds. */
+export function retryDelay(header: string | null, attempt: number): number {
+  const asked = header ? (/^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()) : NaN;
+  return Math.min(MAX_WAIT_MS, Math.max(0, Number.isNaN(asked) ? 1000 * 2 ** (attempt - 1) : asked));
 }
 
 export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<unknown> {
@@ -22,12 +32,23 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(opts.body);
   }
-  const res = await fetch(target, { method: opts.method ?? (body ? 'POST' : 'GET'), headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) })
-    .catch((e: Error) => { throw new ConnectError(`Could not reach ${target.host}: ${e.message}`); });
-  const text = await res.text();
+  const method = opts.method ?? (body ? 'POST' : 'GET');
+  let res: Response;
+  for (let attempt = 1; ; attempt++) {
+    const failed = await fetch(target, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) }).then((r) => { res = r; return null; }, (e: Error) => e);
+    const busy = !failed && RETRY_STATUS.has(res!.status);
+    if (!failed && !busy) break;
+    // Reads may be repeated; a rate limit was not acted on, so that may be repeated for any method.
+    if (attempt >= ATTEMPTS || (method !== 'GET' && res!?.status !== 429)) {
+      if (failed) throw new ConnectError(`Could not reach ${target.host}: ${failed.message}`);
+      break;
+    }
+    await wait(retryDelay(failed ? null : res!.headers.get('retry-after'), attempt));
+  }
+  const text = await res!.text();
   let parsed: unknown = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  if (!res.ok) throw new ConnectError(describe(res.status, parsed));
+  if (!res!.ok) throw new ConnectError(describe(res!.status, parsed), res!.status);
   return parsed;
 }
 

@@ -1,4 +1,4 @@
-import type { Adapter } from '../types.js';
+import { ConnectError, type Adapter } from '../types.js';
 import bitwarden from './bitwarden.js';
 import datto from './datto-bcdr.js';
 import meraki from './meraki.js';
@@ -18,3 +18,9 @@ export const ADAPTERS: Record<string, Adapter> = {
   'pax8': pax8,
   'slide-bcdr': slide,
 };
+
+export function adapterFor(code: string): Adapter {
+  const a = ADAPTERS[code];
+  if (!a) throw new ConnectError(`No adapter for provider "${code}"`);
+  return a;
+}

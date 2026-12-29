@@ -2,8 +2,9 @@
 import { all, newId, nowIso, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
+import { adapterFor } from './adapters/index.js';
 import { PROVIDERS } from './providers.js';
-import { adapterFor, contextFor, missingCredentials, nextRun, runJson, type IntegrationRow } from './runner.js';
+import { contextFor, missingCredentials, nextRun, runJson, type IntegrationRow } from './runner.js';
 
 const KEEP_RUNS = 50;
 const running = new Set<string>();
@@ -41,7 +42,8 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
   const adapter = adapterFor(row.provider);
   let status = 'ok', error: string | null = null, note: string | null = null, fetched = 0, upserted = 0;
   try {
-    if (adapter.sync) ({ fetched, upserted, note } = await adapter.sync(db, row, key));
+    const own = await adapter.sync?.(db, row, key);
+    if (own) ({ fetched, upserted, note } = own);
     else {
       const objects = await adapter.pull({ ...contextFor(row), only: key }, key);
       fetched = objects.length;

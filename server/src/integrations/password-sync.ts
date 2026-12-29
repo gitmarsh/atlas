@@ -10,6 +10,7 @@ import { logActivity, removeRecordMeta } from '../records.js';
 import { decryptSecret, encryptSecret, usesDevSecret } from '../slices/crypto.js';
 import { withVault, type Bw } from './bitwarden-cli.js';
 import { configOf, contextFor, type IntegrationRow } from './runner.js';
+import { refreshSources, sources } from './sources.js';
 import { ConnectError, type ConnectContext } from './types.js';
 
 interface Uri { match?: number | null; uri?: string | null }
@@ -19,7 +20,6 @@ interface Item {
   login?: { username?: string | null; password?: string | null; uris?: Uri[] | null } | null;
 }
 interface Container { id: string | null; name: string; organizationId?: string | null }
-export interface SourceRow { integration_id: string; kind: 'collection' | 'folder'; external_id: string; organization_id: string | null; name: string; logins: number; client_id: string | null }
 interface LinkRow { password_id: string; integration_id: string; item_id: string; revision: string }
 interface CopyRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string }
 export interface Fields { name: string; username: string; password: string; url: string; notes: string }
@@ -88,18 +88,10 @@ function apply(db: DB, integration: IntegrationRow, items: Item[], collections: 
   // An account that lost access answers with an empty vault, not an error. That must not wipe the copies.
   if (!items.length && links.length) throw new ConnectError(`Bitwarden returned no logins, so the ${links.length} copies in Atlas were left alone. Check what this account can see`);
 
-  /* sources: refresh names and counts, drop the ones that are gone */
-  const seen = new Set<string>();
-  const upsert = db.prepare(`INSERT INTO password_sources (integration_id, kind, external_id, organization_id, name, logins) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET name = excluded.name, organization_id = excluded.organization_id, logins = excluded.logins`);
-  for (const c of collections) { seen.add(`collection:${c.id}`); upsert.run(id, 'collection', c.id, c.organizationId ?? null, c.name, items.filter((i) => i.collectionIds?.includes(c.id!)).length); }
-  for (const f of folders) { seen.add(`folder:${f.id}`); upsert.run(id, 'folder', f.id, null, f.name, items.filter((i) => i.folderId === f.id).length); }
-  const clientOf = new Map<string, string | null>();
-  for (const s of sources(db, id)) {
-    const key = `${s.kind}:${s.external_id}`;
-    if (seen.has(key)) clientOf.set(key, s.client_id);
-    else run(db, 'DELETE FROM password_sources WHERE integration_id = ? AND kind = ? AND external_id = ?', id, s.kind, s.external_id);
-  }
+  const clientOf = refreshSources(db, id, [
+    ...collections.map((c) => ({ kind: 'collection' as const, id: c.id!, name: c.name, organizationId: c.organizationId, items: items.filter((i) => i.collectionIds?.includes(c.id!)).length })),
+    ...folders.map((f) => ({ kind: 'folder' as const, id: f.id!, name: f.name, items: items.filter((i) => i.folderId === f.id).length })),
+  ]);
 
   /* copies */
   const existing = new Map(links.map((l) => [`${l.item_id}|${l.company_id}`, l]));
@@ -221,31 +213,6 @@ export async function pushCreate(db: DB, companyId: string, target: { integratio
       login: { username: f.username || null, password: f.password || null, totp: null, uris: f.url ? [{ match: null, uri: f.url }] : [] },
     });
     return tx(db, () => addCopy(db, integration.id, saved, companyId));
-  });
-}
-
-/* ---------- sources ---------- */
-
-export function sources(db: DB, integrationId: string): SourceRow[] {
-  return all<SourceRow>(db, 'SELECT * FROM password_sources WHERE integration_id = ? ORDER BY kind, name COLLATE NOCASE', integrationId);
-}
-
-/** Sources for the mapping dialog. An unmapped one named like a client ("Clients/Acme") carries that as a suggestion. */
-export function sourcesJson(db: DB, integrationId: string) {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const companies = all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => ({ id: c.id, key: norm(c.name) }));
-  return sources(db, integrationId).map((s) => {
-    const parts = s.name.split('/').map(norm);
-    return { kind: s.kind, id: s.external_id, name: s.name, logins: s.logins, companyId: s.client_id, suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? null };
-  });
-}
-
-export function mapSources(db: DB, integrationId: string, items: { kind: string; id: string; companyId: string | null }[]): void {
-  tx(db, () => {
-    for (const i of items) {
-      if (i.companyId && !one(db, 'SELECT id FROM companies WHERE id = ?', i.companyId)) throw ApiError.notFound('Company');
-      if (!run(db, 'UPDATE password_sources SET client_id = ? WHERE integration_id = ? AND kind = ? AND external_id = ?', i.companyId, integrationId, i.kind, i.id)) throw ApiError.notFound('Collection');
-    }
   });
 }
 

@@ -27,6 +27,8 @@ export interface Provider {
   blurb: string;
   /** Default API base; `config.baseUrl` overrides it for regional / self-hosted tenants. */
   baseUrl: string;
+  /** Other addresses to offer, for providers with regions. */
+  regions?: { name: string; url: string }[];
   auth: { kind: AuthKind; fields: AuthField[] };
   syncs: Sync[];
   /** Suggested asset layout id for device-like objects (created on first sync if missing). */
@@ -106,15 +108,18 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'ninjaone', name: 'NinjaOne', category: 'rmm',
-    blurb: 'Pull organizations, devices and software from the NinjaOne API.',
+    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details.',
     baseUrl: 'https://app.ninjarmm.com',
+    regions: [
+      { name: 'United States', url: 'https://app.ninjarmm.com' }, { name: 'United States 2', url: 'https://us2.ninjarmm.com' }, { name: 'Europe', url: 'https://eu.ninjarmm.com' },
+      { name: 'Canada', url: 'https://ca.ninjarmm.com' }, { name: 'Oceania', url: 'https://oc.ninjarmm.com' },
+    ],
     auth: { kind: 'clientSecret', fields: [
       { key: 'clientId', label: 'Client ID' },
       { key: 'clientSecret', label: 'Client secret', secret: true },
     ] },
     syncs: [
-      { key: 'organizations', label: 'Organizations', kinds: ['organization'], mapsTo: ['company'] },
-      { key: 'devices', label: 'Devices', kinds: ['device'], mapsTo: ['asset'] },
+      { key: 'devices', label: 'Organizations and devices', kinds: ['asset'], mapsTo: ['company', 'asset'] },
       { key: 'software', label: 'Software inventory', kinds: ['software'], mapsTo: ['asset'] },
     ],
     layoutId: 'computer-assets',

@@ -220,7 +220,7 @@
   /* ---------- admin: asset layouts (create / edit / delete; the prototype's table was read-only) ---------- */
   var ICONS = ['circle', 'tool', 'laptop', 'hdd', 'mobile', 'cloud', 'database', 'key', 'lock', 'globe', 'network', 'rack', 'file', 'alert', 'battery', 'umbrella', 'wrench', 'video', 'phone', 'camera', 'store', 'book'];
   var TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'];
-  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement'];
+  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End'];
   function fieldLines(fields) { return (fields || []).map(function (f) { return [f.label, f.type, f.section || '', f.wide ? 'wide' : ''].join(' | '); }).join('\n'); }
   function parseFields(text) {
     return String(text || '').split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean).map(function (line, i) {

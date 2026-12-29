@@ -207,7 +207,8 @@ NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because th
 Partner Portal). None has run against a live tenant yet. Limits to know:
 
 - Bitwarden syncs passwords through the official CLI; see "Password sync" below.
-- NinjaOne defaults to the US region; set `config.baseUrl` for `us2`, `eu`, `ca` or `oc`.
+- NinjaOne turns devices into assets; see "NinjaOne assets" below.
+- Every provider read is retried on 429 / 502 / 503 / 504 and network errors (4 attempts, `Retry-After` up to a minute).
 - OAuth tokens are cached per token URL, client id **and** secret, so one app registration used for several
   tenants never shares a token.
 - Slide agent passphrases are dropped before storing. `integration_objects.data` is not encrypted, so an adapter
@@ -232,6 +233,28 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   409 to everything but a new parent asset. An item that changed in Bitwarden since the last sync also answers 409.
 - **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
+
+### NinjaOne assets
+
+`adapters/ninjaone.ts` reads organizations, `devices-detailed`, locations and antivirus status;
+`adapters/ninjaone-devices.ts` turns a device into labelled facts; `asset-sync.ts`, which knows nothing about NinjaOne,
+writes them (`060_asset_sync.sql`). Another provider only needs its own list of facts.
+
+- **Setup**: an API app with the *Client Credentials* grant and only the *Monitoring* scope. `config.baseUrl` is the
+  region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com).
+- **Mapping**: organizations map to clients through the same `/sources` endpoints as Bitwarden collections; `create: true`
+  makes a client named like the organization (or reuses one of that name). Unmapped organizations import nothing.
+- **Layouts**: computers and hosts, virtual machines, mobile devices, and *Network Devices* (created when first needed).
+  An existing field is reused when its label or a known alias matches; other fields are added once, when a device first
+  has a value. A field an admin removes stays removed.
+- **Matching**: a device links to an asset of the same client with the same serial number, else the same name in the same
+  layout. Placeholder serials ("Default string") never match, and two candidates count as none.
+- **Who wins**: NinjaOne updates what it wrote. A value typed in Atlas stays until it is cleared.
+- **Nothing is deleted**: a device that left NinjaOne gets *NinjaOne status* "Removed from NinjaOne". An asset deleted in
+  Atlas is not imported again unless its organization is mapped anew. An empty device list fails the run.
+- **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
+  Device notes are left out for the same reason.
+- *Warranty End* is an expiry field, so warranties show up under Expirations.
 
 ### Password access
 

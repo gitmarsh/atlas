@@ -1,8 +1,7 @@
 /* Connects a stored integration to its adapter and stores what it pulls. */
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
-import { ADAPTERS } from './adapters/index.js';
 import { PROVIDERS, providerByCode } from './providers.js';
-import { ConnectError, type ConnectContext, type Adapter } from './types.js';
+import { ConnectError, type ConnectContext } from './types.js';
 import type { DB } from '../db.js';
 
 export interface IntegrationRow {
@@ -21,12 +20,6 @@ export interface IntegrationRow {
 }
 
 export const SCHEDULES = ['hourly', 'daily', 'manual'] as const;
-
-export function adapterFor(code: string): Adapter {
-  const a = ADAPTERS[code];
-  if (!a) throw new ConnectError(`No adapter for provider "${code}"`);
-  return a;
-}
 
 export function configOf(row: IntegrationRow): Record<string, unknown> {
   try { return JSON.parse(row.config || '{}') as Record<string, unknown>; } catch { return {}; }
@@ -82,6 +75,8 @@ export function integrationJson(db: DB, row: IntegrationRow): Record<string, unk
     .reduce<Record<string, number>>((acc, r) => { acc[r.kind] = r.n; return acc; }, {});
   const passwords = (db.prepare('SELECT COUNT(*) n FROM password_links WHERE integration_id = ?').get(row.id) as { n: number }).n;
   if (passwords) objects.password = passwords;
+  const assets = (db.prepare('SELECT COUNT(*) n FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL').get(row.id) as { n: number }).n;
+  if (assets) objects.asset = assets;
   return {
     id: row.id,
     name: row.name,
