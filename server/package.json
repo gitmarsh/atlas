@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "REST API backend for Atlas (Ariat Systems) IT documentation.",
+  "description": "REST API backend for Atlas IT documentation.",
   "engines": {
     "node": ">=24"
   },

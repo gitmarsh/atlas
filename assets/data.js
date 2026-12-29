@@ -7,7 +7,7 @@ window.SEED = {
   "first": "Marshall",
   "role": "Super admin"
  },
- "instance": "Ariat Systems",
+ "instance": "Atlas",
  "flagTypes": [
   {
    "id": "critical",

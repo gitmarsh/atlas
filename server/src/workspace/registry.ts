@@ -41,7 +41,7 @@ const shared: Collector = (db, user) => {
   return {
     user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', role: user.role, email: user.email },
     passwordAccess: passwordAccess(db, user).clients,
-    instance: String(general.instance ?? 'Ariat Systems'),
+    instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },
     prefs: { theme: 'dark', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] } },
     flagTypes: all(db, 'SELECT id, name, color FROM flag_types ORDER BY position'),
