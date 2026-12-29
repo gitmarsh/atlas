@@ -76,7 +76,7 @@
         A.menu('favs', icon('heart'), 'class="tool-btn tool-btn--opt" aria-label="My Favorites"', '<h3>My Favorites</h3>' + recordItems(db.favorites, 'No favorites yet')) +
         A.menu('exp', icon('calendar'), 'class="tool-btn tool-btn--opt" aria-label="Overdue and expiring soon"', '<h3>Overdue and expiring soon</h3>' + (exp || '<p class="menu__empty">Nothing expires in the next 30 days</p>')) +
         (!A.isAdmin() ? '' : A.menu('integ', icon('plug'), 'class="tool-btn tool-btn--opt" aria-label="Active Integrations"', '<h3>Active Integrations</h3>' +
-          db.integrations.map(function (i) { return '<div class="menu__item"><span class="grow">' + link('#/admin/integrations', i.name) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="demo" data-what="Refreshing an integration" aria-label="Refresh ' + esc(i.name) + '">' + icon('redo', 'icon--sm') + '</button></div>'; }).join('') || '<p class="menu__empty">No provider is connected</p>')) +
+          db.integrations.map(function (i) { return '<div class="menu__item">' + (i.provider && A.providerLogo ? A.providerLogo(i.provider, true) : '') + '<span class="grow">' + link('#/admin/integrations', i.name) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="demo" data-what="Refreshing an integration" aria-label="Refresh ' + esc(i.name) + '">' + icon('redo', 'icon--sm') + '</button></div>'; }).join('') || '<p class="menu__empty">No provider is connected</p>')) +
         (A.remote && db.assistant ? '<a class="tool-btn" href="#/assistant" aria-label="Assistant">' + icon('sparkle') + '</a>' : '') +
         (A.remote && db.settings.sharing !== false ? '<button type="button" class="tool-btn tool-btn--opt" data-act="note-new" aria-label="New secure note">' + icon('send') + '</button>' : '') +
         local('<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="Secure notes" aria-label="New secure note">' + icon('send') + '</button>' +
@@ -84,9 +84,9 @@
         A.menu('account', A.avatar(db.user.name), 'class="tool-btn" aria-label="Account menu"',
           '<h3>Account</h3>' +
           '<button type="button" class="menu__item" data-act="profile">' + icon('edit') + 'Edit profile</button>' + (A.remote ? '<a class="menu__item" href="#/tasks">' + icon('check') + 'My tasks</a>' : '') +
-          '<button type="button" class="menu__item" data-act="theme">' + icon(dark ? 'sun' : 'moon') + (dark ? 'Enable light mode' : 'Enable dark mode') + '</button>' +
+          '<button type="button" class="menu__item" data-act="theme">' + icon(dark ? 'sun' : 'moon') + (dark ? 'Enable light mode' : 'Enable dark mode') + '</button>' + '<button type="button" class="menu__item" data-act="compact" aria-pressed="' + !!db.prefs.compact + '">' + icon('menu') + '<span class="grow">Compact rows</span>' + (db.prefs.compact ? icon('check', 'icon--sm') : '') + '</button>' +
           '<div class="menu__sep"></div><h3>Support</h3>' +
-          '<button type="button" class="menu__item" data-act="shortcuts">' + icon('keyboard') + '<span class="grow">Shortcuts</span><span class="kbd">CTRL</span><span class="kbd">/</span></button>' +
+          (A.remote ? '<a class="menu__item" href="#/help">' + icon('book') + 'Help</a>' : '') + '<button type="button" class="menu__item" data-act="shortcuts">' + icon('keyboard') + '<span class="grow">Shortcuts</span><span class="kbd">CTRL</span><span class="kbd">/</span></button>' +
           local('<button type="button" class="menu__item" data-act="reset">' + icon('redo') + 'Reset demo data</button>') +
           '<div class="menu__sep"></div>' +
           '<button type="button" class="menu__item" data-act="signout">' + icon('logout') + 'Sign out</button>' +
@@ -98,7 +98,7 @@
   /* header search panel (updated in place while typing) */
   V.searchPanel = function () {
     var s = UI.search, res = A.search(s.q, { scope: s.scope }), total = 0, body = '', n = 0;
-    A.SCOPES.slice(1).forEach(function (sc) {
+    A.bestFirst(res).forEach(function (sc) {
       var list = res[sc[0]]; total += list.length; if (!list.length) return;
       body += '<section class="search-group" role="group" aria-label="' + esc(W(sc[1])) + '"><h3>' + icon(sc[2], 'icon--sm') + esc(W(sc[1])) + ' (' + list.length + ')</h3>' + list.slice(0, 6).map(function (i) {
         var sub = [i.companyName, i.found].filter(Boolean).join(' · ');
@@ -229,7 +229,7 @@
       { key: 'processes', name: 'Processes', icon: 'check', href: base + '/processes', count: n(db.processes) },
       { key: 'kb', name: 'Knowledge Base', icon: 'book', href: base + '/kb', count: n(db.articles.filter(function (a) { return !a.archived; })), quick: 'data-act="new-article" data-company="' + cid + '"' },
       { key: 'photos', name: 'Photos', icon: 'camera', href: base + '/photos', count: n(db.photos) },
-      { key: 'networks', name: 'IPAM', icon: 'network', href: base + '/networks', count: n(db.networks) },
+      { key: 'networks', name: 'Networks', icon: 'network', href: base + '/networks', count: n(db.networks) },
       { key: 'racks', name: 'Racks', icon: 'rack', href: base + '/racks', count: n(db.racks) },
       { key: 'websites', name: 'Websites', icon: 'globe', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
       { key: 'expirations', name: 'Expirations', icon: 'calendar', href: base + '/expirations' }
@@ -249,13 +249,13 @@
       '<nav>' + sideGroup('c-core', 'Core', core.map(item)) + groups + '</nav>' +
       '<div class="sidebar__foot">' + A.menu('kinds', icon('plus', 'icon--sm') + 'Add an asset', 'class="btn btn--block"', pick, true) + (hidden || all ? '<button type="button" class="btn btn--ghost btn--block" data-act="show-empty" aria-pressed="' + all + '">' + icon(all ? 'eyeoff' : 'eye', 'icon--sm') + (all ? 'Hide empty kinds' : 'Show ' + hidden + ' empty kinds') + '</button>' : '') + '</div></aside>';
   }
-  var GLOBAL_CORE = [['passwords', 'Passwords', 'key', 'View all passwords across all clients'], ['networks', 'IPAM', 'network', 'View all networks across all clients'], ['racks', 'Racks', 'rack', 'View all racks across all clients'], ['websites', 'Websites', 'globe', 'View all websites across all clients'], ['expirations', 'Expirations', 'calendar', 'View and sort all expirations across all clients']];
+  var GLOBAL_CORE = [['passwords', 'Passwords', 'key', 'View all passwords across all clients'], ['networks', 'Networks', 'network', 'View all networks across all clients'], ['racks', 'Racks', 'rack', 'View all racks across all clients'], ['websites', 'Websites', 'globe', 'View all websites across all clients'], ['expirations', 'Expirations', 'calendar', 'View and sort all expirations across all clients']];
   var GLOBAL_TOOLS = [['flag-review', 'Flag Review', 'flag', 'Review flags across the account to improve documentation'], ['process-completion', 'Process Completion', 'check', 'View all processes and their overall completion'], ['documentation-quality', 'Documentation Quality', 'star', 'See how much is documented for each client'], ['gold-standards', 'Gold Standards', 'star', 'View all examples of high-quality documentation'], ['leaderboard', 'Leaderboard', 'chart', 'Track user engagement with documentation scores']];
   /* The fixed pages, in the words of this installation and without the tools that are switched off. */
   function said(list) { return list.filter(function (x) { return !off(x[0]); }).map(function (x) { return [x[0], W(x[1]), x[2], W(x[3])]; }); }
   function globalSidebar(cur) {
     var db = A.db, cnt = { passwords: db.passwords.length, networks: db.networks.length, racks: db.racks.length, websites: db.websites.length };
-    var mk = function (x) { return sideItem({ name: x[1], icon: x[2], href: '#/global/' + x[0], count: cnt[x[0]], current: cur === x[0] }); };
+    var none = A.remote && db.passwordAccess !== 'all' && !db.passwordAccess.length, mk = function (x) { var shut = none && x[0] === 'passwords'; return sideItem({ name: x[1], icon: x[2], href: '#/global/' + x[0], locked: shut, count: shut ? null : cnt[x[0]], current: cur === x[0] }); };
     return '<aside class="sidebar" aria-label="Global navigation"><nav>' + sideGroup('g-core', 'Core', said(GLOBAL_CORE).map(mk)) + sideGroup('g-tools', 'Documentation Tools', said(built(GLOBAL_TOOLS)).map(mk)) +
       A.layoutGroups().map(function (gr) { return sideGroup('g-' + slug(gr[0]), gr[0], gr[1].map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: db.assets.filter(function (a) { return a.layout === l.id; }).length, current: cur === 'l:' + l.id }); })); }).join('') + '</nav></aside>';
   }
@@ -264,7 +264,7 @@
   function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
   var ADMIN = [
     ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'palette', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'users', 'Add security groups for easy user management'], ['labels', 'Labels', 'tag', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],
-    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'IPAM', 'network', 'Configure IPAM default settings'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['portal', 'Client Portal', 'eye', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
+    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'Networks', 'network', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['portal', 'Client Portal', 'eye', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
     ['Apps & Services', [['integrations', 'Integrations', 'plug', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'sparkle', 'Configure the assistant with your preferred AI provider']]],
     ['Account Administration', [['import', 'Import Data', 'upload', 'Get data in'], ['export', 'Export Data', 'download', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'key', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'eye', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'mail', 'Manage your mailer settings']]]
   ];
@@ -336,7 +336,7 @@
         id: 'clients-' + t, rows: rows, alpha: rows.length > 0, empty: t === 'archived' ? W('No client is archived') : W('Everything in Atlas belongs to a client. Create the first one, or bring them over from Hudu or a spreadsheet.'), add: t === 'archived' ? '' : btn(W('New Client'), 'new-client', '', 'plus') + (A.remote && A.isAdmin() ? '<a class="btn" href="#/admin/import">' + icon('upload', 'icon--sm') + 'Import</a>' : ''), rowId: function (c) { return c.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (c) { return '<a href="#/c/' + c.id + '" style="display:inline-flex;align-items:center;gap:8px">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; } },
-          { key: 'idNumber', label: 'ID Number' }, { key: 'type', label: 'Type' }, { key: 'city', label: 'City' }, { key: 'state', label: 'State/Province' },
+          { key: 'idNumber', label: 'ID Number', low: 1 }, { key: 'type', label: 'Type', low: 1 }, { key: 'city', label: 'City', low: 2 }, { key: 'state', label: 'State/Province', low: 1 },
           flagCol('company')
         ],
         filters: [{ key: 'type', label: 'Type', get: function (c) { return c.type; } }].concat(labelFilter('company')),
@@ -380,14 +380,14 @@
 
   function passwordsTable(id, rows, global, cid) {
     var filed = A.remote && rows.some(function (p) { return p.folder; });
-    return A.table({ id: id, rows: rows, cls: 'data--pw', empty: global ? 'No passwords yet' : 'Logins for routers, portals and services belong here. They are stored encrypted, and every look is logged.', add: cid ? btn('New Password', 'new-password', 'data-company="' + cid + '"', 'plus') : '', rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(filed ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []).concat(labelFilter('password')), bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:password' }, { label: 'Archive', act: 'archive:password' }] : []).concat([{ label: 'Delete', act: 'del:password' }]),
+    return A.table({ id: id, rows: rows, cls: 'data--pw', empty: global ? (A.remote && A.db.passwordAccess !== 'all' ? 'None that you may see' : 'No passwords yet') : 'Logins for routers, portals and services belong here. They are stored encrypted, and every look is logged.', add: cid ? btn('New Password', 'new-password', 'data-company="' + cid + '"', 'plus') : '', rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(filed ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []).concat(labelFilter('password')), bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:password' }, { label: 'Archive', act: 'archive:password' }] : []).concat([{ label: 'Delete', act: 'del:password' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (p) { return link('#/passwords/' + p.id, p.name) + (p.synced ? ' <span class="muted" title="Synced with Bitwarden (' + esc(p.synced.name) + ')">' + icon('sync', 'icon--sm') + '<span class="sr-only">Synced with Bitwarden</span></span>' : ''); } },
         { key: 'username', label: 'Username', html: function (p) { return '<span class="secret"><span class="mono">' + esc(p.username) + '</span>' + (A.remote ? '' : '<button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button>') + '</span>'; } },
-        { key: 'parent', label: 'Parent', get: function (p) { var a = p.asset && A.asset(p.asset); return a ? a.name : ''; }, html: function (p) { var a = p.asset && A.asset(p.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
+        { key: 'parent', label: 'Parent', low: 2, get: function (p) { var a = p.asset && A.asset(p.asset); return a ? a.name : ''; }, html: function (p) { var a = p.asset && A.asset(p.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
         filed ? { key: 'folder', label: 'Folder' } : null,
         A.remote && !A.db.settings.pwnedCheck ? null : { key: 'pwned', label: 'Pwned', get: function (p) { return A.remote ? (!p.hasPassword ? '' : p.pwned == null ? 'Not checked' : p.pwned) : 0; } },
-        { key: 'notes', label: 'Notes', clip: true },
+        { key: 'notes', label: 'Notes', clip: true, low: 1 },
         flagCol('password'),
         A.remote ? { key: 'actions', label: '', sort: false, hide: false, html: function (p) { return A.copyButtons(p); } } : null
       ].filter(Boolean), global) });
@@ -397,8 +397,8 @@
     var cols = [{ key: 'name', label: 'Name', html: function (a) { return link('#/a/' + a.id, a.name); } }];
     (layout.cols || []).forEach(function (label, i) { cols.push({ key: 'f' + i, label: label, clip: true, get: function (a) { return text(a, label, true); }, html: function (a) { return esc(text(a, label)) || '<span class="muted">—</span>'; } }); });
     cols.push(flagCol('asset'),
-      { key: 'created', label: 'Created', get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
-      { key: 'updated', label: 'Last Updated', get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
+      { key: 'created', label: 'Created', low: 1, get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
+      { key: 'updated', label: 'Last Updated', low: 2, get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
     return A.table({ id: id, rows: rows, empty: layout.desc ? layout.desc + '.' : 'Nothing here yet', add: cid ? btn('New ' + (A.singular ? A.singular(layout) : layout.name), 'new-asset', 'data-company="' + cid + '" data-layout="' + layout.id + '"', 'plus') : '', rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: (A.remote ? [{ label: 'QR labels', act: 'labels' }, { label: 'Archive', act: 'archive:asset' }] : []).concat([{ label: 'Delete', act: 'del:asset' }]),
       filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return text(a, label); } }; }), labelFilter('asset')) });
   }
@@ -407,8 +407,8 @@
       columns: withClient([
         { key: 'name', label: 'Name', html: function (a) { return link('#/kba/' + a.id, a.name); } },
         { key: 'folder', label: 'Folder' },
-        { key: 'created', label: 'Created', html: function (a) { return A.date(a.created, true); } },
-        { key: 'updated', label: 'Last Updated', html: function (a) { return A.date(a.updated, true); } },
+        { key: 'created', label: 'Created', low: 1, html: function (a) { return A.date(a.created, true); } },
+        { key: 'updated', label: 'Last Updated', low: 2, html: function (a) { return A.date(a.updated, true); } },
         flagCol('article'),
         { key: 'public', label: 'Public', get: function (a) { return a.public ? 'Yes' : 'No'; } }
       ], global) });
@@ -451,7 +451,7 @@
       { key: 'date', label: 'Expiration Date', html: function (e) { return A.date(e.date) + ' · ' + A.daysHtml(e.date); } }
     ];
     if (global) cols.splice(1, 0, { key: 'client', label: W('Client'), get: function (e) { var a = expOf(e), c = a && A.company(a.company); return c ? c.name : ''; } });
-    return A.table({ id: id, rows: rows, rowId: function (e) { return (e.website || e.asset) + e.type; }, columns: cols, filters: (global ? [{ key: 'client', label: W('Client'), get: cols[1].get }] : []).concat([{ key: 'type', label: 'Type', get: function (e) { return e.type; } }]) });
+    return A.table({ id: id, rows: rows, empty: 'Warranties, contracts, domains and certificates appear here by themselves: every date field marked as an expiration, and every monitored website.', rowId: function (e) { return (e.website || e.asset) + e.type; }, columns: cols, filters: (global ? [{ key: 'client', label: W('Client'), get: cols[1].get }] : []).concat([{ key: 'type', label: 'Type', get: function (e) { return e.type; } }]) });
   }
   function processList(rows, cid) {
     if (!rows.length) return '<div class="card"><div class="empty"><p>Checklists for work that comes back: a new employee, a monthly check, an offboarding.</p>' + (cid ? serverBtn('New Process', 'mut-new', 'data-company="' + cid + '" data-kind="process"', 'plus') : '') + '</div></div>';
@@ -491,7 +491,7 @@
     else if (key === 'kb') { title = 'Knowledge Base'; main = listHead(base.concat([[title]]), 'book', c.name + ' Knowledge Base', '', btn('New Article', 'new-article', C, 'plus', 'btn--primary')) + articlesTable('kb-' + cid, byCompany(db.articles, cid).filter(function (a) { return !a.archived; })); }
     else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'camera', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +
       (ph.length ? '<div class="linkcards">' + ph.map(function (p) { return '<div class="card"><div class="empty">' + icon('camera', 'icon--lg') + '<p>' + esc(p.name) + '</p><p class="small">Photo files were not copied into the prototype.</p></div></div>'; }).join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
-    else if (key === 'networks') { title = 'IPAM'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid), zones = byCompany(db.vlanZones || [], cid);
+    else if (key === 'networks') { title = 'Networks'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid), zones = byCompany(db.vlanZones || [], cid);
       main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="group">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
         (nt === 'networks' ? networksTable('net-' + cid, nets, false, cid) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : nt === 'zones' && zones.length ? zonesTable('zone-' + cid, zones) : '<div class="card"><div class="empty"><p>' + (nt === 'vlans' ? 'VLANs with their numbers, names and what they are for.' : W('Zones reserve a range of VLAN numbers for a building or a purpose.')) + '</p>' + (nt === 'vlans' ? serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus') : serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus')) + '</div></div>'); }
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
@@ -623,7 +623,7 @@
           { key: 'date', label: 'Date Flagged', html: function (f) { return A.date(f.date); } },
           { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } },
           { key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; }, html: function (f) { return A.flagPills([f]); } },
-          { key: 'desc', label: 'Description', clip: true }, { key: 'by', label: 'User' }
+          { key: 'desc', label: 'Description', clip: true, low: 1 }, { key: 'by', label: 'User', low: 2 }
         ], filters: [{ key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; } }, { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } }] });
       else if (key === 'process-completion') main = head + A.table({ id: 'g-proc', rows: db.processes, rowId: function (p) { return p.id; },
         columns: [{ key: 'name', label: 'Process Name', html: function (p) { return link('#/processes/' + p.id, p.name); } }, clientCol(), { key: 'runs', label: 'Number of Runs' }, { key: 'complete', label: '% Run Completed', html: function (p) { return p.complete + '%'; } }, { key: 'created', label: 'Created', html: function (p) { return A.date(p.created); } }] });
@@ -681,12 +681,12 @@
   V.search = function () {
     var s = UI.adv, db = A.db, res = A.search(s.q, { layout: s.layout });
     if (s.ctype) res.company = res.company.filter(function (i) { return i.rec.type === s.ctype; });
-    var full = A.SCOPES.slice(1).filter(function (x) { return res[x[0]].length; }); if (!s.picked && full.length && !(res[s.tab] || []).length) s.tab = full[0][0];
+    var best = A.bestFirst(res)[0][0]; if (!s.picked && res[best].length && (!s.layout || !(res[s.tab] || []).length)) s.tab = best;
     var list = res[s.tab] || [];
     var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" data-act="adv-tab" data-key="' + x[0] + '" aria-pressed="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
     var body = !s.q.trim() ? '<div class="empty"><h2>Search everything</h2><p>Names, fields, serial numbers, IP addresses and notes</p></div>'
       : !list.length ? '<div class="empty"><h2>Nothing here</h2><p>' + (full.length ? 'There are results under ' + full.map(function (x) { return esc(W(x[1])); }).join(', ') + '.' : 'Atlas looked in names, fields, notes and addresses. Check the spelling, or try a part of the word.') + '</p></div>'
-      : '<ul class="rows" style="padding:8px">' + list.map(function (i) { return '<li><a href="' + i.href + '">' + icon(i.icon) + '<span class="grow"><span class="t">' + esc(i.name) + '</span><span class="s">' + esc([i.companyName || i.kind, i.found].filter(Boolean).join(' · ')) + '</span></span></a>' + (i.type === 'password' ? A.copyButtons(i.rec) : '') + '</li>'; }).join('') + '</ul>';
+      : '<ul class="rows" style="padding:8px">' + list.map(function (i) { return '<li class="has-copies"><a href="' + i.href + '">' + icon(i.icon) + '<span class="grow"><span class="t">' + esc(i.name) + '</span><span class="s">' + esc([i.companyName || i.kind, i.found].filter(Boolean).join(' · ')) + '</span></span></a>' + (i.type === 'password' ? A.copyButtons(i.rec) : '') + '</li>'; }).join('') + '</ul>';
     var opt = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>'; };
     return { nav: '', title: 'Advanced Search', html: '<div class="page"><h1 style="margin-bottom:16px">Search</h1>' +
       '<label class="toolbar__search" style="max-width:none;margin-bottom:12px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search everything</span><input type="search" id="adv-q" placeholder="Search" value="' + esc(s.q) + '" data-act="adv-q">' +

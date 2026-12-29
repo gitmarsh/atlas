@@ -16,7 +16,7 @@
     else pick.types.forEach(function (t) { if (t !== 'company') A.db[COLL[t]].forEach(function (r) { if (r.company === pick.company) { var i = A.info(t, r.id); if (i) list.push(i); } }); });
     list = list.filter(function (i) { return !pick.skip(i.type, i.id); });
     /* the same client first, in both cases */
-    return list.map(function (i, n) { return [i.type !== 'company' && i.rec.company === pick.company ? 0 : 1, n, i]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+    return list.map(function (i, n) { return [i.type !== 'company' && i.rec.company === pick.company ? 0 : 1, n, i]; }).sort(function (a, b) { return a[0] - b[0] || (a[2].rank || 0) - (b[2].rank || 0) || a[1] - b[1]; }).map(function (x) { return x[2]; });
   }
   function draw(q) {
     var list = hits(q), box = document.getElementById('pick-list'); if (!box) return;

@@ -182,7 +182,7 @@
     var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.min(100, Math.round(used / ci.usable * 100)) : 0;
     var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
     var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
-    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['IPAM', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
@@ -245,14 +245,14 @@
   }
   function templatesPage() {
     return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', W('Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.')]) +
-      A.table({ id: 'ad-templates', rows: A.db.templates, rowId: function (r) { return r.id; }, empty: 'No templates yet',
+      A.table({ id: 'ad-templates', rows: A.db.templates, rowId: function (r) { return r.id; }, empty: 'Onboarding, offboarding, monthly maintenance: write the steps down once, and start them for every client.', add: btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus'),
         columns: [{ key: 'name', label: 'Name' }, { key: 'desc', label: 'Description', clip: true }, { key: 'tasks', label: 'Number of tasks', get: function (r) { return r.tasks.length; } }, { key: 'updated', label: 'Updated', html: function (r) { return A.date(r.updated); } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + H.editButtons('template', r.id) + '</span>'; } }] });
   }
   function simplePage(key) {
     var cfg = SIMPLE[key], rows = A.db[cfg.store];
     return adminHead(key, btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus', 'btn--primary')) + intro(cfg.intro) +
-      A.table({ id: 'ad-' + key, rows: rows, rowId: function (r) { return r.id; }, empty: cfg.empty, bulk: [{ label: 'Delete', act: 'simple-del:' + cfg.store }],
+      A.table({ id: 'ad-' + key, rows: rows, rowId: function (r) { return r.id; }, empty: cfg.empty || (cfg.intro && cfg.intro[1]), add: btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus'), bulk: [{ label: 'Delete', act: 'simple-del:' + cfg.store }],
         columns: cfg.cols.map(function (c) { return c[3] ? { key: c[0], label: c[1], get: c[3], clip: true } : c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }).concat(A.remote && key === 'groups' ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (g) { return btn('Edit', 'group-edit', 'data-id="' + esc(g.id) + '"', 'edit'); } }] : []) }) +
       (cfg.note ? '<p class="note">' + cfg.note + '</p>' : '');
   }
@@ -266,7 +266,7 @@
       (A.remote ? inp('singular', 'What you call one of the people you work for', s.singular, 'For example Client, Customer, Site') + inp('plural', 'And several of them', s.plural) +
         '<label class="field"><span>Time zone</span><select id="set-timezone"><option value="">That of each person’s device</option>' + (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []).map(function (z) { return '<option value="' + esc(z) + '"' + (z === s.timeZone ? ' selected' : '') + '>' + esc(z.replace(/_/g, ' ')) + '</option>'; }).join('') + '</select><span class="small muted" style="font-weight:400">For everybody who has not chosen one in their profile</span></label>' : '') +
       (A.remote ? inp('publicurl', 'Address people open Atlas with', s.publicUrl || '', 'For links in mails and single sign-on, like https://atlas.example.com') : '') +
-      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section>' + (A.remote ? '<section class="card"><h2>Core tools</h2><p class="muted" style="margin-bottom:12px">Take away what you do not use. The records stay, and come back when you tick the tool again.</p>' + [['passwords', 'Passwords'], ['processes', 'Processes'], ['kb', 'Knowledge Base'], ['photos', 'Photos'], ['networks', 'IPAM'], ['racks', 'Racks'], ['websites', 'Websites'], ['expirations', 'Expirations'], ['vault', 'My Vault']].map(function (t) { return '<label class="check"><input type="checkbox" data-act="tool-on" data-key="' + t[0] + '"' + ((s.hidden || []).indexOf(t[0]) < 0 ? ' checked' : '') + '>' + t[1] + '</label>'; }).join('') + '</section>' : '') + '</div>';
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section>' + (A.remote ? '<section class="card"><h2>Core tools</h2><p class="muted" style="margin-bottom:12px">Take away what you do not use. The records stay, and come back when you tick the tool again.</p>' + [['passwords', 'Passwords'], ['processes', 'Processes'], ['kb', 'Knowledge Base'], ['photos', 'Photos'], ['networks', 'Networks'], ['racks', 'Racks'], ['websites', 'Websites'], ['expirations', 'Expirations'], ['vault', 'My Vault']].map(function (t) { return '<label class="check"><input type="checkbox" data-act="tool-on" data-key="' + t[0] + '"' + ((s.hidden || []).indexOf(t[0]) < 0 ? ' checked' : '') + '>' + t[1] + '</label>'; }).join('') + '</section>' : '') + '</div>';
   }
   var IDLE = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [540, '9 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'], [10080, '1 week']];
   function securityPage() {
@@ -292,17 +292,9 @@
       (A.remote ? A.brandCards() : '') + H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {
-    var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });
-    var cat = (more().catalog || []).filter(function (i) { return !q || (i.name + ' ' + i.desc).toLowerCase().indexOf(q) >= 0; }), groups = {};
-    cat.forEach(function (i) { (groups[i.cat] = groups[i.cat] || []).push(i); });
+    var db = A.db;
     return adminHead('integrations') +
-      '<h2 class="section-title">Active</h2><div class="linkcards">' + db.integrations.map(function (i) { return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>Active · next run at ' + esc(i.next) + '</p><p>' + demoBtn('Configure', 'Configuring an integration') + '</p></span></div>'; }).join('') + '</div>' +
-      '<label class="toolbar__search" style="margin-bottom:12px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI.integQ || '') + '" data-act="integ-q"></label>' +
-      (Object.keys(groups).map(function (g) {
-        return '<h2 class="section-title">' + esc(g) + ' (' + groups[g].length + ')</h2><div class="linkcards">' + groups[g].map(function (i) {
-          return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>' + esc(i.desc) + '</p><p>' + demoBtn('Configure', 'Connecting ' + i.name) + '</p></span></div>';
-        }).join('') + '</div>';
-      }).join('') || '<div class="card"><div class="empty"><p>No results found</p></div></div>') + (active.length ? '' : '');
+      '<h2 class="section-title">Active</h2><div class="linkcards">' + db.integrations.map(function (i) { return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>Active · next run at ' + esc(i.next) + '</p><p>' + demoBtn('Configure', 'Configuring an integration') + '</p></span></div>'; }).join('') + '</div>';
   }
   /* ---------- import / export / IPAM defaults ---------- */
   var STD = { companies: ['Clients', ['name', 'type', 'id_number', 'address', 'city', 'state', 'zip', 'phone', 'website']], articles: ['Knowledge Base Articles', ['name', 'folder', 'content']], passwords: ['Passwords', ['name', 'username', 'url', 'notes']] };
@@ -386,7 +378,7 @@
   }
   function ipamPage() {
     var s = A.db.settings, sel = function (id, label, cur) { return '<label class="field"><span>' + label + '</span><select id="set-' + id + '"><option value="">Select an option</option>' + A.db.lists.map(function (l) { return '<option' + (l.name === cur ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('') + '</select></label>'; };
-    return adminHead('ipam') + intro(['IPAM', 'Define global defaults for network and VLAN statuses and roles.']) + '<div class="settings"><section class="card"><h2>IPAM Defaults</h2>' +
+    return adminHead('ipam') + intro(['Networks', 'Define global defaults for network and VLAN statuses and roles.']) + '<div class="settings"><section class="card"><h2>IPAM Defaults</h2>' +
       '<p class="muted" style="margin-bottom:12px">Select the lists you’d like to use to populate network and VLAN status and role options. Lists can be created and edited in ' + link('#/admin/lists', 'Admin/Lists') + '. Leave these blank if you do not want status and/or role to be a field option for new networks or VLANs.</p>' +
       sel('ipamStatus', 'Status list', s.ipamStatus) + sel('ipamRole', 'Role list', s.ipamRole) + btn('Save', 'ipam-save', '', 'check', 'btn--primary') +
       '<p class="note">The choice is saved. Networks in the prototype do not have status or role fields yet, so it has no visible effect elsewhere.</p></section></div>';
@@ -554,7 +546,6 @@
       case 'accent': db.settings[k] = el.value; A.save(); A.render(); break;
     }
   };
-  A.extraInput = function (act, el) { if (act === 'integ-q') { UI.integQ = el.value; A.render(); } };
   A.extraBulk = function (act, ids) {
     var db = A.db;
     if (act.indexOf('simple-del:') === 0) { var k = act.slice(11); db[k] = db[k].filter(function (r) { return ids.indexOf(r.id) < 0; }); }

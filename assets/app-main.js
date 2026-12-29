@@ -40,6 +40,7 @@
       case 'kba': return p[1] ? V.article(p[1]) : V.kb();
       case 'global': return V.global(p[1], p[2]);
       case 'vault': return V.vault();
+      case 'help': return V.help();
       case 'admin':
         if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
         return V.admin(p[1]);
@@ -71,12 +72,20 @@
     if (navigated) { window.scrollTo(0, 0); var af = root.querySelector('[autofocus]'); if (af) af.focus(); else if (!document.getElementById('modal-form') && !view.bare) { var h = root.querySelector('main h1') || document.getElementById('main'); h.tabIndex = -1; h.focus({ preventScroll: true }); } }
     else if (key && !fid) A.refocus(key);
     else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
-    navigated = false; widths();
+    navigated = false; widths(); A.placeToast();
   };
-  /* Tables that do not fit scroll sideways, and only those. */
-  function widths() { [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) { w.classList.remove('is-wide'); var t = w.firstElementChild; if (t && t.offsetWidth > w.clientWidth + 1) w.classList.add('is-wide'); }); }
+  /* What a table does when it does not fit. */
+  function widths() {
+    [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) {
+      var t = w.firstElementChild, over = function () { return t && t.offsetWidth > w.clientWidth + 1; }; w.classList.remove('is-wide', 'tight-1', 'tight-2');
+      /* First the columns that matter least step aside, then the ones after them. Only then it scrolls. */
+      if (over() && t.querySelector('.low-1')) w.classList.add('tight-1');
+      if (over() && t.querySelector('.low-2')) w.classList.add('tight-1', 'tight-2');
+      if (over()) w.classList.add('is-wide');
+    });
+  }
   window.addEventListener('resize', widths);
-  window.addEventListener('scroll', function () { if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
+  window.addEventListener('scroll', function () { if (document.querySelector('.bulkbar')) A.placeToast(); if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 
   /* ---------- menus and header search ---------- */
   function closeMenus() {
@@ -101,6 +110,8 @@
     [].forEach.call(m.querySelectorAll('.menu__part'), function (p) { p.hidden = !p.querySelector('.menu__item:not([hidden])'); });
   }
   function menuKey(e) {
+    var on = e.target.closest && e.target.closest('[data-menu][aria-expanded="true"]');
+    if (on && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { var l = [].filter.call(document.getElementById('menu-' + on.getAttribute('data-menu')).querySelectorAll('a, button, input'), function (x) { return x.offsetParent; }); if (l.length) { e.preventDefault(); l[e.key === 'ArrowDown' ? 0 : l.length - 1].focus(); } return true; }
     var m = e.target.closest && e.target.closest('.menu'); if (!m || ['ArrowDown', 'ArrowUp', 'Enter'].indexOf(e.key) < 0) return false;
     var items = [].filter.call(m.querySelectorAll('.menu__item'), function (x) { return x.offsetParent && x.tagName !== 'DIV' && x.tagName !== 'LABEL'; }), at = items.indexOf(document.activeElement);
     if (e.key === 'Enter') { if (e.target.getAttribute('data-act') !== 'menu-filter' || !items[0]) return false; e.preventDefault(); items[0].click(); return true; }
@@ -288,12 +299,13 @@
       case 'modal-close': A.leaveModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
       case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
-      case 'signout': remember(''); A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
+      case 'compact': db.prefs.compact = !db.prefs.compact; A.save(); A.render(); break;
+      case 'signout': remember(''); A.hideToast(); A.setSignedIn(false); if (A.forget) A.forget(); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
       case 'shortcuts': closeMenus(); shortcuts(); break;
       case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
       case 's-chip': UI.search[d('key')] = !UI.search[d('key')]; if (!A.remote && d('key') === 'museum' && UI.search.museum) A.toast('The museum holds no archived records in this prototype.'); openSearch(); break;
-      case 's-adv': advanced(d('key') || UI.search.scope); closeSearch(); break;
+      case 's-adv': advanced(d('key') || UI.search.scope); closeSearch(); if (/^#\/search/.test(location.hash)) A.render(); break;
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
       case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
@@ -412,7 +424,7 @@
         e.preventDefault();
         var cur = document.querySelector('#hpanel .menu__item.is-active');
         if (cur) { closeSearch(); location.hash = cur.getAttribute('href'); }
-        else if (UI.search.q.trim()) { advanced(UI.search.scope); closeSearch(); location.hash = '#/search'; }
+        else if (UI.search.q.trim()) { advanced(UI.search.scope); closeSearch(); if (/^#\/search/.test(location.hash)) A.render(); else location.hash = '#/search'; }
       }
       return;
     }
@@ -447,7 +459,7 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);
-    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; if (!A.modalDirty()) A.closeModal(); A.render(); }); /* a dialog belongs to its page; one with something entered stays */
+    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; A.leaveToast(); if (!A.modalDirty()) A.closeModal(); A.render(); }); /* a dialog belongs to its page; one with something entered stays */
     A.render();
   });
 })();

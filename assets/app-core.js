@@ -31,8 +31,13 @@
     }, function () { return false; });
   };
   var prefsLater = null;
+  function sendPrefs(leaving) {
+    clearTimeout(prefsLater); prefsLater = null; if (!App.signedIn() || !App.db.user || !App.db.user.id) return;
+    fetch('/api/auth/prefs', { method: 'PUT', credentials: 'same-origin', keepalive: leaving === true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefs: App.db.prefs }) }).catch(function () {});
+  }
+  window.addEventListener('pagehide', function () { if (prefsLater) sendPrefs(true); });
   App.savePrefs = function () {
-    clearTimeout(prefsLater); prefsLater = setTimeout(function () { if (App.signedIn()) Api.request('PUT', '/api/auth/prefs', { prefs: App.db.prefs }, { noRedirect: true }).catch(function () {}); }, 1500);
+    clearTimeout(prefsLater); prefsLater = setTimeout(sendPrefs, 1500);
     try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs, of: App.db.user && App.db.user.id })); } catch (e) {} };
   App.signedIn = function () {
     try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
@@ -181,8 +186,8 @@
   /* One record of a layout: "Firewall" for "Firewalls". An administrator can set it; this is the guess without. */
   App.singular = function (l) {
     if (l.singular) return l.singular;
-    if (/\/|&/.test(l.name)) return l.name;
-    var one = function (w) { return /^people$/i.test(w) ? 'Person' : /(ss|us|is|as)$/i.test(w) || w === w.toUpperCase() || w.length < 4 ? w : /ies$/i.test(w) ? w.replace(/ies$/i, 'y') : /(ch|sh|x|ss)es$/i.test(w) ? w.replace(/es$/i, '') : w.replace(/s$/i, ''); };
+    if (/ [\/&] /.test(l.name)) return l.name.split(/ [\/&] /).map(function (x) { return App.singular({ name: x }); }).join(/&/.test(l.name) ? ' or ' : ' / ');
+    var one = function (w) { return /^people$/i.test(w) ? 'Person' : /(ss|us|is|\b(atl|canv|g|n)as)$/i.test(w) || w === w.toUpperCase() || w.length < 4 ? w : /ies$/i.test(w) ? w.replace(/ies$/i, 'y') : /(ch|sh|x|ss)es$/i.test(w) ? w.replace(/es$/i, '') : w.replace(/s$/i, ''); };
     return / for /.test(l.name) ? l.name.replace(/^\S+/, one) : l.name.replace(/\S+$/, one);
   };
   App.layout = function (id) { return App.find(App.db.layouts, id); };
@@ -259,14 +264,20 @@
   /* ---------- toast ---------- */
   var toastTimer;
   /* `opts`: true for a failure, which stays until it is dismissed; or {undo: function} for something that can be taken back. */
-  var undo = null;
+  var undo = null, toastAt = 0;
   App.toast = function (msg, opts) {
     var el = document.getElementById('toast'), failed = opts === true; undo = opts && opts.undo || null;
     el.className = 'toast' + (failed ? ' toast--bad' : ''); el.setAttribute('role', failed ? 'alert' : 'status');
     el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button" data-act="toast-undo">Undo</button>' : '') + (failed ? '<button type="button" data-act="toast-close" aria-label="Dismiss">' + icon('x', 'icon--sm') + '</button>' : '');
-    el.hidden = true; void el.offsetWidth; el.hidden = false;
+    el.hidden = true; void el.offsetWidth; el.hidden = false; toastAt = Date.now(); App.placeToast();
     clearTimeout(toastTimer); if (!failed) toastTimer = setTimeout(App.hideToast, undo ? 8000 : 3400);
   };
+  /* Above the bar with the bulk actions, wherever that is. */
+  App.placeToast = function () {
+    var el = document.getElementById('toast'), bar = document.querySelector('.bulkbar'), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
+  };
+  App.leaveToast = function () { var el = document.getElementById('toast'); if (el.classList.contains('toast--bad') && Date.now() - toastAt > 1000) App.hideToast(); };
   App.hideToast = function () { document.getElementById('toast').hidden = true; undo = null; };
   App.undoToast = function () { var f = undo; App.hideToast(); if (f) f(); };
   App.demo = function (what) { App.toast('Demo only: ' + what + ' needs the real server and is not part of this prototype.'); };
@@ -293,6 +304,9 @@
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot">' + (opts.extra ? '<button type="button" class="btn" data-act="modal-extra" style="margin-right:auto">' + esc(opts.extra.label) + '</button>' : '') + '<button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
       (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
+    /* A long form uses the width of the window: two columns from five fields on, three from thirteen on. */
+    var many = root.querySelectorAll('.modal__body > .field').length;
+    if (many > 4) root.firstChild.firstChild.classList.add('modal--form', many > 12 ? 'modal--form3' : 'modal--form2');
     /* In a dialog that deletes, a stray Enter does nothing: Cancel has the focus. */
     var first = root.querySelector('[autofocus]') || (opts.danger && !root.querySelector('.modal__body input') ? root.querySelector('.modal__foot [data-act="modal-close"]') : root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]'));
     if (first) first.focus();
@@ -325,8 +339,9 @@
     if (cb(data) !== false) { App.closeModal(); App.render(); return; }
     /* While the server works the button says so and a second click does nothing. */
     if (window.Api && Api.active) {
-      var b = form.querySelector('.modal__foot [type=submit]'), text = b && b.textContent; form.dataset.busy = '1'; if (b) { b.disabled = true; b.textContent = 'Saving…'; }
-      Api.whenIdle(function () { delete form.dataset.busy; if (b) { b.disabled = false; b.textContent = text; } });
+      var both = form.querySelectorAll('.modal__foot [type=submit], .modal__foot [data-again], .modal__foot [data-act=modal-extra]'), b = App.wantsMore && App.wantsMore() && form.querySelector('[data-again]') || form.querySelector('.modal__foot [type=submit]'), text = b && b.textContent;
+      form.dataset.busy = '1'; [].forEach.call(both, function (x) { x.disabled = true; }); if (b) b.textContent = 'Saving…';
+      Api.whenIdle(function () { delete form.dataset.busy; [].forEach.call(both, function (x) { x.disabled = false; }); if (b) b.textContent = text; });
     }
   };
   /* What the server refused, next to the field it is about; what belongs to no field on top of the dialog. */
@@ -421,17 +436,20 @@
     }
     /* The same pages above and below the table: long lists need both. */
     var pages = Math.ceil(found / size), range = (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : ''), pager = found > sizes[0] ? App.pager(st.page, pages, T, size, sizes) : '';
-    if (cfg.alpha || pager) h += '<div class="table-top">';
-    if (cfg.alpha) {
-      h += '<div class="alpha" role="group" aria-label="Filter by first letter">' + ['', '#'].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).map(function (l) {
+    /* Only the letters that some name begins with, and none for a list that fits on one page. */
+    var some = {}; if (cfg.alpha) cfg.rows.forEach(function (r) { var ch = String(val(cfg.columns[0], r)).charAt(0).toUpperCase(); some[/[A-Z]/.test(ch) ? ch : '#'] = 1; });
+    var letters = [''].concat(Object.keys(some).sort()), abc = cfg.alpha && (cfg.rows.length > sizes[0] || st.alpha);
+    if (abc || pager) h += '<div class="table-top">';
+    if (abc) {
+      h += '<div class="alpha" role="group" aria-label="Filter by first letter">' + letters.map(function (l) {
         return '<button type="button" data-act="t-alpha"' + T + ' data-key="' + l + '" aria-pressed="' + (st.alpha === l) + '">' + (l || 'All') + '</button>';
       }).join('') + '</div>';
     }
-    if (cfg.alpha || pager) h += (pager ? '<span class="pager"><span>' + range + '</span>' + pager + '</span>' : '') + '</div>';
+    if (abc || pager) h += (pager ? '<span class="pager"><span>' + range + '</span>' + pager + '</span>' : '') + '</div>';
     h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + (cfg.cls ? ' ' + cfg.cls : '') + (App.db.prefs.compact ? ' data--compact' : '') + '"><thead><tr>';
     if (selectable) h += '<th class="sel"><label><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></label></th>';
     cols.forEach(function (c) {
-      h += '<th' + (c.label ? '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
+      h += '<th' + (c.label ? c.low ? ' class="low-' + c.low + '"' : '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
         '<span class="dir' + (st.sort === c.key ? ' is-on' : '') + '">' + icon(st.sort !== c.key ? 'sort' : st.dir > 0 ? 'up' : 'chev', 'icon--sm') + '</span></button>') + '</th>';
     });
     h += '</tr></thead><tbody>';
@@ -439,10 +457,10 @@
     rows.forEach(function (r) {
       var id = cfg.rowId(r);
       h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select ' + esc(val(cfg.columns[0], r) || 'row') + '" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
-      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip ? ' class="clip"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip || c.low ? ' class="' + (c.clip ? 'clip ' : '') + (c.low ? 'low-' + c.low : '') + '"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
+    h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '<span class="tight-note"> · less important columns are hidden while the window is this narrow</span></span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
     if (selectable && selected) {
       h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';
@@ -458,21 +476,35 @@
      was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
   var plain = {}; /* the words of an article, kept until it changes */
   function words(a) { var k = plain[a.id]; if (!k || k.html !== a.html) k = plain[a.id] = { html: a.html, text: String(a.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }; return k.text; }
+  /* The kinds of records, the one with the best match first. */
+  App.bestFirst = function (res) { var best = function (s) { return res[s[0]].length ? res[s[0]][0].rank : 9; }; return App.SCOPES.slice(1).sort(function (a, b) { return best(a) - best(b); }); };
   App.search = function (q, opts) {
     opts = opts || {}; q = String(q || '').trim().toLowerCase();
     var db = App.db, out = {}; App.SCOPES.slice(1).forEach(function (s) { out[s[0]] = []; });
     if (!q) return out;
-    var low = function (s) { return String(s || '').toLowerCase(); };
-    var part = function (label, text) { text = String(text); var i = low(text).indexOf(q); return label + ': ' + (i > 30 ? '…' : '') + text.slice(Math.max(0, i - 30), i + q.length + 40).trim() + (text.length > i + q.length + 40 ? '…' : ''); };
+    var low = function (s) { return String(s || '').toLowerCase(); }, terms = q.split(/\s+/), away = {};
+    db.companies.forEach(function (c) { if (c.archived) away[c.id] = 1; });
+    var part = function (label, text, t) { text = String(text); var i = low(text).indexOf(t); return label + ': ' + (i > 30 ? '…' : '') + text.slice(Math.max(0, i - 30), i + t.length + 40).trim() + (text.length > i + t.length + 40 ? '…' : ''); };
+    /* Every word has to be somewhere: in the name, in the client's name, or inside. The client alone is not enough,
+       or its name would bring up everything it has. */
     var look = function (type, list, names, inside) {
       if (opts.scope && opts.scope !== type) return;
-      var more = [];
       list.forEach(function (r) {
-        if (names(r).some(function (n) { return low(n).indexOf(q) >= 0; })) { var i = App.info(type, r.id); if (i) out[type].push(i); return; }
-        var hit = inside(r).filter(function (x) { return x[1] && low(x[1]).indexOf(q) >= 0; })[0];
-        if (hit) { var j = App.info(type, r.id); if (j) { j.found = part(hit[0], hit[1]); more.push(j); } }
+        if (away[type === 'company' ? r.id : r.company]) return;
+        var c = type !== 'company' && r.company && App.company(r.company), name = low(names(r).join(' ')), client = c ? low(c.name + ' ' + (c.nickname || '')) : '', parts = null, found = '', own = false;
+        for (var k = 0; k < terms.length; k++) {
+          var t = terms[k]; if (name.indexOf(t) >= 0) { own = true; continue; }
+          if (terms.length > 1 && client.indexOf(t) >= 0) continue;
+          parts = parts || inside(r); var hit = parts.filter(function (x) { return x[1] && low(x[1]).indexOf(t) >= 0; })[0]; if (!hit) return;
+          own = true; found = found || part(hit[0], hit[1], t);
+        }
+        if (!own) return;
+        var i = App.info(type, r.id); if (!i) return; 
+        /* What is called exactly that comes first, then the words together, then the words apart; names before contents. */
+        i.rank = low(r.name) === q ? 0 : name.indexOf(q) >= 0 ? 1 : !found ? 2 : parts.some(function (x) { return x[1] && low(x[1]).indexOf(q) >= 0; }) ? 3 : 4;
+        if (found) i.found = found; out[type].push(i);
       });
-      out[type] = out[type].concat(more);
+      out[type].sort(function (a, b) { return a.rank - b.rank; });
     };
     look('company', db.companies, function (c) { return [c.name, c.nickname]; }, function (c) { return [['City', c.city], ['ID', c.idNumber], ['Address', c.address], ['Phone', c.phone], ['Website', c.website], ['Notes', String(c.notes || '').replace(/<[^>]+>/g, ' ')]]; });
     look('asset', opts.layout ? db.assets.filter(function (a) { return a.layout === opts.layout; }) : db.assets, function (a) { return [a.name]; }, function (a) { return a.fields.filter(function (f) { return f.l && f.t !== 'secret' && f.t !== 'asset'; }).map(function (f) { return [f.l, f.v]; }); });

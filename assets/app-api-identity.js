@@ -35,9 +35,9 @@
       A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
-          { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role', get: function (u) { var c = u.portalCompany && A.company(u.portalCompany); return u.role + (c ? ' · ' + c.name : ''); } },
+          { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups', low: 1 }, { key: 'role', label: 'Role', get: function (u) { var c = u.portalCompany && A.company(u.portalCompany); return u.role + (c ? ' · ' + c.name : ''); } },
           { key: 'signin', label: 'Sign-in', get: function (u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : 'Password only'; }, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">Password only</span>'; } },
-          { key: 'last', label: 'Last login', html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
+          { key: 'last', label: 'Last login', low: 2, html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
         ] });
     return { nav: 'admin', title: 'Users', html: H.shell(H.adminSidebar('users'), main) };
@@ -87,7 +87,7 @@
     var db = A.db;
     var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', '', '<a class="btn" href="#/admin/api-docs">' + icon('book', 'icon--sm') + 'Reference</a>' + btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
       '<p class="page-desc">Use the REST API to automate your documentation processes and to customize assets, articles, and more. Send the key as an <span class="mono">X-API-Key</span> header.</p>' +
-      A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'No API keys yet',
+      A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'A key lets a script or another program read and write Atlas. It can be limited to one client, to addresses and in time.', add: btn('New API Key', 'key-new', '', 'plus'),
         columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },
           { key: 'created', label: 'Date Created', html: function (k) { return A.date(k.created, true); } }, { key: 'used', label: 'Last Used', html: function (k) { return k.used ? A.date(k.used, true) : '<span class="muted">Never</span>'; } },
           { key: 'expires', label: 'Expires', html: function (k) { return k.expires ? A.date(k.expires) : '<span class="muted">Never</span>'; } },

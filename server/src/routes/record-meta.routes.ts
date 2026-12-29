@@ -87,17 +87,29 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return flagJson(db, one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id)!);
   });
 
+  /** Flags taken off lately, so that it can be undone with everything it said. In memory: a restart forgets them. */
+  const removed = new Map<string, { at: number; row: Record<string, string | null> }>();
   app.delete('/api/flags/:id', async (req, rep: FastifyReply) => {
     const { id } = req.params as { id: string };
     const row = one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id);
     if (!row || !recordFilter(db, req.user!)(row.record_type, row.record_id)) throw ApiError.notFound('Flag');
     const info = recordInfo(db, row.record_type, row.record_id);
     const user = req.user!;
+    for (const [k, v] of removed) if (Date.now() - v.at > 600_000 || removed.size > 200) removed.delete(k);
+    removed.set(id, { at: Date.now(), row: one<Record<string, string | null>>(db, 'SELECT * FROM flags WHERE id = ?', id)! });
     tx(db, () => {
       run(db, 'DELETE FROM flags WHERE id = ?', id);
       if (info) logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'unflagged', title: info.name, record: { type: info.type, id: info.id }, companyId: info.companyId });
     });
     return rep.code(204).send();
+  });
+
+  app.post('/api/flags/:id/restore', async (req) => {
+    const { id } = req.params as { id: string }, r = removed.get(id)?.row;
+    if (!r || !recordFilter(db, req.user!)(r.record_type!, r.record_id!) || !recordInfo(db, r.record_type as RecordType, r.record_id!) || !one(db, 'SELECT id FROM flag_types WHERE id = ?', r.flag_type_id!)) throw ApiError.notFound('Flag');
+    run(db, 'INSERT OR IGNORE INTO flags (id, record_type, record_id, flag_type_id, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, r.record_type!, r.record_id!, r.flag_type_id!, r.description!, r.created_by!, r.created_at!);
+    removed.delete(id);
+    return flagJson(db, one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id)!);
   });
 
   /* ---------- flag types (admin) ---------- */

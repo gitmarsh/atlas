@@ -1,7 +1,6 @@
 /* Admin > Integrations: the eight core providers, their credentials (encrypted), test, sync and pulled objects. */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { loadSeed } from '../seed/load-seed.js';
 import type { RoutePlugin } from '../app.js';
 import { all, one, run as sqlRun, tx, newId, nowIso, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
@@ -45,19 +44,11 @@ const integrations: RoutePlugin = (app, ctx) => {
   requireAdmin(app);
   const db = ctx.db;
 
-  /** The catalogue the prototype shows: providers not in the core eight stay as "planned". */
-  function plannedCatalog(): { name: string; desc: string; cat: string; planned: boolean }[] {
-    const core = new Set(PROVIDERS.map((p) => p.name));
-    const fromSeed = (loadSeed().SEED_MORE.catalog as { name: string; desc: string; cat: string }[]) ?? [];
-    return fromSeed.filter((c) => !core.has(c.name)).map((c) => ({ ...c, planned: true }));
-  }
-
   app.get('/api/admin/integrations/providers', async () => ({ items: PROVIDERS }));
 
   app.get('/api/admin/integrations', async () => ({
     items: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((r) => integrationJson(db, r)),
     providers: PROVIDERS,
-    catalog: plannedCatalog(),
   }));
 
   app.post('/api/admin/integrations', async (req, rep) => {

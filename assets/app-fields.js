@@ -172,7 +172,7 @@
   }
   function labelForm(l) { simpleForm(l ? 'Edit ' + l.name : 'New label', '/api/admin/labels', l, A.field('Name', 'name', l && l.name, { required: true }) + colorField(l ? l.color : '#2f80ed'), 'Label saved'); }
   function labelsPage() {
-    return page('labels', 'Labels', 'tag', 'Colored words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'No labels yet',
+    return page('labels', 'Labels', 'tag', 'Colored words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'A label is a word in a color, like “Leased” or “End of life”. Put it on any record and filter lists by it.', add: btn('New Label', 'label-new', '', 'plus'),
       columns: [{ key: 'name', label: 'Label', html: chip }, { key: 'used', label: 'Records', get: function (l) { return A.db.recordLabels.filter(function (r) { return r.label === l.id; }).length; } }, { key: 'created', label: 'Created', html: function (l) { return A.date(l.created); } }, { key: 'act', label: '', sort: false, hide: false, html: function (l) { return actions('label', l, l.name); } }] }));
   }
 
@@ -196,7 +196,7 @@
       case 'lists': return listsPage();
       case 'labels': return labelsPage();
       case 'flags': return flagsPage();
-      case 'ipam': return defaults('ipam', 'IPAM', 'network', 'The choices for networks and addresses.', ['list-ipam-status', 'list-ipam-role']);
+      case 'ipam': return defaults('ipam', 'Networks', 'network', 'The choices for networks and addresses.', ['list-ipam-status', 'list-ipam-role']);
       case 'racks': return defaults('racks', 'Racks', 'rack', 'What racks are used for.', ['list-rack-role']);
     }
     return admin0(key);

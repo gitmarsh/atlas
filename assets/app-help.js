@@ -1,0 +1,41 @@
+/* Help: short answers to what people want to do, with the way there. Found by its own search and from the account menu. */
+(function () {
+  'use strict';
+  var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, q = '';
+  function to(hash, text) { return '<a href="' + hash + '">' + text + '</a>'; }
+  /* question, answer, admins only */
+  function all() {
+    return [
+      ['Find something fast', 'Press <span class="kbd">/</span> and type. Atlas looks at names, fields, serial numbers, IP addresses and notes. Several words narrow it down, for example a client and a device. The arrow keys go through the results, Enter opens one.'],
+      ['Copy a password without opening it', 'Lists and search results have two small buttons at the end of the row: one copies the user name, the other the password. Every copy is written to the activity log.'],
+      ['Why can I not see a password?', W('Passwords are open to people through groups. A lock beside “Passwords” means that no group of yours covers this client. Ask an administrator.')],
+      ['A changed password turned out to be wrong', 'Open the password. “Earlier passwords” below it keeps the last ten values.'],
+      ['Give a login to somebody without an account', 'Open the password and choose “Share”. The link works for the time you choose, once if you want. “Request” works the other way round: somebody sends you a login.'],
+      ['Send a secret that belongs to no record', 'The paper plane at the top makes a secure note: a link that shows its text once.'],
+      ['Add a kind of asset that is not in the sidebar', W('The sidebar shows the kinds this client has. “Add an asset” at its end lists all of them.')],
+      ['Archive or delete?', W('Archived records disappear from lists and searches and can be restored at any time, on the client’s page under “Archived”. Deleting is for good.')],
+      ['Work through a checklist', 'Open a process and choose “Start Run”. Each run has its own ticks, and can have somebody it is assigned to and a date. Yours are listed under ' + to('#/tasks', 'My tasks') + '.'],
+      ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
+      [W('Hand over everything about a client'), W('On the client’s page, open the ⋯ menu and choose “Handoff document”. It prints or saves as a PDF, with or without the passwords.')],
+      ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],
+      ['Bring everything over from Hudu', to('#/admin/import', 'Import Data') + ' copies it with an API key of Hudu. It can be run again, and never overwrites what is in Atlas.', 1],
+      ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
+      ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
+      [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
+      ['Connect NinjaOne, Bitwarden, Microsoft 365 and others', 'Under ' + to('#/admin/integrations', 'Integrations') + W(', connect the provider, then choose which of its customers is which client. Nothing is imported before that.'), 1],
+      ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],
+      ['Back up Atlas', 'Under ' + to('#/admin/export', 'Export Data') + ', give Atlas an S3 bucket. Keep a copy of the server’s ATLAS_SECRET somewhere else: without it a backup cannot be read.', 1],
+      ['Change the fields of a kind of asset', to('#/admin/asset-layouts', 'Asset Layouts') + ' hold the fields, the icon and the group in the sidebar. A field of the type “Secret” is encrypted.', 1]
+    ].filter(function (x) { return !x[2] || A.isAdmin(); });
+  }
+  function list() {
+    var t = q.trim().toLowerCase(), hit = all().filter(function (x) { return !t || t.split(/\s+/).every(function (w) { return (x[0] + ' ' + x[1].replace(/<[^>]+>/g, '')).toLowerCase().indexOf(w) >= 0; }); });
+    return hit.map(function (x) { return '<details class="card help"' + (t ? ' open' : '') + '><summary>' + x[0] + '</summary><p>' + x[1] + '</p></details>'; }).join('') || '<div class="card"><div class="empty"><p>Nothing about “' + esc(q.trim()) + '”. Try another word.</p></div></div>';
+  }
+  V.help = function () {
+    return { nav: '', title: 'Help', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>Help</h1></div><div class="btn-group">' + H.btn('Keyboard shortcuts', 'shortcuts', '', 'keyboard') + '</div></div>' +
+      '<label class="toolbar__search measure" style="margin-bottom:16px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search the help</span><input type="search" id="help-q" data-act="help-q" placeholder="What do you want to do?" value="' + esc(q) + '"></label><div class="measure" id="help-list">' + list() + '</div></div>' };
+  };
+  var input0 = A.extraInput;
+  A.extraInput = function (act, el) { if (act === 'help-q') { q = el.value; document.getElementById('help-list').innerHTML = list(); return; } return input0 && input0(act, el); };
+})();
