@@ -443,6 +443,8 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s4); padding: var(--s4); margin-bottom: var(--s4); }
 .summary dt { font-size: var(--fs-sm); font-weight: 650; color: var(--text-muted); }
 .summary dd { margin: 0; white-space: pre-line; }
+@media (min-width: 1500px) { .summary__wide { grid-column: span 2; } }
+.addr { display: block; } .addr > span { display: inline-block; max-width: 100%; }
 .secret { display: flex; align-items: center; gap: var(--s2); }
 .providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: var(--s4); margin-bottom: var(--s5); }
 .provider { display: flex; gap: var(--s4); padding: var(--s5); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
