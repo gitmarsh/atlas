@@ -291,6 +291,16 @@
      State (query, sort, selection, filters) is kept per table id for the session; hidden columns are saved. */
   var TS = App.tableState = {};
   App.tstate = function (id) { return TS[id] || (TS[id] = { q: '', sort: null, dir: 1, sel: {}, filters: {}, alpha: '', open: false }); };
+  App.pager = function (page, pages, T, size, sizes) {
+    var go = function (to, text, label, off) { return '<button type="button" data-act="t-goto"' + T + ' data-key="' + to + '"' + (label ? ' aria-label="' + label + '"' : '') + (off ? ' disabled' : '') + (to === page && !label ? ' aria-current="page"' : '') + '>' + text + '</button>'; };
+    var first = Math.max(0, Math.min(page - 2, pages - 5)), h = '';
+    if (pages > 1) {
+      h += go(0, '«', 'First page', !page) + go(page - 1, '‹', 'Previous page', !page);
+      for (var i = first; i < Math.min(pages, first + 5); i++) h += go(i, i + 1);
+      h += go(page + 1, '›', 'Next page', page >= pages - 1) + go(pages - 1, '»', 'Last page', page >= pages - 1);
+    }
+    return h + '<label>View: <select class="input" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>';
+  };
   App.table = function (cfg) {
     var st = App.tstate(cfg.id), hidden = App.db.prefs.cols[cfg.id] || [];
     var cols = cfg.columns.filter(function (c) { return hidden.indexOf(c.key) < 0; });
@@ -333,12 +343,16 @@
           Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
       }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';
     }
+    /* The same pages above and below the table: long lists need both. */
+    var pages = Math.ceil(found / size), range = (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : ''), pager = found > sizes[0] ? App.pager(st.page, pages, T, size, sizes) : '';
+    if (cfg.alpha || pager) h += '<div class="table-top">';
     if (cfg.alpha) {
       h += '<div class="alpha" role="group" aria-label="Filter by first letter">' + ['', '#'].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).map(function (l) {
         return '<button type="button" data-act="t-alpha"' + T + ' data-key="' + l + '" aria-pressed="' + (st.alpha === l) + '">' + (l || 'All') + '</button>';
       }).join('') + '</div>';
     }
-    h += '<div class="table-wrap"><table class="data"><thead><tr>';
+    if (cfg.alpha || pager) h += '<span class="pager"><span>' + range + '</span>' + pager + '</span></div>';
+    h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + '"><thead><tr>';
     if (selectable) h += '<th class="sel"><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></th>';
     cols.forEach(function (c) {
       h += '<th>' + (c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
@@ -352,9 +366,7 @@
       cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table><div class="table-foot"><span>' + (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : '') + '</span>' +
-      (found > sizes[0] ? '<span class="btn-group"><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="-1"' + (st.page ? '' : ' disabled') + '>Previous</button><span>Page ' + (st.page + 1) + ' of ' + Math.ceil(found / size) + '</span><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="1"' + (from + size < found ? '' : ' disabled') + '>Next</button>' +
-        '<label>Rows <select class="input" style="display:inline-block;width:auto" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label></span>' : '') + '</div></div>';
+    h += '</tbody></table><div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div></div>';
     if (selectable && selected) {
       h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';

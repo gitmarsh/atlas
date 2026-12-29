@@ -296,7 +296,8 @@
       case 't-filters': st = A.tstate(d('table')); st.open = !st.open; A.render(); break;
       case 't-clear': st = A.tstate(d('table')); st.filters = {}; st.q = ''; st.alpha = ''; A.render(); break;
       case 't-alpha': A.tstate(d('table')).alpha = d('key'); A.render(); break;
-      case 't-page': st = A.tstate(d('table')); st.page = (st.page || 0) + (+d('key')); A.render(); break;
+      case 'recents-fold': db.prefs.recentsClosed = !db.prefs.recentsClosed; A.save(); A.render(); break;
+      case 't-goto': A.tstate(d('table')).page = +d('key'); A.render(); break;
       case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
       case 't-bulk': bulk(d('table'), d('key')); break;
       case 'adv-tab': UI.adv.tab = d('key'); A.render(); break;
