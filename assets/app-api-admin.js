@@ -13,6 +13,10 @@
   /* Providers whose collections or organizations are mapped to clients. */
   var MAPPED = { bitwarden: { from: 'In Bitwarden', none: 'No collections found yet.', item: 'login', note: W('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.') },
     ninjaone: { from: 'In NinjaOne', none: 'No organizations found yet.', item: 'device', note: W('Devices already documented here are matched by serial number or name. Taking a client away stops the updates; the assets stay.') } };
+  /* The others offer what they call an organization, a customer or a subscription. */
+  [['meraki', 'Meraki', 'network or organization', 'device'], ['datto-bcdr', 'Datto', 'organization', 'appliance'], ['slide-bcdr', 'Slide', 'client', 'Slide Box'], ['pax8', 'Pax8', 'company', 'subscription'], ['microsoft-365', 'Microsoft 365', 'tenant', 'person or license'], ['azure', 'Azure', 'subscription', 'resource']].forEach(function (x) {
+    MAPPED[x[0]] = { from: 'In ' + x[1], none: 'No ' + x[2] + ' found yet.', item: x[3], items: { 'person or license': 'people and licenses' }[x[3]] || (x[3] === 'Slide Box' ? 'Slide Boxes' : x[3] + 's'), note: 'What you typed into a field stays; ' + x[1] + ' fills the empty ones. What is gone from ' + x[1] + ' is marked, not deleted.' };
+  });
   var I = '/api/admin/integrations';
 
   function find(id) { for (var i = 0; i < (S.items || []).length; i++) if (S.items[i].id === id) return S.items[i]; return null; }
@@ -131,7 +135,7 @@
     A.modal({ title: n ? 'Connect ' + p.name : 'Edit ' + existing.name, submit: n ? 'Connect' : 'Save',
       body: field('Connection name', 'name', d.name, { required: true }) +
         (n ? '' : field('Provider', 'providerName', p.name, { readonly: true })) +
-        field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : p.code === 'ninjaone' ? 'Choose a client only if every device belongs to it' : W('Pulled objects are tagged with this client') }) +
+        field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : W('Choose a client only if everything in this connection belongs to it') }) +
         field(p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl, list: p.regions ? 'regions' : '' }) +
         (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and only the “Monitoring” scope.</p>' : '') +
         (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
@@ -180,14 +184,14 @@
   }
   /* Which client each Bitwarden collection or folder, or NinjaOne organization, belongs to. */
   function mapModal(i) {
-    var m = MAPPED[i.provider], orgs = i.provider === 'ninjaone';
+    var m = MAPPED[i.provider], orgs = i.provider !== 'bitwarden';
     Api.get(I + '/' + encodeURIComponent(i.id) + '/sources').then(function (r) {
       var items = r.items || [], clients = (A.db.companies || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
       if (!items.length) { A.modal({ title: W('Clients · ') + i.name, cancel: 'Close', body: '<div class="empty"><p>' + m.none + ' Press “Sync now” first.</p></div>' }); return; }
       var none = i.companyId ? companyName(i.companyId) + ' (the whole connection)' : 'Do not import';
       var row = function (s, n) {
         var cur = s.companyId || s.suggestedCompanyId || '';
-        return '<tr><td>' + icon(orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.items + ' ' + m.item + (s.items === 1 ? '' : 's') + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
+        return '<tr><td>' + icon(orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.items + ' ' + (s.items === 1 || !m.items ? m.item + (s.items === 1 ? '' : 's') : m.items) + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
           clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td></tr>';
       };
       A.modal({ title: W('Clients · ') + i.name, submit: 'Save and sync', body: (orgs && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + W('</th><th>Client in Atlas</th></tr></thead><tbody>') + items.map(row).join('') + '</tbody></table></div>' +

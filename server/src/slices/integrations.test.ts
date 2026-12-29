@@ -46,34 +46,29 @@ describe('integrations', () => {
 
   it('tests, syncs and stores pulled objects through a stubbed provider API', async () => {
     stubFetch({
-      '/api/v1/organizations': { body: [{ id: 'org1', name: 'Lab Org' }] },
-      '/api/v1/organizations/org1/networks': { body: [{ id: 'net1', name: 'HQ' }] },
-      '/api/v1/organizations/org1/devices': { body: [{ serial: 'SER1', model: 'MX64' }, { serial: 'SER2', name: 'AP Upstairs', model: 'MR36' }] },
+      '/ws/oauth/token': { body: { access_token: 't' } },
+      '/v2/organizations': { body: [{ id: 1, name: 'Lab Org' }] },
+      '/v2/devices-detailed': { body: [] },
+      '/v2/queries/software': { body: { results: [{ deviceId: 1, name: 'Zoom', version: '6' }, { deviceId: 1, name: 'Acrobat' }] } },
     });
-    const item = (await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' } })).json();
+    const item = (await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'ninjaone', credentials: { clientId: 'a', clientSecret: 'b' }, schedule: 'manual' } })).json();
     expect((await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/test` })).json()).toEqual({ ok: true, message: 'Connected' });
-
-    const synced = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: {} });
-    expect(synced.statusCode).toBe(200);
-    expect(synced.json().runs.map((r: { sync: string; status: string; fetched: number }) => [r.sync, r.status, r.fetched])).toEqual([['organizations', 'ok', 1], ['networks', 'ok', 1], ['devices', 'ok', 2]]);
-    const again = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'devices' } });
-    expect(again.json().runs[0]).toMatchObject({ sync: 'devices', status: 'ok', fetched: 2, upserted: 2 });
-    expect((t.db.prepare('SELECT COUNT(*) n FROM integration_objects WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(4);
-
-    const list = await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/objects?kind=device` });
-    expect(list.json().items.map((o: { name: string }) => o.name)).toEqual(['AP Upstairs', 'MX64']);
-    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}` })).json().objects).toEqual({ organization: 1, network: 1, device: 2 });
-    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/runs` })).json().items.length).toBe(4);
-    expect((await t.asAdmin({ method: 'GET', url: '/api/activity?action=ran%20integration' })).json().items[0].title).toBe('Meraki');
-    const bad = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'nope' } });
-    expect(bad.statusCode).toBe(400);
+    for (let i = 0; i < 2; i++) {
+      const synced = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'software' } });
+      expect(synced.json().runs[0]).toMatchObject({ sync: 'software', status: 'ok', fetched: 2, upserted: 2 });
+    }
+    expect((t.db.prepare('SELECT COUNT(*) n FROM integration_objects WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(2);
+    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/objects?kind=software` })).json().items.map((o: { name: string }) => o.name)).toEqual(['Acrobat', 'Zoom']);
+    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/runs` })).json().items.length).toBe(2);
+    expect((await t.asAdmin({ method: 'GET', url: '/api/activity?action=ran%20integration' })).json().items[0].title).toBe('NinjaOne');
+    expect((await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'nope' } })).statusCode).toBe(400);
   });
 
   it('records a provider error on the run and the integration', async () => {
     stubFetch({ '/api/v1/organizations': { status: 401, body: { message: 'Invalid API key' } } });
     const item = (await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', name: 'Broken Meraki', credentials: { apiKey: 'bad' }, schedule: 'manual' } })).json();
-    const res = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'organizations' } });
-    expect(res.json().runs[0]).toMatchObject({ sync: 'organizations', status: 'error' });
+    const res = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'assets' } });
+    expect(res.json().runs[0]).toMatchObject({ sync: 'assets', status: 'error' });
     expect(res.json().runs[0].error).toContain('401');
     const after = (await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}` })).json();
     expect(after.status).toBe('error');
