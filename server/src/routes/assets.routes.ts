@@ -15,6 +15,9 @@ import { companyName } from '../lib/record-lookup.js';
 import { getCompany } from './companies.routes.js';
 import { fieldsOf, getLayout, layoutFields } from './asset-layouts.routes.js';
 
+/** The connections that keep an asset up to date, by name. */
+const syncedBy = (db: DB, assetId: string) => all<{ name: string }>(db, 'SELECT DISTINCT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ? ORDER BY i.name', assetId).map((r) => r.name).join(' and ') || null;
+
 export interface AssetRow {
   id: string;
   company_id: string | null;
@@ -77,7 +80,7 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
     createdBy: row.created_by,
     updatedBy: row.updated_by,
     /* The connection that keeps this asset up to date, if any. */
-    synced: one<{ name: string }>(db, 'SELECT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ?', row.id)?.name ?? null,
+    synced: syncedBy(db, row.id),
     comments: comments.map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
     flags,
     ...(withCompany ? { companyName: row.company_id ? companyName(db, row.company_id) : '' } : {}),

@@ -1,4 +1,4 @@
-/* The eight core integrations. A provider describes how to authenticate, what it can pull,
+/* The integrations. A provider describes how to authenticate, what it can pull,
    and which Atlas record kinds that maps onto. Adapters live in ./adapters/<code>.ts.
 
    Auth kinds:
@@ -25,8 +25,10 @@ export interface Provider {
   name: string;
   category: 'backup' | 'networking' | 'identity' | 'rmm' | 'distribution' | 'secrets';
   blurb: string;
-  /** Default API base; `config.baseUrl` overrides it for regional / self-hosted tenants. */
+  /** Default API base; `config.baseUrl` overrides it for regional / self-hosted tenants. '' when everybody has their own. */
   baseUrl: string;
+  /** What such an address looks like. */
+  address?: string;
   /** Other addresses to offer, for providers with regions. */
   regions?: { name: string; url: string }[];
   auth: { kind: AuthKind; fields: AuthField[] };
@@ -65,8 +67,20 @@ export const PROVIDERS: Provider[] = [
     docs: 'https://developer.cisco.com/meraki/api-v1/!',
   },
   {
+    code: 'cipp', name: 'CIPP', category: 'identity',
+    blurb: 'Document all Microsoft 365 tenants with one connection: people, licenses, Intune devices, administrators and multi-factor state.',
+    baseUrl: '', address: 'https://cipp.example.com',
+    auth: { kind: 'clientSecret', fields: [
+      { key: 'tenantId', label: 'Your own tenant ID' },
+      { key: 'clientId', label: 'API client: application ID' },
+      { key: 'clientSecret', label: 'API client: secret', secret: true },
+    ] },
+    syncs: [{ key: 'assets', label: 'Tenants, people, licenses and devices', kinds: [], mapsTo: ['asset'] }],
+    docs: 'https://docs.cipp.app/api-documentation/setup-and-authentication',
+  },
+  {
     code: 'microsoft-365', name: 'Microsoft 365', category: 'identity',
-    blurb: 'Document the people and licenses of a tenant. One connection per tenant.',
+    blurb: 'Document the people and licenses of one tenant. With CIPP, one connection covers all of them.',
     baseUrl: 'https://graph.microsoft.com/v1.0',
     auth: { kind: 'clientSecret', fields: [
       { key: 'tenantId', label: 'Tenant ID' },

@@ -21,7 +21,7 @@ describe('slice A — identity & admin', () => {
     expect(lists.json().items[0]).toMatchObject({ id: 'list-0', name: 'Access System Types', items: 7, created: '2026-05-30' });
     const integ = await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' });
     expect(integ.json().items[0]).toMatchObject({ id: 'int-1', name: 'Ninja', provider: 'ninjaone', missingCredentials: ['clientId', 'clientSecret'] });
-    expect(integ.json().providers.map((p: { code: string }) => p.code)).toEqual(['datto-bcdr', 'slide-bcdr', 'meraki', 'microsoft-365', 'azure', 'ninjaone', 'pax8', 'bitwarden']);
+    expect(integ.json().providers.map((p: { code: string }) => p.code)).toEqual(['datto-bcdr', 'slide-bcdr', 'meraki', 'cipp', 'microsoft-365', 'azure', 'ninjaone', 'pax8', 'bitwarden']);
     expect(integ.json().catalog).toBeUndefined();
     const acts = await t.asAdmin({ method: 'GET', url: '/api/activity' });
     expect(acts.json().items.length).toBe(4);

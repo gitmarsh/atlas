@@ -1,4 +1,4 @@
-/* Admin › Integrations against the backend: real connections for the eight core providers (connect with
+/* Admin › Integrations against the backend: real connections for the providers (connect with
    credentials, edit, pause / resume, test, sync, pulled objects and runs, delete), plus the full activity
    log for Admin › Activity Logs and the activity CSV export. Loaded after app-api-c.js. Everything here acts only
    when a server answers (App.remote); the standalone prototype keeps its demo integrations. */
@@ -14,7 +14,7 @@
   var MAPPED = { bitwarden: { from: 'In Bitwarden', none: 'No collections found yet.', item: 'login', note: W('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.') },
     ninjaone: { from: 'In NinjaOne', none: 'No organizations found yet.', item: 'device', note: W('Devices already documented here are matched by serial number or name. Taking a client away stops the updates; the assets stay.') } };
   /* The others offer what they call an organization, a customer or a subscription. */
-  [['meraki', 'Meraki', 'network or organization', 'device'], ['datto-bcdr', 'Datto', 'organization', 'appliance'], ['slide-bcdr', 'Slide', 'client', 'Slide Box'], ['pax8', 'Pax8', 'company', 'subscription'], ['microsoft-365', 'Microsoft 365', 'tenant', 'person or license'], ['azure', 'Azure', 'subscription', 'resource']].forEach(function (x) {
+  [['meraki', 'Meraki', 'network or organization', 'device'], ['datto-bcdr', 'Datto', 'organization', 'appliance'], ['slide-bcdr', 'Slide', 'client', 'Slide Box'], ['pax8', 'Pax8', 'company', 'subscription'], ['microsoft-365', 'Microsoft 365', 'tenant', 'person or license'], ['cipp', 'CIPP', 'tenant', 'record'], ['azure', 'Azure', 'subscription', 'resource']].forEach(function (x) {
     MAPPED[x[0]] = { from: 'In ' + x[1], none: 'No ' + x[2] + ' found yet.', item: x[3], items: { 'person or license': 'people and licenses' }[x[3]] || (x[3] === 'Slide Box' ? 'Slide Boxes' : x[3] + 's'), note: 'What you typed into a field stays; ' + x[1] + ' fills the empty ones. What is gone from ' + x[1] + ' is marked, not deleted.' };
   });
   var I = '/api/admin/integrations';
@@ -80,7 +80,7 @@
   }
   function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
   /* Logos of the providers: file, and whether it fills its tile or needs a dark one. */
-  var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
+  var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], cipp: ['cipp.png'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
   A.providerLogo = function (code, small) {
     var l = LOGO[code]; if (!l) return icon('plug', 'icon--sm');
     return '<span class="logo' + (small ? ' logo--sm' : '') + (l[1] ? ' logo--' + l[1] : '') + '"><img src="assets/brand/logos/' + l[0] + '" alt=""></span>';
@@ -131,9 +131,9 @@
       body: field('Connection name', 'name', d.name, { required: true }) +
         (n ? '' : field('Provider', 'providerName', p.name, { readonly: true })) +
         field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : W('Choose a client only if everything in this connection belongs to it') }) +
-        field(p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl, list: p.regions ? 'regions' : '' }) +
+        field(p.code === 'cipp' ? 'API address of CIPP' : p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl || p.address, required: !p.baseUrl, hint: p.baseUrl ? 'Leave empty for ' + p.baseUrl : 'Required', list: p.regions ? 'regions' : '' }) +
         (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and only the “Monitoring” scope.</p>' : '') +
-        (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
+        (p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
         (p.code === 'ninjaone' ? field('Custom fields to copy', 'customFields', (n ? {} : existing.config || {}).customFields || '', { placeholder: 'Asset tag, Purchase date', hint: 'Names, separated by commas. Encrypted fields are never copied' }) : '') +
         (p.code === 'bitwarden' ? field('Direction', 'push', !n && (existing.config || {}).push ? 'both' : '', { type: 'select', options: [['', 'From Bitwarden to Atlas'], ['both', 'Both ways']], hint: 'Both ways: edits, new passwords and deletes in Atlas also happen in Bitwarden' }) : '') +
         field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden'; }) }) +

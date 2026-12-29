@@ -33,7 +33,7 @@ const m365: Adapter = {
     const devices: Device[] = users.filter((u) => u.userType !== 'Guest').map((u) => {
       const licenses = ((u.assignedLicenses ?? []) as Row[]).map((l) => byId.get(text(l.skuId)) ?? '').filter((c) => c && !FREE.test(c)).map(product);
       return {
-        id: `user:${u.id}`, sourceId: tenant, name: text(u.displayName) || text(u.userPrincipalName), layout: LAYOUTS.person, serial: '', names: [], importable: u.accountEnabled === true && licenses.length > 0, // not shared mailboxes and leavers
+        id: `user:${u.id}`, sourceId: tenant, name: text(u.displayName) || text(u.userPrincipalName), layout: LAYOUTS.person, serial: '', same: { label: 'Email Address', value: text(u.mail) || text(u.userPrincipalName) }, names: [], importable: u.accountEnabled === true && licenses.length > 0, // not shared mailboxes and leavers
         facts: [
           fact('', 'Status', u.accountEnabled === false ? 'Disabled' : 'Active'), ...facts('', { Title: text(u.jobTitle), Department: text(u.department), 'Email Address': text(u.mail) || text(u.userPrincipalName), 'Office Phone number (DID)': text(u.businessPhones?.[0]), 'Cell Phone Number': text(u.mobilePhone) }),
           ...facts(M, { 'Sign-in name': text(u.userPrincipalName), 'Microsoft 365 licenses': licenses.sort().join(', '), Office: text(u.officeLocation) }), fact(M, 'Account created', dateOf(u.createdDateTime), { type: 'date' }),
@@ -42,7 +42,7 @@ const m365: Adapter = {
     });
     for (const s of skus) {
       const code = text(s.skuPartNumber), name = product(code), seats = Number(s.prepaidUnits?.enabled ?? 0);
-      devices.push({ id: `sku:${s.skuId}`, sourceId: tenant, name, layout: LAYOUTS.license, serial: '', names: [], importable: seats > 0 && !FREE.test(code), facts: [...facts('', { 'Software / Product': name, 'License Type': code, 'Seats Purchased': String(seats), Vendor: 'Microsoft' }), fact('', 'Seats Used', text(s.consumedUnits), { volatile: true })] });
+      devices.push({ id: `sku:${s.skuId}`, sourceId: tenant, name, layout: LAYOUTS.license, serial: '', same: { label: 'Software / Product', value: name }, names: [], importable: seats > 0 && !FREE.test(code), facts: [...facts('', { 'Software / Product': name, 'License Type': code, 'Seats Purchased': String(seats), Vendor: 'Microsoft' }), fact('', 'Seats Used', text(s.consumedUnits), { volatile: true })] });
     }
     return finish(db, row, M, [source(tenant, org?.displayName)], devices);
   },

@@ -1,5 +1,6 @@
 import { ConnectError, type Adapter } from '../types.js';
 import bitwarden from './bitwarden.js';
+import cipp from './cipp.js';
 import datto from './datto-bcdr.js';
 import meraki from './meraki.js';
 import m365 from './microsoft-365.js';
@@ -10,6 +11,7 @@ import slide from './slide-bcdr.js';
 
 export const ADAPTERS: Record<string, Adapter> = {
   'bitwarden': bitwarden,
+  'cipp': cipp,
   'datto-bcdr': datto,
   'meraki': meraki,
   'microsoft-365': m365,

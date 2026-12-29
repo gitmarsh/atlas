@@ -26,9 +26,9 @@ export interface Context {
 }
 
 /* ---------- layouts ---------- */
-const COMPUTER: LayoutSpec = { id: 'computer-assets', name: 'Computer Assets', icon: 'computer-assets', desc: 'Track computers and servers', listColumns: ['Model', 'Service tag', 'Operating system'] };
+export const COMPUTER: LayoutSpec = { id: 'computer-assets', name: 'Computer Assets', icon: 'computer-assets', desc: 'Track computers and servers', listColumns: ['Model', 'Service tag', 'Operating system'] };
 const VM: LayoutSpec = { id: 'virtual-machines', name: 'Virtual Machines', icon: 'virtual-machines', desc: 'Track virtual machines and their hosts', listColumns: ['Host Server', 'Operating System', 'vCPUs'] };
-const MOBILE: LayoutSpec = { id: 'mobile-devices', name: 'Mobile Devices', icon: 'mobile-devices', desc: 'Track phones, tablets, and hotspots', listColumns: ['Make / Model', 'Serial Number', 'Phone Number'] };
+export const MOBILE: LayoutSpec = { id: 'mobile-devices', name: 'Mobile Devices', icon: 'mobile-devices', desc: 'Track phones, tablets, and hotspots', listColumns: ['Make / Model', 'Serial Number', 'Phone Number'] };
 const NETWORK: LayoutSpec = { id: 'network-devices', name: 'Network Devices', icon: 'network-devices', desc: 'Track routers and other network equipment', listColumns: ['Device type', 'IP address', 'MAC address'] };
 /** Device classes with a layout of their own (080_more_layouts.sql). */
 const BY_CLASS: Record<string, LayoutSpec> = {
@@ -80,7 +80,7 @@ export function size(bytes: unknown): string {
   return `${v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)} ${units[n]}`;
 }
 /** Memory is reported a little under what is installed, because firmware keeps some. */
-function memory(bytes: unknown): string {
+export function memory(bytes: unknown): string {
   if (typeof bytes !== 'number' || !(bytes > 0)) return '';
   const gb = bytes / 1024 ** 3, whole = Math.ceil(gb);
   return gb >= 1 && whole - gb < 0.35 ? `${whole % 2 && whole > 3 ? whole + 1 : whole} GB` : size(bytes);
@@ -96,7 +96,7 @@ export function serial(...candidates: unknown[]): string {
   const junk = /^(0+|x+|none|n\/?a|unknown|invalid|default string|system serial number|chassis serial number|serial number|to be filled.*|not (specified|applicable|available)|o\.?e\.?m\.?|123456789\d*|\W*)$/i;
   return candidates.map(text).find((s) => s.length >= 4 && !junk.test(s)) ?? '';
 }
-function model(s: NinjaDevice['system']): string {
+export function model(s: NinjaDevice['system']): string {
   const junk = /^(to be filled.*|default string|system (manufacturer|product name)|unknown|none)$/i;
   const [make, m] = [text(s?.manufacturer), text(s?.model)].map((x) => (junk.test(x) ? '' : x)) as [string, string];
   return !make || m.toLowerCase().startsWith(make.toLowerCase().split(/[\s,.]/)[0]!) ? m || make : `${make} ${m}`.trim();
