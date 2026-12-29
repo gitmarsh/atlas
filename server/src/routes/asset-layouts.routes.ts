@@ -1,0 +1,127 @@
+/* Asset layouts: read at /api/asset-layouts, managed by admins at /api/admin/asset-layouts. */
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import type { RequestContext } from '../app.js';
+import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { ApiError, parse } from '../http.js';
+import { logActivity } from '../records.js';
+import { requireAdmin } from '../lib/record-lookup.js';
+import { layoutSchema, type Layout } from '../lib/asset-fields.js';
+
+export interface LayoutRow {
+  id: string;
+  name: string;
+  icon: string;
+  desc: string;
+  position: number;
+  list_columns: string;
+  fields: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+const COLS = 'id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by';
+
+export function layoutJson(row: LayoutRow, assetCount?: number) {
+  return {
+    id: row.id,
+    name: row.name,
+    icon: row.icon,
+    desc: row.desc,
+    listColumns: JSON.parse(row.list_columns) as string[],
+    fields: JSON.parse(row.fields),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(assetCount === undefined ? {} : { assetCount }),
+  };
+}
+
+export function getLayout(db: DB, id: string): LayoutRow {
+  const row = one<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts WHERE id = ?`, id);
+  if (!row) throw ApiError.notFound('Asset layout');
+  return row;
+}
+
+/** The parsed fields of a layout, for validating and templating assets. */
+export function layoutFields(db: DB, id: string): Layout {
+  const row = getLayout(db, id);
+  return {
+    id: row.id, name: row.name, icon: row.icon, desc: row.desc,
+    listColumns: JSON.parse(row.list_columns), fields: JSON.parse(row.fields), createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+const routes = (app: FastifyInstance, { db }: RequestContext) => {
+  const list = () => {
+    const rows = all<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts ORDER BY position, name COLLATE NOCASE`);
+    const counts = new Map<string, number>();
+    for (const c of all<{ layout_id: string; n: number }>(db, 'SELECT layout_id, COUNT(*) n FROM assets GROUP BY layout_id')) counts.set(c.layout_id, c.n);
+    return { items: rows.map((r) => layoutJson(r, counts.get(r.id) ?? 0)) };
+  };
+
+  app.get('/api/asset-layouts', async () => list());
+  app.get('/api/admin/asset-layouts', async (req) => { requireAdmin(req); return list(); });
+
+  app.post('/api/admin/asset-layouts', async (req, rep: FastifyReply) => {
+    requireAdmin(req);
+    const body = parse(layoutSchema, req.body);
+    ensureUniqueLabels(body.fields.map((f) => f.label));
+    const user = req.user!;
+    const id = newId('lay');
+    const now = nowIso();
+    const pos = (one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
+    tx(db, () => {
+      db.prepare('INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, body.name, body.icon || 'circle', body.desc, pos, JSON.stringify(body.listColumns), JSON.stringify(body.fields), now, now, user.name);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name });
+    });
+    return rep.code(201).send(layoutJson(getLayout(db, id), 0));
+  });
+
+  app.get('/api/admin/asset-layouts/:id', async (req) => { requireAdmin(req); return layoutJson(getLayout(db, (req.params as { id: string }).id)); });
+
+  app.put('/api/admin/asset-layouts/:id', async (req) => {
+    requireAdmin(req);
+    const { id } = req.params as { id: string };
+    const body = parse(layoutSchema, req.body);
+    ensureUniqueLabels(body.fields.map((f) => f.label));
+    ensureUniqueIds(body.fields.map((f) => f.id));
+    const user = req.user!;
+    getLayout(db, id);
+    tx(db, () => {
+      db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ? WHERE id = ?')
+        .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), id);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name });
+    });
+    return layoutJson(getLayout(db, id));
+  });
+
+  app.delete('/api/admin/asset-layouts/:id', async (req, rep: FastifyReply) => {
+    requireAdmin(req);
+    const { id } = req.params as { id: string };
+    const row = getLayout(db, id);
+    const used = (one<{ n: number }>(db, 'SELECT COUNT(*) n FROM assets WHERE layout_id = ?', id))!.n;
+    if (used > 0) throw new ApiError(409, 'conflict', `${used} asset${used === 1 ? '' : 's'} still use this layout`);
+    tx(db, () => {
+      run(db, 'DELETE FROM asset_layouts WHERE id = ?', id);
+      logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'deleted', title: row.name });
+    });
+    return rep.code(204).send();
+  });
+};
+
+function ensureUniqueLabels(labels: string[]) {
+  const seen = new Set<string>();
+  for (const l of labels) {
+    const key = l.toLowerCase();
+    if (seen.has(key)) throw ApiError.badRequest('Field labels must be unique', { fields: 'Two fields have the same label' });
+    seen.add(key);
+  }
+}
+
+function ensureUniqueIds(ids: string[]) {
+  if (new Set(ids).size !== ids.length) throw ApiError.badRequest('Field ids must be unique', { fields: 'Two fields share an id' });
+}
+
+export default routes;
