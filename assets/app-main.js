@@ -238,6 +238,12 @@
     });
   }
 
+  /* A text that is cut off shows itself in full when pointed at. */
+  document.addEventListener('mouseover', function (e) {
+    var t = e.target.closest && e.target.closest('.name, .rows .t, .rows .s, .clip, .recents__row span, .grow, .folders span');
+    if (t && t.scrollWidth > t.clientWidth + 1) t.title = t.textContent.trim(); else if (t && t.title === t.textContent.trim()) t.removeAttribute('title');
+  });
+
   /* ---------- clicks ---------- */
   function onClick(e) {
     var mb = e.target.closest('[data-menu]');
@@ -262,6 +268,7 @@
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
       case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
+      case 'side-open': UI.sideOpen = !UI.sideOpen; A.render(); break; /* phones: the sidebar folds away */
       case 'aside-toggle': db.prefs.asideHidden = !db.prefs.asideHidden; A.save(); A.render(); break;
       case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
       case 'fav': closeMenus(); favorite(d('type'), d('id')); break;
@@ -397,7 +404,7 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);
-    window.addEventListener('hashchange', function () { navigated = true; A.render(); });
+    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; A.render(); });
     A.render();
   });
 })();

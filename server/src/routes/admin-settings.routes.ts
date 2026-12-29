@@ -45,8 +45,8 @@ export const securitySchema = z.object({
 });
 
 export const designSchema = z.object({
-  accentLight: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb colour')]),
-  accentDark: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb colour')]),
+  accentLight: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb color')]),
+  accentDark: z.union([z.literal(''), z.string().regex(hex, 'Use a #rrggbb color')]),
 });
 
 type Security = z.infer<typeof securitySchema>;

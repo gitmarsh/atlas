@@ -101,7 +101,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   });
 
   /* ---------- flag types (admin) ---------- */
-  const flagTypeInput = z.object({ name: z.string().trim().min(1, 'Name is required'), color: z.string().trim().regex(/^[a-z][a-z0-9-]*$/, 'Use a lower-case colour name') });
+  const flagTypeInput = z.object({ name: z.string().trim().min(1, 'Name is required'), color: z.string().trim().regex(/^[a-z][a-z0-9-]*$/, 'Use a lower-case color name') });
 
   app.get('/api/admin/flag-types', async (req) => {
     requireAdmin(req);

@@ -165,19 +165,19 @@
         return false;
       } });
   }
-  function colorField(value) { return '<label class="field"><span>Colour</span><input type="color" name="color" value="' + esc(value) + '" style="width:64px;height:40px;padding:2px"></label>'; }
+  function colorField(value) { return '<label class="field"><span>Color</span><input type="color" name="color" value="' + esc(value) + '" style="width:64px;height:40px;padding:2px"></label>'; }
   function simpleForm(title, url, r, body, okText) {
     A.modal({ title: title, submit: r ? 'Save' : 'Create', body: body, onSubmit: function (d) { Api.try(r ? Api.put(url + '/' + r.id, d) : Api.post(url, d), okText).then(function (x) { if (x) { A.closeModal(); reload(); } }); return false; } });
   }
   function labelForm(l) { simpleForm(l ? 'Edit ' + l.name : 'New label', '/api/admin/labels', l, A.field('Name', 'name', l && l.name, { required: true }) + colorField(l ? l.color : '#2f80ed'), 'Label saved'); }
   function labelsPage() {
-    return page('labels', 'Labels', 'file', 'Coloured words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'No labels yet',
+    return page('labels', 'Labels', 'tag', 'Colored words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'No labels yet',
       columns: [{ key: 'name', label: 'Label', html: chip }, { key: 'used', label: 'Records', get: function (l) { return A.db.recordLabels.filter(function (r) { return r.label === l.id; }).length; } }, { key: 'created', label: 'Created', html: function (l) { return A.date(l.created); } }, { key: 'act', label: '', sort: false, hide: false, html: function (l) { return actions('label', l, l.name); } }] }));
   }
 
   /* ================= flags ================= */
   var COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'].map(function (c) { return [c, c.charAt(0).toUpperCase() + c.slice(1)]; });
-  function flagTypeForm(f) { simpleForm(f ? 'Edit ' + f.name : 'New flag', '/api/admin/flag-types', f, A.field('Name', 'name', f && f.name, { required: true }) + A.field('Colour', 'color', f ? f.color : 'blue', { type: 'select', options: COLORS }), 'Flag saved'); }
+  function flagTypeForm(f) { simpleForm(f ? 'Edit ' + f.name : 'New flag', '/api/admin/flag-types', f, A.field('Name', 'name', f && f.name, { required: true }) + A.field('Color', 'color', f ? f.color : 'blue', { type: 'select', options: COLORS }), 'Flag saved'); }
   function flagsPage() {
     return page('flags', 'Flags', 'flag', 'Flags mark records that need attention. Review them under Global › Flag Review.', btn('New Flag', 'flagtype-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-flags', rows: A.db.flagTypes, rowId: function (f) { return f.id; }, search: false, empty: 'No flags yet',
       columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'used', label: 'In use', get: function (f) { return A.db.flags.filter(function (x) { return x.flag === f.id; }).length; } }, { key: 'act', label: '', sort: false, hide: false, html: function (f) { return actions('flagtype', f, f.name); } }] }));

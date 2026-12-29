@@ -55,7 +55,7 @@
   function integrationsPage() {
     if (S.error && !S.items) return errorCard();
     var q = (UI_integQ() || '').toLowerCase(), items = S.items || [];
-    var ib = function (i, l, a, ic, cls) { return act(l, a, ref(i.id), ic, cls); };
+    var ib = function (i, l, a, ic, cls, name) { return act(l, a, ref(i.id), ic, cls, name); };
     var table = A.table({ id: 'ad-integrations', rows: items, rowId: function (i) { return i.id; }, empty: 'No connections yet. Pick a provider below and connect it.',
       columns: [
         { key: 'name', label: 'Name', html: function (i) { return '<strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p>'; } },
@@ -67,7 +67,7 @@
         { key: 'objects', label: 'Objects pulled', get: function (i) { return objectsText(i.objects); }, clip: true },
         { key: 'actions', label: '', sort: false, hide: false, html: function (i) {
           var busy = S.busy[i.id];
-          return '<span class="btn-group" style="flex-wrap:nowrap">' + ib(i, 'Edit', 'int-edit', 'edit') +
+          return '<span class="btn-group" style="flex-wrap:wrap;min-width:290px">' + ib(i, 'Edit', 'int-edit', 'edit') +
             act(busyText(i, 'test', 'Test'), 'int-test', ref(i.id), 'check', '', '', !!busy) +
             act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') +
             (MAPPED[i.provider] ? ib(i, W('Clients'), 'int-map', 'store') : '') + ib(i, '', 'int-runs', 'clock', '', 'Runs of ' + i.name) + ib(i, '', 'int-objects', 'database', '', 'Objects pulled by ' + i.name) +

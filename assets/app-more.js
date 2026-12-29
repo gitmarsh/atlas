@@ -101,7 +101,7 @@
         var loose = arts.filter(function (a) { return !a.folder; }), names = Object.keys(folders).sort();
         main = H.listHead(base.concat([['Knowledge Base']]), 'book', c.name + ' Knowledge Base', '', newBtn) +
           (names.length ? '<div class="linkcards">' + names.map(function (n) { return '<a class="linkcard" href="#/c/' + cid + '/kb/' + encodeURIComponent(n) + '"><span class="icon-tile">' + icon('folder') + '</span><span><strong>' + esc(n) + ' (' + folders[n] + ')</strong><p>Folder</p></span></a>'; }).join('') + '</div>' : '') +
-          H.articlesTable('kb-' + cid, loose);
+          (names.length && !loose.length ? '' : H.articlesTable('kb-' + cid, loose));
       }
       return { nav: 'c', title: 'Knowledge Base · ' + c.name, html: H.shell(H.clientSidebar(c, 'kb'), main) };
     }
@@ -164,7 +164,7 @@
     }
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
-      H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
+      H.editButtons('process', id, demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary')) + '</div></div>' +
       '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
@@ -182,12 +182,12 @@
     var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.min(100, Math.round(used / ci.usable * 100)) : 0;
     var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
     var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
-    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['IPAM', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
-      '<section class="card measure" style="padding:16px;margin-bottom:16px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
-      '<section class="card measure" style="padding:16px;margin-bottom:16px"><h2>Notes</h2><p>' + (esc(n.notes).replace(/\n/g, '<br>') || '<span class="muted">No notes...</span>') + '</p></section>' +
+      '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
+      '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Notes</h2><p>' + (esc(n.notes).replace(/\n/g, '<br>') || '<span class="muted">No notes...</span>') + '</p></section>' +
       '<div class="titlebar"><h2 class="section-title">Subnets (' + (A.remote ? kids.length : n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', R, 'plus') + '</div></div>' +
       (kids.length ? A.networksTable('subnets-' + id, kids) : '<div class="card"><div class="empty"><p>None</p></div></div>') +
       (A.remote ? '<div class="titlebar"><h2 class="section-title">IP addresses (' + ips.length + ')</h2><div class="btn-group">' + H.serverBtn('New Address', 'ip-new', R, 'plus') + '</div></div>' +
@@ -204,12 +204,12 @@
     var c = A.company(w.company);
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
-    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
-      '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
-      '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Websites', '#/c/' + c.id + '/websites'], [w.name]]) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id, demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
+      '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a>') + '</div></div>' + H.flagBanners('website', id) +
+      (w.notes ? '<p class="page-desc">' + esc(w.notes) + '</p>' : '') +
       '<dl class="card summary">' + dl('Status', w.status ? (A.remote ? A.stateHtml(w) + ' ' : '') + esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
-      '<div class="measure">' + (A.remote ? A.websiteBody(w) + A.filesGroup('website', id) : recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname'])) + '</div>';
+      '<div>' + (A.remote ? A.websiteBody(w) + A.filesGroup('website', id) : recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname'])) + '</div>';
     return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
   };
 
@@ -221,8 +221,8 @@
   var SIMPLE = {
     groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups decide whose passwords your users can see: an allow group opens clients, a deny group closes them.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
       cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['access', 'Password access', 0, groupAccess], ['created', 'Created', 1]] },
-    labels: { store: 'labels', intro: ['Create Custom Labels', 'Improve documentation quality with custom color-coded labels.'], add: 'New Label', fields: [['name', 'Name'], ['color', 'Colour']], empty: 'None yet. Add custom, color-coded labels to better organize documentation',
-      cols: [['name', 'Name'], ['color', 'Colour'], ['created', 'Created', 1]] },
+    labels: { store: 'labels', intro: ['Create Custom Labels', 'Improve documentation quality with custom color-coded labels.'], add: 'New Label', fields: [['name', 'Name'], ['color', 'Color']], empty: 'None yet. Add custom, color-coded labels to better organize documentation',
+      cols: [['name', 'Name'], ['color', 'Color'], ['created', 'Created', 1]] },
     lists: { store: 'lists', intro: ['Create Custom Lists', 'Lists are customizable groupings of items that can be used across the workspace.'], add: 'New list', fields: [['name', 'Name']], make: function () { return { items: 0 }; },
       cols: [['name', 'Name'], ['items', 'Number of Items'], ['created', 'Created', 1]] },
     alerts: { store: 'alerts', intro: ['Create Automatic Alerts', 'Configure alerts for things such as expirations, website outages, record changes and more.'], add: 'New Alert', fields: [['name', 'Name'], ['type', 'Type'], ['email', 'Email']],
@@ -237,7 +237,8 @@
     racks: { store: 'rackRoles', intro: ['Rack Storage Roles', 'Define global defaults for rack storage roles.'], add: 'New Rack Storage Role', fields: [['name', 'Name'], ['description', 'Description'], ['color', 'Color']], empty: 'None.',
       cols: [['name', 'Name'], ['description', 'Description'], ['color', 'Color']] }
   };
-  function intro(i) { return '<section class="card" style="padding:16px;margin-bottom:16px"><h2>' + esc(i[0]) + '</h2><p class="muted">' + esc(i[1]) + '</p></section>'; }
+  /* The title above says it already, so only the sentence is shown. */
+  function intro(i) { return '<p class="page-desc">' + esc(i[1]) + '</p>'; }
   function adminHead(key, buttons) {
     var item = null; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) item = x; }); });
     return H.listHead([['Admin', '#/admin'], [item[1]]], item[2], item[1], '', buttons);
@@ -287,7 +288,7 @@
     var s = A.db.settings, col = function (k, l, def) { return '<div class="line"><label for="acc-' + k + '"><strong>' + l + '</strong></label><input type="color" id="acc-' + k + '" data-act="accent" data-key="' + k + '" value="' + (s[k] || def) + '"></div>'; };
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
       '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f0870f') + col('accentDark', 'Dark mode accent color', '#72a9e3') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
-      '<p class="note">The accent colours apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
+      '<p class="note">The accent colors apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
       (A.remote ? A.brandCards() : '') + H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {
@@ -359,7 +360,7 @@
   }
   function importPage() {
     var tpl = function (k, label) { return '<button type="button" class="btn" data-act="tpl" data-key="' + esc(k) + '">' + icon('file', 'icon--sm') + esc(label) + '</button>'; };
-    return adminHead('import', btn('Import CSV', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring a Hudu over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.huduCard ? A.huduCard() : '') +
+    return adminHead('import', btn('Import CSV', 'imp-open', '', 'upload', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring a Hudu over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.huduCard ? A.huduCard() : '') +
       '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
       '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
       '<p class="note">Each template downloads a CSV with the right header row. “Import CSV” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
@@ -370,7 +371,7 @@
       H.local(row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
       row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
       row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export'))) +
-      row('CSV Export', W('Download a copy of your data in a CSV format for one or all clients.'), btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
+      row('CSV Export', W('Download a copy of your data in a CSV format for one or all clients.'), btn('Export Data via CSV', 'exp-csv', '', 'download', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'download')) +
       (A.remote ? A.backupCard() : '') + H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
       '<p class="note">' + (A.remote ? 'CSV files' : 'The files') + ' never contain password values.' + (A.remote ? ' Everything about one client as a PDF: “Handoff document” in the menu of the client.' : '') + '</p></div>';
   }
