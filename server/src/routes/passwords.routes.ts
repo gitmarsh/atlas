@@ -1,0 +1,144 @@
+/* Passwords (slice C): company password records whose secret is encrypted at rest and only ever
+   returned by /reveal. Vault entries live in vault.routes.ts. */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { RequestContext } from '../app.js';
+import { newId, nowIso, tx, type DB, all, one } from '../db.js';
+import { ApiError, parse } from '../http.js';
+import { removeRecordMeta } from '../records.js';
+import { decryptSecret, encryptSecret } from '../slices/crypto.js';
+import { assetName as assetLabel, companyName, creatorName, log, meta, requireAsset, requireCompany, params, query } from '../slices/shared.js';
+
+interface PasswordRow {
+  id: string;
+  company_id: string;
+  name: string;
+  username: string;
+  secret: string;
+  url: string;
+  notes: string;
+  asset_id: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
+const optionalText = z.string().trim().max(2000, 'Keep it under 2000 characters').optional();
+const optionalUrl = z.string().trim().url('Enter a full URL starting with http:// or https://').max(2000).optional();
+
+const createSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
+  username: optionalText,
+  password: z.string().max(2000, 'Keep it under 2000 characters').optional(),
+  url: z.union([z.literal(''), optionalUrl]).optional(),
+  notes: optionalText,
+  assetId: z.string().trim().min(1).nullable().optional(),
+});
+const updateSchema = createSchema.partial();
+
+function present(db: DB, r: PasswordRow) {
+  return {
+    id: r.id,
+    company: r.company_id,
+    name: r.name,
+    username: r.username,
+    url: r.url,
+    notes: r.notes,
+    assetId: r.asset_id,
+    assetName: r.asset_id ? assetLabel(db, r.asset_id) : null,
+    hasPassword: r.secret !== '',
+    ...meta(r, creatorName(db, r.created_by)),
+  };
+}
+
+function load(db: DB, id: string): PasswordRow {
+  const row = db.prepare('SELECT * FROM passwords WHERE id = ?').get(id) as PasswordRow | undefined;
+  if (!row) throw ApiError.notFound('Password');
+  return row;
+}
+
+const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
+  const { db } = ctx;
+
+  app.get('/api/companies/:cid/passwords', async (req) => {
+    requireCompany(db, params(req).cid);
+    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords WHERE company_id = ? ORDER BY name COLLATE NOCASE', params(req).cid);
+    return { items: rows.map((r) => present(db, r)) };
+  });
+
+  app.get('/api/global/passwords', async () => {
+    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords ORDER BY name COLLATE NOCASE');
+    return { items: rows.map((r) => ({ ...present(db, r), companyName: companyName(db, r.company_id) ?? '' })) };
+  });
+
+  app.get('/api/passwords/:id', async (req) => present(db, load(db, params(req).id)));
+
+  app.post('/api/companies/:cid/passwords', async (req, reply) => {
+    const company = requireCompany(db, params(req).cid);
+    const body = parse(createSchema, req.body);
+    requireAsset(db, body.assetId ?? null);
+    const id = newId('pw');
+    const now = nowIso();
+    const row: PasswordRow = {
+      id,
+      company_id: company.id,
+      name: body.name,
+      username: body.username ?? '',
+      secret: encryptSecret(body.password ?? ''),
+      url: body.url ?? '',
+      notes: body.notes ?? '',
+      asset_id: body.assetId ?? null,
+      created_at: now,
+      updated_at: now,
+      created_by: req.user!.id,
+    };
+    tx(db, () => {
+      db.prepare('INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.company_id, row.name, row.username, row.secret, row.url, row.notes, row.asset_id, row.created_at, row.updated_at, row.created_by);
+      log(db, req, { action: 'created', title: row.name, record: { type: 'password', id }, companyId: company.id });
+    });
+    return reply.code(201).send(present(db, row));
+  });
+
+  app.put('/api/passwords/:id', async (req) => {
+    const body = parse(updateSchema, req.body);
+    const row = load(db, params(req).id);
+    requireAsset(db, body.assetId ?? null);
+    if (body.assetId === undefined) body.assetId = row.asset_id;
+    const next: PasswordRow = {
+      ...row,
+      name: body.name ?? row.name,
+      username: body.username ?? row.username,
+      secret: body.password !== undefined ? encryptSecret(body.password) : row.secret,
+      url: body.url ?? row.url,
+      notes: body.notes ?? row.notes,
+      asset_id: body.assetId ?? null,
+      updated_at: nowIso(),
+    };
+    tx(db, () => {
+      db.prepare('UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, asset_id = ?, updated_at = ? WHERE id = ?')
+        .run(next.name, next.username, next.secret, next.url, next.notes, next.asset_id, next.updated_at, next.id);
+      log(db, req, { action: 'updated', title: next.name, record: { type: 'password', id: next.id }, companyId: next.company_id });
+    });
+    return present(db, next);
+  });
+
+  app.delete('/api/passwords/:id', async (req) => {
+    const row = load(db, params(req).id);
+    tx(db, () => {
+      db.prepare('DELETE FROM passwords WHERE id = ?').run(row.id);
+      removeRecordMeta(db, 'password', row.id);
+      log(db, req, { action: 'deleted', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id });
+    });
+    return { ok: true };
+  });
+
+  app.get('/api/passwords/:id/reveal', async (req) => {
+    const row = load(db, params(req).id);
+    const password = decryptSecret(row.secret);
+    tx(db, () => log(db, req, { action: 'revealed', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
+    return { password };
+  });
+};
+
+export default passwords;
