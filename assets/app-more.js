@@ -329,6 +329,7 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
   }
+  A.csv = { read: parseCsv, write: toCsv };
   var download = A.download = function (name, text) {
     var url = URL.createObjectURL(new Blob([text], { type: /\.csv$/.test(name) ? 'text/csv' : 'text/plain' })), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();

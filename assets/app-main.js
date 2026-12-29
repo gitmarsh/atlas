@@ -228,6 +228,7 @@
     if (act === 'archive-clients') { db.companies.forEach(function (c) { if (ids.indexOf(c.id) >= 0) c.archived = !c.archived; }); return done(); }
     if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
     if (act === 'archive-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = true; }); A.toast(ids.length + ' archived'); return done(); }
+    if (!/^(simple-)?del/.test(act)) { st.sel = {}; if (A.extraBulk) A.extraBulk(act, ids); return; } /* only deleting asks first */
     A.confirm('Delete ' + ids.length + ' selected', A.remote ? 'This cannot be undone.' : 'This removes the selected items from the prototype data in this browser.', 'Delete', function () {
       if (act === 'del-flags') db.flags = db.flags.filter(function (f) { return ids.indexOf(f.id) < 0; });
       else if (act === 'del-vault') db.vault = db.vault.filter(function (v) { return ids.indexOf(v.id) < 0; });

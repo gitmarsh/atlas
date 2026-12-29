@@ -537,3 +537,5 @@ a.photo-tile:hover { border-color: var(--accent); text-decoration: none; color: 
   .card { border-color: #999; box-shadow: none; }
 }
 .import__notes { margin: 8px 0 0; padding-left: 20px; list-style: disc; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.folders { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); } .folders .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); } .folders .btn > span:first-of-type { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.folders__pick { max-height: calc(40 * var(--vh)); overflow: auto; margin: 0; padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); } .folders__pick .check { display: flex; padding: 4px 0; }

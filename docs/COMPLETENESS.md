@@ -39,12 +39,13 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Create and add another; shortcuts page; dashboard background
 
 ## 6. In and out
-- [ ] Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure as assets
-- [ ] Client portal
-- [ ] PDF handoff, QR labels, scheduled S3 export, API documentation
-- [ ] Assistant with your own AI provider, and an MCP server
-- [ ] Import from Hudu
+- [x] Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure as assets
+- [x] Client portal
+- [x] PDF handoff, QR labels, scheduled S3 export, API documentation
+- [x] Assistant with your own AI provider, and an MCP server
+- [x] Import from Hudu
+- [x] My Vault: folders, export, import from other password managers; folders for a client's passwords
 
 ## Left out on purpose
 Hudu's own products and business: Radar (network scanner), Bridge, the License Key and billing pages, External Apps
-(Hudu's browser extension and mobile app), community, feedback and release-notes links.
+(Hudu's browser extension and mobile app), rights per password folder (Atlas gives rights per client), community, feedback and release-notes links.

@@ -84,3 +84,36 @@ describe('vault', () => {
     expect(r.json().error.details.url).toBeTruthy();
   });
 });
+
+describe('vault folders, export and import', () => {
+  let t: TestApp;
+  beforeAll(async () => { t = await makeTestApp(); });
+  afterAll(async () => { await t.close(); });
+
+  it('files entries, and shows the folder in the workspace', async () => {
+    const e = (await post(t, '/api/vault', { name: 'Bank', username: 'me', password: 'pin-77310', folder: 'Money' })).json();
+    expect(e.folder).toBe('Money');
+    expect((await put(t, `/api/vault/${e.id}`, { folder: 'Private' })).json()).toMatchObject({ folder: 'Private', hasPassword: true });
+    expect((await get(t, '/api/workspace')).json().vault[0].folder).toBe('Private');
+  });
+
+  it('exports with passwords, only what is mine, and an import of that adds nothing', async () => {
+    const token = t.addUser('someone@ariat.local');
+    await post(t, '/api/vault', { name: 'Not yours', password: 'someone-else-5' }, token);
+    const out = await post(t, '/api/vault/export', {});
+    expect(out.headers['cache-control']).toBe('no-store');
+    expect(out.json().items).toEqual([{ folder: 'Private', name: 'Bank', username: 'me', password: 'pin-77310', url: '', notes: '' }]);
+    expect((await post(t, '/api/vault/import', out.json())).json()).toEqual({ added: 0, same: 1 });
+    expect((await post(t, '/api/vault/import', out.json(), token)).json()).toEqual({ added: 1, same: 0 });
+  });
+
+  it('takes what other password managers write', async () => {
+    const items = [{ name: 'Shop', username: 'a', password: ' with spaces ', url: 'shop.example/login' }, { name: '', username: 'b', url: 'https://mail.example/x' }, { name: 'Phone app', url: 'androidapp://com.example', notes: 'n' }];
+    expect((await post(t, '/api/vault/import', { items })).json()).toEqual({ added: 3, same: 0 });
+    const all = (await post(t, '/api/vault/export', {})).json().items as { name: string }[], by = (n: string) => all.find((x) => x.name === n);
+    expect(by('Shop')).toMatchObject({ url: 'https://shop.example/login', password: ' with spaces ' });
+    expect(by('mail.example')).toBeTruthy();
+    expect(by('Phone app')).toMatchObject({ url: '', notes: 'n\nandroidapp://com.example' });
+    expect((await post(t, '/api/vault/import', { items: [] })).statusCode).toBe(400);
+  });
+});

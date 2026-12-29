@@ -397,3 +397,36 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Gold standards** (`PUT /api/records/:type/:id/gold`) are examples. **Documentation quality** is worked out in the page from
   `settings.standards`: the average over the rules of how much of each is there, one to five stars.
 - **Wording**: `App.words` replaces "client" in the interface's own texts, never in names. New interface texts with that word go through it.
+
+## In and out (migrations 126 to 129)
+
+- **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
+  mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
+  walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
+- **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
+- **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
+- **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
+  entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
+- **Hudu import** (`import/hudu.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
+  is kept in memory only and never follows a redirect. `import_links` remembers what became what, so it can be stopped and run again; it adds what is
+  missing and overwrites nothing. Users, groups, flags, labels, process runs and logs are not copied. `test/fake-hudu.ts` stands in for Hudu in the tests.
+- **Vault**: folders are names on the entries. `POST /api/vault/export` answers with readable passwords, for the owner only.
+
+### Backup and restore
+
+Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) and every file (`files/<id>`) into an S3 bucket. To restore on a server:
+
+1. Stop Atlas.
+2. `gunzip` the `.db.gz` and put the result where `ATLAS_DB_PATH` points. Delete `-wal` and `-shm` files of the same name next to it.
+3. Copy everything under `files/` of the bucket into the `files/` folder next to the database, or into `ATLAS_FILES_DIR`.
+4. Start Atlas with the **same `ATLAS_SECRET`** as before. With another one it starts, but every stored password is unreadable.
+
+### Settings from the environment
+
+`PORT`, `ATLAS_HOST`, `ATLAS_DB_PATH`, `ATLAS_SECRET` (needed for real use), `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
+`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`.
+
+## Size of the interface
+
+`--ui` at the top of `assets/app.css` scales everything (1.2). Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.

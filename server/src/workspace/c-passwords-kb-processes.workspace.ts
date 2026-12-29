@@ -12,7 +12,7 @@ import { byAddress, networkJson, type NetworkRow } from '../slices/networks.js';
 import { rackDetails, rackFigures, type RackRow } from '../routes/racks.routes.js';
 
 interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; otp: string; folder: string; pwned_count: number | null; password_changed_at: string | null; created_at: string; updated_at: string; created_by: string | null }
-interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; created_at: string; updated_at: string; created_by: string | null }
+interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; folder: string; created_at: string; updated_at: string; created_by: string | null }
 interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; share_token: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
 interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string; assignee_id: string | null; due: string | null }
@@ -78,7 +78,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
 
   const vault = db.prepare('SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE').all(user.id).map((r) => {
     const v = r as unknown as VaultRow;
-    return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: creator(v.created_by) };
+    return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, folder: v.folder, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: creator(v.created_by) };
   });
 
   const articles = db.prepare('SELECT * FROM articles ORDER BY name COLLATE NOCASE').all().map((r) => {

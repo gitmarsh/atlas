@@ -15,7 +15,7 @@
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder, pwned: r.pwned == null ? null : r.pwned, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, hasOtp: !!r.hasOtp, passwordChanged: r.passwordChanged, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, share: r.share || null, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
-  function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
+  function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder || '', hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {}, assignee: r.assignee, due: r.due }; }
   function syncProcess(p) { var runs = A.db.runs.filter(function (r) { return r.process === p.id; }); p.runs = runs.length; return runs; }
   function parentHash(type, rec) {
@@ -52,10 +52,7 @@
 
   /* ---------- forms ---------- */
   /* Folders exist by being used, like those of the knowledge base; the client's others are suggested. */
-  function folderField(p, cid) {
-    var seen = {}; A.db.passwords.forEach(function (x) { if (x.company === cid && x.folder) seen[x.folder] = 1; });
-    return '<label class="field"><span>Folder</span><input type="text" name="folder" list="pw-folders" value="' + esc(p.folder || '') + '"><datalist id="pw-folders">' + Object.keys(seen).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>';
-  }
+  function folderField(p, cid) { return A.folders.field(A.db.passwords.filter(function (x) { return x.company === cid; }), p.folder); }
   /* `sent` holds values that arrived through a request link; `done` runs once they are saved. */
   function passwordForm(p, cid, sent, done) {
     var n = !p; p = p || {}; sent = sent || {};
@@ -111,10 +108,10 @@
     A.modal({ title: n ? 'New Vault Entry' : 'Edit ' + v.name, submit: n ? 'Create' : 'Save',
       body: A.field('Name', 'name', v.name, { required: true }) + A.field('Username', 'username', v.username) +
         '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password"' + (v.hasPassword ? ' placeholder="Leave blank to keep the current one"' : '') + '></label>' +
-        A.field('URL', 'url', v.url) + A.field('Notes', 'notes', v.notes, { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
+        A.field('URL', 'url', v.url) + A.folders.field(A.db.vault, v.folder) + A.field('Notes', 'notes', v.notes, { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim() };
+        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim() };
         if (d.password) body.password = d.password;
         Api.try(n ? Api.post('/api/vault', body) : Api.put('/api/vault/' + encodeURIComponent(v.id), body), n ? 'Vault entry created' : 'Vault entry saved').then(function (r) { if (!r) return; A.closeModal(); upsert('vault', vaultRow(r)); A.render(); });
         return false;
