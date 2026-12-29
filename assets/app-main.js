@@ -36,7 +36,9 @@
       case 'kba': return p[1] ? V.article(p[1]) : V.kb();
       case 'global': return V.global(p[1], p[2]);
       case 'vault': return V.vault();
-      case 'admin': return V.admin(p[1]);
+      case 'admin':
+        if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
+        return V.admin(p[1]);
       case 'search': return V.search();
       default: return V.dashboard();
     }
@@ -96,6 +98,7 @@
 
   /* ---------- create / edit forms ---------- */
   function clientForm(c) {
+    if (A.remote && A.apiB) return A.apiB.clientForm(c);
     var n = !c; c = c || { type: 'Client' };
     A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
       body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field('Client ID Number', 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
@@ -109,6 +112,7 @@
       } });
   }
   function assetForm(a, layoutId, cid) {
+    if (A.remote && A.apiB) return A.apiB.assetForm(a, layoutId, cid);
     var n = !a, l = A.layout(n ? layoutId : a.layout) || { name: 'Asset' }, tpl;
     if (n) {
       var ex = A.db.assets.filter(function (x) { return x.layout === layoutId; })[0];
@@ -162,6 +166,7 @@
       } });
   }
   function websiteForm(cid) {
+    if (A.remote && A.apiD) return A.apiD.form('website', null, cid);
     A.modal({ title: 'New Website', submit: 'Create', body: A.field('URL', 'name', 'https://', { required: true }) + A.field('Notes', 'notes', '', { type: 'textarea' }) + HINT,
       onSubmit: function (d) {
         if (!/^https?:\/\/\S+/.test(d.name.trim())) { A.toast('Enter a full address starting with http:// or https://'); return false; }
@@ -175,6 +180,7 @@
       onSubmit: function (d) { if (!d.name.trim()) return false; A.db.vault.push({ id: A.uid('v'), name: d.name.trim(), username: d.username.trim(), notes: d.notes.trim() }); A.save(); } });
   }
   function flagForm(type, id) {
+    if (A.remote && A.apiB) return A.apiB.flagForm(type, id);
     var i = A.info(type, id); if (!i) return;
     A.modal({ title: 'Flag ' + i.name, submit: 'Add flag',
       body: A.field('Flag', 'flag', A.db.flagTypes[0].id, { type: 'select', options: A.db.flagTypes.map(function (f) { return [f.id, f.name]; }) }) + A.field('Description', 'desc', '', { type: 'textarea' }),
@@ -208,6 +214,7 @@
   function bulk(tableId, act) {
     var ids = A.selected(tableId), db = A.db, st = A.tstate(tableId);
     if (!ids.length) return;
+    if (A.remote && A.apiB && A.apiB.bulk(act, ids, tableId)) return;
     var done = function () { st.sel = {}; A.save(); A.render(); };
     if (act === 'archive-clients') { db.companies.forEach(function (c) { if (ids.indexOf(c.id) >= 0) c.archived = !c.archived; }); return done(); }
     if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
@@ -249,7 +256,9 @@
       case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
       case 'fav': closeMenus(); favorite(d('type'), d('id')); break;
       case 'flag-add': flagForm(d('type'), d('id')); break;
-      case 'flag-del': db.flags = db.flags.filter(function (f) { return f.id !== d('id'); }); A.save(); A.render(); break;
+      case 'flag-del':
+        if (A.remote && A.apiB) { A.apiB.flagDel(d('id')); break; }
+        db.flags = db.flags.filter(function (f) { return f.id !== d('id'); }); A.save(); A.render(); break;
       case 'rec-del': closeMenus(); deleteRecord(d('type'), d('id')); break;
       case 'rec-edit':
         var i = A.info(d('type'), d('id')); if (!i) break;
@@ -263,6 +272,7 @@
       case 'new-vault': vaultForm(); break;
       case 'comment-add':
         var a = A.asset(d('id')); if (!a) break;
+        if (A.remote && A.apiB) { A.apiB.commentForm(d('id')); break; }
         A.modal({ title: 'New comment', submit: 'Add', body: A.field('Comment', 'text', '', { type: 'textarea', required: true }),
           onSubmit: function (f) { if (!f.text.trim()) return false; a.comments.unshift({ who: db.user.name, text: f.text.trim(), at: A.now() }); A.save(); } });
         break;
@@ -320,8 +330,17 @@
   function onSubmit(e) {
     var f = e.target; e.preventDefault();
     if (f.id === 'modal-form') A.submitModal(f);
-    else if (f.id === 'login-email') { navigated = true; location.hash = '#/login/password'; }
+    else if (f.id === 'login-email') { A.loginEmail = (document.getElementById('login-mail') || {}).value || ''; navigated = true; location.hash = '#/login/password'; }
     else if (f.id === 'login-pass') {
+      var pass = document.getElementById('login-password');
+      if (A.remote) {
+        // Real sign-in: the server checks the password, then the workspace loads for that user.
+        Api.post('/api/auth/login', { email: A.loginEmail || '', password: pass ? pass.value : '' }).then(function (r) {
+          A.setSignedIn(true);
+          A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; location.hash = '#/dashboard'; A.render(); });
+        }, function (e) { A.toast(e.message || 'Sign in failed'); });
+        return;
+      }
       A.setSignedIn(true); A.log('signed in', A.db.user.name); navigated = true; location.hash = '#/dashboard';
     }
   }
@@ -354,6 +373,12 @@
   document.addEventListener('DOMContentLoaded', function () {
     root = document.getElementById('app');
     A.load();
+    var stored = null; try { stored = JSON.parse(localStorage.getItem('docs-proto-v1') || 'null'); } catch (e) {}
+    if (stored && stored.prefs) A.db.prefs = stored.prefs;
+    Api.probe().then(function (remote) {
+      A.remote = remote;
+      if (remote) A.loadRemote().then(function () { A.render(); }); else A.render();
+    });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
     document.addEventListener('input', onInput);

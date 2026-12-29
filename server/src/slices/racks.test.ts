@@ -42,9 +42,10 @@ describe('racks', () => {
 
     const ok = await put(t, `/api/racks/${rackB}/units`, { units: { '5': { label: 'UPS' }, '6': { assetId: 'new-server' } } });
     expect(ok.statusCode).toBe(404); // unknown asset
-    const ins = t.db.prepare('INSERT INTO assets (id, company_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
-    ins.run('new-server', 'exampleco', 'SRV-NEW', '2026-05-30T02:22:00', '2026-05-30T02:22:00');
-    ins.run('other-server', 'otherco', 'SRV-OTHER', '2026-05-30T02:22:00', '2026-05-30T02:22:00');
+    const otherCo = (await post(t, '/api/companies', { name: 'OtherCo' })).json().id;
+    const ins = t.db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+    ins.run('new-server', 'exampleco', 'special-role-devices', 'SRV-NEW', '2026-05-30T02:22:00', '2026-05-30T02:22:00');
+    ins.run('other-server', otherCo, 'special-role-devices', 'SRV-OTHER', '2026-05-30T02:22:00', '2026-05-30T02:22:00');
     const done = await put(t, `/api/racks/${rackB}/units`, { units: { '5': { label: 'UPS' }, '6': { assetId: 'new-server' }, '7': { assetId: 'new-server' } } });
     expect(done.statusCode).toBe(200);
     expect(done.json()).toMatchObject({ units: { '5': { label: 'UPS' }, '6': { assetId: 'new-server' }, '7': { assetId: 'new-server' } }, utilization: 13 });

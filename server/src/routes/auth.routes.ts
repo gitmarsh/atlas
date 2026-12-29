@@ -36,9 +36,9 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
     const header = req.headers['x-api-key'];
     const raw = Array.isArray(header) ? header[0] : header;
     if (typeof raw !== 'string' || !raw) return null;
-    const key = one<{ id: string; created_by: string | null; ips: string; expires_at: string | null }>(
+    const key = one<{ id: string; scope: string; created_by: string | null; ips: string; expires_at: string | null }>(
       ctx.db,
-      'SELECT id, created_by, ips, expires_at FROM api_keys WHERE key_hash = ?',
+      'SELECT id, scope, created_by, ips, expires_at FROM api_keys WHERE key_hash = ?',
       sha256(raw),
     );
     if (!key || !key.created_by) return null;
@@ -46,7 +46,8 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
     const allowed = JSON.parse(key.ips) as string[];
     if (allowed.length && !allowed.includes(req.ip.replace(/^::ffff:/, ''))) return null;
     ctx.db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), key.id);
-    return userById(ctx.db, key.created_by);
+    const user = userById(ctx.db, key.created_by);
+    return user && key.scope !== 'all' ? { ...user, scope: key.scope } : user;
   };
 
   app.get('/api/meta', async () => {

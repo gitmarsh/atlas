@@ -18,7 +18,20 @@
   };
   App.save = function () { try { localStorage.setItem(KEY, JSON.stringify(App.db)); } catch (e) {} };
   App.reset = function () { try { localStorage.removeItem(KEY); } catch (e) {} App.load(); };
-  App.signedIn = function () { try { return sessionStorage.getItem(SESSION) === '1'; } catch (e) { return !!App._mem; } };
+  /* Loads the workspace from the server when one serves this page; otherwise the seed stays in use.
+     Record edits go through Api.* (assets/api.js); App.save() only persists local preferences now. */
+  App.loadRemote = function () {
+    return Api.get('/api/workspace', { noRedirect: true }).then(function (ws) {
+      var prefs = App.db && App.db.prefs;
+      App.db = ws; App.db.prefs = prefs || App.db.prefs || {};
+      App.save = App.savePrefs;
+      return true;
+    }, function () { return false; });
+  };
+  App.savePrefs = function () { try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs })); } catch (e) {} };
+  App.signedIn = function () {
+    try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
+  };
   App.setSignedIn = function (v) { App._mem = v; try { v ? sessionStorage.setItem(SESSION, '1') : sessionStorage.removeItem(SESSION); } catch (e) {} };
 
   /* ---------- helpers ---------- */
@@ -116,6 +129,7 @@
     star: '<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3L12 17.5 6.5 20.4l1-6.3L3 9.7l6.2-.9z"/>',
     sync: '<path d="M4 12a8 8 0 0114-5l2 2M20 4v5h-5"/><path d="M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5"/>',
     alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
     play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
@@ -129,6 +143,9 @@
 
   /* ---------- record lookups ---------- */
   App.company = function (id) { return App.find(App.db.companies, id); };
+  /* Password access of the signed-in user; the server enforces it, this only decides what the page offers. */
+  App.canUsePasswords = function (cid) { var a = App.db.passwordAccess; return !App.remote || a === 'all' || (a || []).indexOf(cid) >= 0; };
+  App.isAdmin = function () { return !App.remote || App.db.user.role === 'admin'; };
   App.layout = function (id) { return App.find(App.db.layouts, id); };
   App.asset = function (id) { return App.find(App.db.assets, id); };
   App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };

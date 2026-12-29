@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
+import { recordFilter } from '../identity/access.js';
 import { logActivity, RECORD_TYPES, type RecordType } from '../records.js';
 import { recordInfo, requireAdmin, requireRecord, tableExists } from '../lib/record-lookup.js';
 
@@ -52,17 +53,19 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     if (q.type) { where.push('f.record_type = ?'); args.push(q.type); }
     if (q.recordId) { where.push('f.record_id = ?'); args.push(q.recordId); }
     const rows = all<FlagRow>(db, `${FLAG_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY f.created_at DESC`, ...args);
-    return { items: rows.filter((f) => recordInfo(db, f.record_type, f.record_id)).map((f) => flagJson(db, f)) };
+    const visible = recordFilter(db, req.user!);
+    return { items: rows.filter((f) => recordInfo(db, f.record_type, f.record_id) && visible(f.record_type, f.record_id)).map((f) => flagJson(db, f)) };
   });
 
-  app.get('/api/flags/review', async () => {
+  app.get('/api/flags/review', async (req) => {
+    const visible = recordFilter(db, req.user!);
     const rows = all<FlagRow>(db, `${FLAG_SQL} ORDER BY f.created_at DESC`);
-    return { items: rows.filter((f) => recordInfo(db, f.record_type, f.record_id)).map((f) => flagJson(db, f)) };
+    return { items: rows.filter((f) => recordInfo(db, f.record_type, f.record_id) && visible(f.record_type, f.record_id)).map((f) => flagJson(db, f)) };
   });
 
   app.post('/api/flags', async (req, rep: FastifyReply) => {
     const body = parse(z.object({ type: typeSchema, recordId: z.string().min(1), flagTypeId: z.string().min(1), description: z.string().trim().default('') }), req.body);
-    const info = requireRecord(db, body.type, body.recordId);
+    const info = requireRecord(db, req.user!, body.type, body.recordId);
     if (!one(db, 'SELECT id FROM flag_types WHERE id = ?', body.flagTypeId)) throw ApiError.badRequest('Unknown flag type', { flagTypeId: 'Unknown flag type' });
     const user = req.user!;
     const id = newId('flg');
@@ -77,7 +80,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.delete('/api/flags/:id', async (req, rep: FastifyReply) => {
     const { id } = req.params as { id: string };
     const row = one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id);
-    if (!row) throw ApiError.notFound('Flag');
+    if (!row || !recordFilter(db, req.user!)(row.record_type, row.record_id)) throw ApiError.notFound('Flag');
     const info = recordInfo(db, row.record_type, row.record_id);
     const user = req.user!;
     tx(db, () => {
@@ -130,9 +133,10 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   /* ---------- favorites ---------- */
   app.get('/api/favorites', async (req) => {
     const rows = all<{ record_type: RecordType; record_id: string; created_at: string }>(db, 'SELECT record_type, record_id, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC', req.user!.id);
+    const visible = recordFilter(db, req.user!);
     const items = rows.flatMap((r) => {
       const info = recordInfo(db, r.record_type, r.record_id);
-      return info ? [{ type: info.type, id: info.id, name: info.name, companyName: info.type === 'company' ? '' : info.companyName, createdAt: r.created_at }] : [];
+      return info && visible(info.type, info.id) ? [{ type: info.type, id: info.id, name: info.name, companyName: info.type === 'company' ? '' : info.companyName, createdAt: r.created_at }] : [];
     });
     return { items };
   });
@@ -140,7 +144,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/favorites/:type/:id', async (req) => {
     const { type, id } = req.params as { type: string; id: string };
     const parsed = parse(z.object({ type: typeSchema, id: z.string().min(1) }), { type, id });
-    requireRecord(db, parsed.type, parsed.id);
+    requireRecord(db, req.user!, parsed.type, parsed.id);
     const userId = req.user!.id;
     const exists = one(db, 'SELECT 1 FROM favorites WHERE user_id = ? AND record_type = ? AND record_id = ?', userId, parsed.type, parsed.id);
     if (exists) run(db, 'DELETE FROM favorites WHERE user_id = ? AND record_type = ? AND record_id = ?', userId, parsed.type, parsed.id);
@@ -151,16 +155,17 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   /* ---------- recents ---------- */
   app.get('/api/recents', async (req) => {
     const rows = all<{ record_type: RecordType; record_id: string; visits: number; updated_at: string }>(db, 'SELECT record_type, record_id, visits, updated_at FROM recents WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10', req.user!.id);
+    const visible = recordFilter(db, req.user!);
     const items = rows.flatMap((r) => {
       const info = recordInfo(db, r.record_type, r.record_id);
-      return info ? [{ type: info.type, id: info.id, name: info.name, companyName: info.type === 'company' ? '' : info.companyName, visits: r.visits, updatedAt: r.updated_at }] : [];
+      return info && visible(info.type, info.id) ? [{ type: info.type, id: info.id, name: info.name, companyName: info.type === 'company' ? '' : info.companyName, visits: r.visits, updatedAt: r.updated_at }] : [];
     });
     return { items };
   });
 
   app.post('/api/recents', async (req) => {
     const body = parse(ref, req.body);
-    requireRecord(db, body.type, body.id);
+    requireRecord(db, req.user!, body.type, body.id);
     const userId = req.user!.id;
     const now = nowIso();
     const changed = run(db, 'UPDATE recents SET visits = visits + 1, updated_at = ? WHERE user_id = ? AND record_type = ? AND record_id = ?', now, userId, body.type, body.id);
@@ -173,24 +178,25 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.get('/api/relations/:type/:id', async (req) => {
     const { type, id } = req.params as { type: string; id: string };
     const parsed = parse(z.object({ type: typeSchema, id: z.string().min(1) }), { type, id });
-    requireRecord(db, parsed.type, parsed.id);
+    requireRecord(db, req.user!, parsed.type, parsed.id);
     const rows = all<{ id: string; a_type: RecordType; a_id: string; b_type: RecordType; b_id: string }>(
       db,
       'SELECT id, a_type, a_id, b_type, b_id FROM relations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?) ORDER BY created_at DESC',
       parsed.type, parsed.id, parsed.type, parsed.id,
     );
+    const visible = recordFilter(db, req.user!);
     const items = rows.flatMap((r) => {
       const [t, i] = r.a_type === parsed.type && r.a_id === parsed.id ? [r.b_type, r.b_id] : [r.a_type, r.a_id];
       const info = recordInfo(db, t, i);
-      return info ? [{ relationId: r.id, type: info.type, id: info.id, name: info.name, companyId: info.companyId, companyName: info.type === 'company' ? '' : info.companyName }] : [];
+      return info && visible(info.type, info.id) ? [{ relationId: r.id, type: info.type, id: info.id, name: info.name, companyId: info.companyId, companyName: info.type === 'company' ? '' : info.companyName }] : [];
     });
     return { items };
   });
 
   app.post('/api/relations', async (req, rep: FastifyReply) => {
     const body = parse(z.object({ a: ref, b: ref }), req.body);
-    const a = requireRecord(db, body.a.type, body.a.id);
-    const b = requireRecord(db, body.b.type, body.b.id);
+    const a = requireRecord(db, req.user!, body.a.type, body.a.id);
+    const b = requireRecord(db, req.user!, body.b.type, body.b.id);
     if (a.type === b.type && a.id === b.id) throw ApiError.badRequest('A record cannot relate to itself', { b: 'Choose a different record' });
     const dup = one(db, 'SELECT id FROM relations WHERE (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?) OR (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?)', a.type, a.id, b.type, b.id, b.type, b.id, a.type, a.id);
     if (dup) throw new ApiError(409, 'conflict', 'These records are already related');
@@ -203,14 +209,19 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
         if ((e as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT')) throw new ApiError(409, 'conflict', 'These records are already related');
         throw e;
       }
-      logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'related', title: `${a.name} ↔ ${b.name}`, record: { type: a.type, id: a.id }, companyId: a.companyId });
+      // The title names both records, so the entry belongs to the one fewer people may see.
+      const subject = b.type === 'password' || b.type === 'vault' ? b : a;
+      logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'related', title: `${a.name} ↔ ${b.name}`, record: { type: subject.type, id: subject.id }, companyId: subject.companyId });
     });
     return rep.code(201).send({ item: { id, a: { type: a.type, id: a.id, name: a.name }, b: { type: b.type, id: b.id, name: b.name } } });
   });
 
   app.delete('/api/relations/:id', async (req, rep: FastifyReply) => {
     const { id } = req.params as { id: string };
-    if (!run(db, 'DELETE FROM relations WHERE id = ?', id)) throw ApiError.notFound('Relation');
+    const rel = one<{ a_type: string; a_id: string; b_type: string; b_id: string }>(db, 'SELECT a_type, a_id, b_type, b_id FROM relations WHERE id = ?', id);
+    const visible = recordFilter(db, req.user!);
+    if (!rel || !visible(rel.a_type, rel.a_id) || !visible(rel.b_type, rel.b_id)) throw ApiError.notFound('Relation');
+    run(db, 'DELETE FROM relations WHERE id = ?', id);
     return rep.code(204).send();
   });
 
@@ -218,7 +229,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.get('/api/records/:type/:id', async (req) => {
     const { type, id } = req.params as { type: string; id: string };
     const parsed = parse(z.object({ type: typeSchema, id: z.string().min(1) }), { type, id });
-    const info = requireRecord(db, parsed.type, parsed.id);
+    const info = requireRecord(db, req.user!, parsed.type, parsed.id);
     return { type: info.type, id: info.id, name: info.name, companyId: info.companyId, companyName: info.companyName };
   });
 

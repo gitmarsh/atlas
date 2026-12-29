@@ -83,8 +83,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   accentDark`). Store as JSON in one `settings` table keyed by section.
 - API keys `/api/admin/api-keys` — create returns the key once, store its sha256, install
   `app.apiKeyAuth` in the plugin to accept `X-API-Key`.
-- Integrations `/api/admin/integrations` (seeded from `seed.integrations`, catalog from
-  `seed.SEED_MORE.catalog`), delete only.
+- Integrations — see "Integrations (core eight)" below.
 - Labels/lists `/api/admin/lists` (from `seed.SEED_MORE.lists`).
 - Activity `GET /api/activity?action=&type=&companyId=&q=` -> `{items}` newest first.
 - Implemented additions: `PUT /api/auth/profile {name}`; `POST /api/admin/users/:id/password {password}` (sets an
@@ -177,7 +176,114 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 - Numbers (`utilization`, `runs`, `complete`, `assigned`…) are numbers in JSON, not the prototype's `"10%"`
   strings.
 
+## Integrations (core eight)
+
+The eight integrations the product needs first are `datto-bcdr`, `slide-bcdr`, `meraki`,
+`microsoft-365`, `azure`, `ninjaone`, `pax8`, `bitwarden`. They are defined in
+`server/src/integrations/providers.ts` (auth fields, syncs, what each sync maps to, docs link) and
+implemented by adapters in `server/src/integrations/adapters/`. Other catalogue entries from the
+prototype stay listed as *planned*.
+
+Model (`011_integrations.sql`):
+
+- `integrations` — one connection: provider, optional `company_id` (one client or whole workspace),
+  `status` (active | paused | error), `config` JSON (non-secret, e.g. `baseUrl`, `orgId`), `credentials`
+  (AES-256-GCM encrypted with the same key as passwords — `src/slices/crypto.ts`), `schedule`
+  (hourly | daily | manual), `last_run_at`, `last_error`.
+- `integration_runs` — one row per sync attempt: sync key, status, counts, error.
+- `integration_objects` — raw records pulled from the provider, keyed by `(integration, kind,
+  external_id)`, re-seen on every run. **Mapping** objects into companies / assets / passwords is a
+  separate step (next phase) so a sync is always safe to run.
+
+Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/admin/integrations`,
+`GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
+`status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
+Responses never include credentials (`hasCredentials`, `missingCredentials` instead). `sync.ts` runs
+syncs, by hand or from the scheduler that `server.ts` starts (every minute it runs each connection whose hourly or
+daily time has come). Mapping the other providers' objects onto records is the next step.
+
+Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide and
+NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because the official spec sits behind the
+Partner Portal). None has run against a live tenant yet. Limits to know:
+
+- Bitwarden syncs passwords through the official CLI; see "Password sync" below.
+- NinjaOne defaults to the US region; set `config.baseUrl` for `us2`, `eu`, `ca` or `oc`.
+- OAuth tokens are cached per token URL, client id **and** secret, so one app registration used for several
+  tenants never shares a token.
+- Slide agent passphrases are dropped before storing. `integration_objects.data` is not encrypted, so an adapter
+  must strip any secret it pulls.
+- A next-page link on another host, or the same page twice in a row, fails the sync.
+
+### Password sync (Bitwarden, Vaultwarden)
+
+Vault items are end-to-end encrypted, so no Bitwarden web API returns them. `integrations/bitwarden-cli.ts` runs the
+official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies the result (`040_password_sync.sql`).
+
+- **Setup**: `bw` on the server's `PATH` (or `ATLAS_BW_PATH`), and `ATLAS_SECRET` set; the connection refuses to work
+  under the built-in development key. Credentials: a Bitwarden user's personal API key plus its master password. Use a
+  dedicated account that sees only the collections Atlas needs. For a private CA, set `NODE_EXTRA_CA_CERTS`.
+- **Mapping**: `GET/PUT /api/admin/integrations/:id/sources` gives each collection or folder a client. Unmapped ones
+  import nothing. A connection scoped to one client imports everything into it.
+- **Bitwarden wins**: a sync adds, updates and removes copies. An empty answer from Bitwarden fails the run instead of
+  removing copies. Items with master password re-prompt are skipped, as are non-login items. TOTP seeds, custom
+  fields and attachments are not copied.
+- **Write-back** (`config.push`, off by default): `PUT` / `DELETE /api/passwords/:id` and `POST` with a `target` from
+  `GET /api/password-targets` change Bitwarden first and Atlas only if that worked. Without it, synced records answer
+  409 to everything but a new parent asset. An item that changed in Bitwarden since the last sync also answers 409.
+- **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
+  `bw` cannot see the host's `/tmp`, so do not put it there.
+
+### Password access
+
+`identity/access.ts` decides who sees which client's passwords; `050_password_access.sql` stores it on groups.
+
+- Administrators see every client. Everyone else sees **none** until an allow group they belong to names the client
+  (`clientIds`) or all clients (`allClients`). A deny group takes clients away and wins.
+- Without access a record does not exist: 404 on every direct route, and no trace in lists, search, activity, flags,
+  favorites, recents, relations or the dashboard. A route that returns records of mixed types must pass them through
+  `recordFilter`; one that logs a password's name must log it under the password record.
+- Access covers use and change alike. Deleting a client that has passwords needs access to them.
+- An API key with a client scope sees only that client's passwords and cannot call admin routes. Other record types
+  are not limited by the scope, nor by groups.
+- Vault entries belong to their owner alone, administrators included.
+
 ## Not in phase 1 (integrate after the slices land)
 
 Global search (`/api/search`, the `App.search` scopes), dashboard aggregates, the `photo` folder
 placeholders, website monitoring jobs, and the frontend swap from `localStorage` to the API.
+
+## Frontend wiring (phase 2)
+
+`assets/api.js` (`window.Api`) is the only bridge to the backend: `Api.get/post/put/del` return JSON or
+throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, okText)` toasts the result.
+
+- On start `Api.probe()` hits `/api/health`. With a server, `App.remote = true` and sign-in goes through
+  `POST /api/auth/login`; after that `App.loadRemote()` loads `GET /api/workspace` into `App.db`, in
+  the prototype's shape. Without a server the prototype keeps running on its seed.
+- **Workspace collectors**: each slice adds `server/src/workspace/<slice>.workspace.ts`
+  (`export default (db, userId) => ({ collection: rows })`) so `/api/workspace` carries its collections
+  (`companies`, `layouts`, `assets`, `passwords`, `articles`, `processes`, `websites`, `networks`,
+  `racks`, `relations`, `runs`, `users`, `groups`, `lists`, ...). Rows must use the prototype's field
+  names so the existing views render unchanged.
+- **Mutations** replace `A.db.X.push(...); A.save()` with the matching API call, then refresh
+  `App.db` from the response (or reload the workspace). `A.save()` only stores local preferences.
+- `GET /api/search` mirrors `App.search`; `GET /api/dashboard` builds the dashboard blocks.
+- The server serves the prototype at `/` (Fastify static), so `npm run dev` is the whole app.
+
+### Slice B wiring (companies, layouts, assets, record meta)
+
+- `server/src/workspace/b-companies-assets.workspace.ts` adds `companies`, `layouts` (`cols` = `listColumns`, plus
+  the typed `fields`), `assets`, `expirations` (derived from the expiry fields) and `relations`.
+- `assets/app-api-b.js` (`App.apiB`, loaded after `app-more.js`) replaces the local mutations when `App.remote` is
+  set: client form, asset form (values validated against the layout field types), comments, flags, favorites,
+  recents, relations, record deletes (company / asset), bulk archive and CSV import, plus a create / edit / delete
+  editor for asset layouts at `#/admin/asset-layouts`. `app-main.js` only gained one-line guards that call it.
+- Modal forms stay open until the server answers, so a validation error keeps what was typed.
+
+### Remaining mutations and integrations
+
+- `assets/app-api-d.js` (`App.apiD`): websites, networks and subnets, VLANs, racks and units, processes, asset
+  comments, copying a stored password. Its buttons are drawn with `H.serverBtn` / `H.editButtons`, which render
+  nothing in the standalone prototype. Each change reloads the workspace.
+- `assets/app-api-admin.js`: Admin > Integrations (connect, edit, test, sync, runs, pulled objects, pause, delete)
+  and the full activity log.

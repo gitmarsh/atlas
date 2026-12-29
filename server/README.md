@@ -10,4 +10,5 @@ npm run typecheck
 ```
 
 Environment: `PORT` (4000), `ATLAS_DB_PATH` (./data/atlas.db), `ATLAS_SECRET` (encryption key for
-stored passwords; a fixed dev value is used when unset).
+stored passwords; a fixed dev value is used when unset; required for Bitwarden sync), `ATLAS_BW_PATH` (`bw`: the Bitwarden CLI, for
+password sync), `ATLAS_BW_DIR` (its state, `bitwarden/` next to the database).

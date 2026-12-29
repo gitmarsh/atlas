@@ -3,8 +3,9 @@
    in file-name order. Each slice owns its own files; nobody edits this file to add a route. */
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
 import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
@@ -38,6 +39,8 @@ export interface BuildOptions {
   seed?: boolean;
   /** Skip auto-discovering route plugins (used by foundation tests). Default false. */
   noRoutes?: boolean;
+  /** Serve the prototype (../index.html and ../assets) at `/`. Default true; off in tests. */
+  serveStatic?: boolean;
 }
 
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
@@ -50,6 +53,13 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
   app.ctx = ctx;
   await app.register(cookie);
+  if (opts.serveStatic !== false) {
+    // Only the page and its assets: the repository root also holds the database and the server's source.
+    const web = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+    await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
+    app.get('/', (_req, reply) => reply.sendFile('index.html', web));
+    app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
+  }
 
   if (opts.seed !== false) await seedDatabase(db);
 
@@ -77,10 +87,15 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (err && typeof err === 'object' && (err as { code?: string }).code === 'FST_ERR_VALIDATION') {
       return sendError(reply, ApiError.badRequest('Malformed request body'));
     }
-    const anyErr = err as { code?: string; message?: string };
+    const anyErr = err as { code?: string; message?: string; statusCode?: number };
+    // Fastify's own refusals: malformed JSON, a body over the limit, a forbidden static path.
+    if (anyErr?.statusCode && anyErr.statusCode >= 400 && anyErr.statusCode < 500) {
+      return sendError(reply, new ApiError(anyErr.statusCode, 'bad_request', anyErr.message ?? 'Bad request'));
+    }
     if (anyErr?.code?.startsWith('SQLITE_CONSTRAINT')) {
       return sendError(reply, ApiError.badRequest('The record conflicts with existing data'));
     }
+    if (process.env.ATLAS_DEBUG) console.error(err);
     return sendError(reply, new ApiError(500, 'internal', 'Internal server error'));
   });
 

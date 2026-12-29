@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
+import { requirePasswordAccess } from '../identity/access.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, removeRecordMeta } from '../records.js';
 import type { SessionUser } from '../auth.js';
 import { tableExists } from '../lib/record-lookup.js';
@@ -200,6 +201,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const { id } = req.params as { id: string };
     const user = req.user!;
     const row = getCompany(db, id);
+    if (one(db, 'SELECT id FROM passwords WHERE company_id = ? LIMIT 1', id)) requirePasswordAccess(db, user, id); // they go with the client
     tx(db, () => {
       deleteCompanyCascade(db, id);
       run(db, 'DELETE FROM companies WHERE id = ?', id);

@@ -20,7 +20,8 @@ describe('slice A — identity & admin', () => {
     expect(lists.json().items.length).toBe(25);
     expect(lists.json().items[0]).toMatchObject({ id: 'list-0', name: 'Access System Types', items: 7, created: '2026-05-30' });
     const integ = await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' });
-    expect(integ.json().items).toEqual([{ id: 'int-1', name: 'Ninja', next: '26 Dec. 2026 9:43 pm' }]);
+    expect(integ.json().items[0]).toMatchObject({ id: 'int-1', name: 'Ninja', provider: 'ninjaone', missingCredentials: ['clientId', 'clientSecret'] });
+    expect(integ.json().providers.map((p: { code: string }) => p.code)).toEqual(['datto-bcdr', 'slide-bcdr', 'meraki', 'microsoft-365', 'azure', 'ninjaone', 'pax8', 'bitwarden']);
     expect(integ.json().catalog.length).toBeGreaterThan(30);
     const acts = await t.asAdmin({ method: 'GET', url: '/api/activity' });
     expect(acts.json().items.length).toBe(4);

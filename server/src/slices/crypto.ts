@@ -11,8 +11,16 @@ let cached: Buffer | null = null;
 function key(): Buffer {
   if (cached) return cached;
   const secret = process.env.ATLAS_SECRET || DEV_SECRET;
-  cached = Buffer.from(hkdfSync('sha256', secret, 'atlas-server', 'secrets-v1', 32));
+  cached = derive(secret);
   return cached;
+}
+function derive(secret: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', secret, 'atlas-server', 'secrets-v1', 32));
+}
+
+/** True while secrets are encrypted with the development key that is printed above. */
+export function usesDevSecret(): boolean {
+  return (process.env.ATLAS_SECRET || DEV_SECRET) === DEV_SECRET;
 }
 
 /** Forgets the derived key; tests change ATLAS_SECRET and call this. */
@@ -34,12 +42,15 @@ export function decryptSecret(stored: string): string {
   if (!stored) return '';
   const parts = stored.split(':');
   if (parts.length !== 4 || parts[0] !== 'v1') return '';
-  try {
-    const decipher = createDecipheriv('aes-256-gcm', key(), Buffer.from(parts[1]!, 'base64url'));
+  const open = (k: Buffer) => {
+    const decipher = createDecipheriv('aes-256-gcm', k, Buffer.from(parts[1]!, 'base64url'));
     decipher.setAuthTag(Buffer.from(parts[2]!, 'base64url'));
-    const dec = Buffer.concat([decipher.update(Buffer.from(parts[3]!, 'base64url')), decipher.final()]);
-    return dec.toString('utf8');
+    return Buffer.concat([decipher.update(Buffer.from(parts[3]!, 'base64url')), decipher.final()]).toString('utf8');
+  };
+  try {
+    return open(key());
   } catch {
-    return '';
+    // Values saved before $ATLAS_SECRET was set stay readable; the next save re-encrypts them.
+    try { return usesDevSecret() ? '' : open(derive(DEV_SECRET)); } catch { return ''; }
   }
 }

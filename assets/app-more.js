@@ -152,7 +152,7 @@
     }
     var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
-      demoBtn('Print', 'Printing a process', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
+      H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
       '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div style="max-width:880px">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
@@ -169,12 +169,16 @@
     var n = A.find(A.db.networks, id); if (!n) return H.notFound('Network');
     var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.round(used / ci.usable * 100) : 0;
     var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks'], [n.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div></div>' +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
       '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
       '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Notes</h2><p>' + (esc(n.notes) || '<span class="muted">No notes...</span>') + '</p></section>' +
-      '<h2 class="section-title">Subnets (' + (n.subnets || 0) + ')</h2><div class="card"><div class="empty"><p>None</p></div></div>';
+      '<div class="titlebar"><h2 class="section-title">Subnets (' + (n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', 'data-id="' + esc(id) + '"', 'plus') + '</div></div>' +
+      ((n.subnetItems || []).length ? A.table({ id: 'subnets-' + id, rows: n.subnetItems, rowId: function (s) { return s.id; }, search: false,
+        columns: [{ key: 'cidr', label: 'CIDR Range', html: function (s) { return '<strong class="mono">' + esc(s.cidr) + '</strong>'; } }, { key: 'name', label: 'Name' }, { key: 'description', label: 'Description', clip: true },
+          { key: 'actions', label: '', sort: false, hide: false, html: function (s) { return H.serverBtn('Delete', 'subnet-del', 'data-id="' + esc(id) + '" data-key="' + esc(s.id) + '"', 'trash', 'btn--danger'); } }] })
+        : '<div class="card"><div class="empty"><p>None</p></div></div>');
     return { nav: 'c', title: n.name, html: H.shell(H.clientSidebar(c, 'networks'), main) };
   };
   V.website = function (id) {
@@ -183,18 +187,22 @@
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
     var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + demoBtn('Refresh', 'Website monitoring', 'redo') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
       '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
-      '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored in the prototype</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
+      '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
       '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + '</div>';
     return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
   };
 
   /* ================= admin pages ================= */
+  function groupAccess(g) {
+    if (g.allClients) return 'All clients';
+    return (g.clientIds || []).map(function (id) { var c = A.company(id); return c ? c.name : ''; }).filter(Boolean).join(', ') || 'None';
+  }
   var SIMPLE = {
-    groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups allow you to organize users and apply permissions to information.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
-      cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['created', 'Created', 1]] },
+    groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups decide whose passwords your users can see: an allow group opens clients, a deny group closes them.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
+      cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['access', 'Password access', 0, groupAccess], ['created', 'Created', 1]] },
     labels: { store: 'labels', intro: ['Create Custom Labels', 'Improve documentation quality with custom color-coded labels.'], add: 'New Label', fields: [['name', 'Name'], ['color', 'Colour']], empty: 'None yet. Add custom, color-coded labels to better organize documentation',
       cols: [['name', 'Name'], ['color', 'Colour'], ['created', 'Created', 1]] },
     lists: { store: 'lists', intro: ['Create Custom Lists', 'Lists are customizable groupings of items that can be used across the workspace.'], add: 'New list', fields: [['name', 'Name']], make: function () { return { items: 0 }; },
@@ -220,7 +228,7 @@
     var cfg = SIMPLE[key], rows = A.db[cfg.store];
     return adminHead(key, btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus', 'btn--primary')) + intro(cfg.intro) +
       A.table({ id: 'ad-' + key, rows: rows, rowId: function (r) { return r.id; }, empty: cfg.empty, bulk: [{ label: 'Delete', act: 'simple-del:' + cfg.store }],
-        columns: cfg.cols.map(function (c) { return c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }) }) +
+        columns: cfg.cols.map(function (c) { return c[3] ? { key: c[0], label: c[1], get: c[3], clip: true } : c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }).concat(A.remote && key === 'groups' ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (g) { return btn('Edit', 'group-edit', 'data-id="' + esc(g.id) + '"', 'edit'); } }] : []) }) +
       (cfg.note ? '<p class="note">' + cfg.note + '</p>' : '');
   }
   function generalPage() {

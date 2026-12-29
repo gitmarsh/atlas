@@ -9,6 +9,7 @@ export function requireAdmin(app: FastifyInstance): void {
   app.addHook('onRequest', async (req: FastifyRequest) => {
     if (!req.user) throw new ApiError(401, 'unauthorized', 'Sign in to continue');
     if (req.user.role !== 'admin') throw ApiError.forbidden('Administrator access required');
+    if (req.user.scope) throw ApiError.forbidden('This API key is limited to one client');
   });
 }
 
@@ -77,6 +78,19 @@ export function resolveGroupIds(db: DB, ids: string[]): string[] {
 export function setGroupMembers(db: DB, groupId: string, userIds: string[]): void {
   db.prepare('DELETE FROM group_members WHERE group_id = ?').run(groupId);
   for (const userId of userIds) db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)').run(groupId, userId);
+}
+
+/** The clients whose passwords a group opens (or closes, for a deny group). */
+export function groupClients(db: DB, g: { id: string; all_clients: number }): { allClients: boolean; clientIds: string[] } {
+  return { allClients: g.all_clients === 1, clientIds: all<{ client_id: string }>(db, 'SELECT client_id FROM group_clients WHERE group_id = ? ORDER BY client_id', g.id).map((r) => r.client_id) };
+}
+
+export function setGroupClients(db: DB, groupId: string, clientIds: string[]): void {
+  db.prepare('DELETE FROM group_clients WHERE group_id = ?').run(groupId);
+  for (const id of new Set(clientIds)) {
+    if (!one(db, 'SELECT id FROM companies WHERE id = ?', id)) throw ApiError.badRequest('Unknown client', { clientIds: `Unknown client: ${id}` });
+    db.prepare('INSERT INTO group_clients (group_id, client_id) VALUES (?, ?)').run(groupId, id);
+  }
 }
 
 /* ---------- settings (one JSON object per section) ---------- */

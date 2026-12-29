@@ -6,7 +6,7 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { hashPassword } from '../identity/crypto.js';
-import { assertEmailFree, emailSchema, getUser, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
+import { assertEmailFree, emailSchema, getUser, groupClients, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupClients, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
 
 const userSchema = z.object({
   name: nameSchema,
@@ -30,12 +30,15 @@ function countAdmins(db: DB, exceptId: string): number {
   return (db.prepare(`SELECT COUNT(*) n FROM users WHERE role = 'admin' AND id <> ?`).get(exceptId) as { n: number }).n;
 }
 
-interface GroupRow { id: string; name: string; type: string; created_at: string }
+interface GroupRow { id: string; name: string; type: string; all_clients: number; created_at: string }
 
 const groupSchema = z.object({
   name: nameSchema,
   type: z.enum(['allow', 'deny']).default('allow'),
   memberIds: z.array(z.string().min(1)).max(500).default([]),
+  /** Password access: every client, or the listed ones. */
+  allClients: z.boolean().default(false),
+  clientIds: z.array(z.string().min(1)).max(5000).default([]),
 });
 const groupPatch = groupSchema.partial();
 
@@ -116,11 +119,12 @@ const users: RoutePlugin = (app, ctx) => {
     type: g.type,
     members: one<{ n: number }>(db, 'SELECT COUNT(*) n FROM group_members WHERE group_id = ?', g.id)!.n,
     memberIds: all<{ user_id: string }>(db, 'SELECT user_id FROM group_members WHERE group_id = ? ORDER BY user_id', g.id).map((r) => r.user_id),
+    ...groupClients(db, g),
     created: g.created_at,
   });
 
   app.get('/api/admin/groups', async () => ({
-    items: all<GroupRow>(db, 'SELECT id, name, type, created_at FROM groups ORDER BY name').map(groupOut),
+    items: all<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups ORDER BY name').map(groupOut),
   }));
 
   app.post('/api/admin/groups', async (req) => {
@@ -129,26 +133,29 @@ const users: RoutePlugin = (app, ctx) => {
     const id = newId('grp');
     const userIds = memberUserIds(db, body.memberIds);
     tx(db, () => {
-      db.prepare('INSERT INTO groups (id, name, type, created_at) VALUES (?, ?, ?, ?)').run(id, body.name, body.type, nowIso());
+      db.prepare('INSERT INTO groups (id, name, type, all_clients, created_at) VALUES (?, ?, ?, ?, ?)').run(id, body.name, body.type, body.allClients ? 1 : 0, nowIso());
+      setGroupClients(db, id, body.clientIds);
       setGroupMembers(db, id, userIds);
       logActivity(db, { actorUserId: req.user!.id, action: 'created group', title: body.name });
     });
-    return groupOut(one<GroupRow>(db, 'SELECT id, name, type, created_at FROM groups WHERE id = ?', id)!);
+    return groupOut(one<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups WHERE id = ?', id)!);
   });
 
   app.put('/api/admin/groups/:id', async (req) => {
     const { id } = req.params as { id: string };
-    const existing = one<GroupRow>(db, 'SELECT id, name, type, created_at FROM groups WHERE id = ?', id);
+    const existing = one<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups WHERE id = ?', id);
     if (!existing) throw ApiError.notFound('Group');
     const body = parse(groupPatch, req.body);
     if (body.name) assertGroupNameFree(db, body.name, id);
     const userIds = body.memberIds ? memberUserIds(db, body.memberIds) : null;
+    const allClients = body.allClients === undefined ? existing.all_clients : body.allClients ? 1 : 0;
     tx(db, () => {
-      db.prepare('UPDATE groups SET name = ?, type = ? WHERE id = ?').run(body.name ?? existing.name, body.type ?? existing.type, id);
+      db.prepare('UPDATE groups SET name = ?, type = ?, all_clients = ? WHERE id = ?').run(body.name ?? existing.name, body.type ?? existing.type, allClients, id);
+      if (body.clientIds) setGroupClients(db, id, body.clientIds);
       if (userIds) setGroupMembers(db, id, userIds);
       logActivity(db, { actorUserId: req.user!.id, action: 'updated group', title: body.name ?? existing.name });
     });
-    return groupOut({ ...existing, name: body.name ?? existing.name, type: body.type ?? existing.type });
+    return groupOut({ ...existing, name: body.name ?? existing.name, type: body.type ?? existing.type, all_clients: allClients });
   });
 
   app.delete('/api/admin/groups/:id', async (req) => {

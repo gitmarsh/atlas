@@ -1,0 +1,277 @@
+/* Admin › Integrations against the backend: real connections for the eight core providers (connect with
+   credentials, edit, pause / resume, test, sync, pulled objects and runs, delete), plus the full activity
+   log for Admin › Activity Logs and the activity CSV export. Loaded after app-api-c.js. Everything here acts only
+   when a server answers (App.remote); the standalone prototype keeps its demo integrations. */
+(function () {
+  'use strict';
+  var A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn;
+  var remote = function () { return !!A.remote; };
+  var S = { items: null, providers: [], catalog: [], error: null, busy: {}, expanded: null };
+  var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets' };
+  var SCHEDULE = [['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
+  var STATUS = { active: 'Active', paused: 'Paused', error: 'Error' };
+  var I = '/api/admin/integrations';
+
+  function find(id) { for (var i = 0; i < (S.items || []).length; i++) if (S.items[i].id === id) return S.items[i]; return null; }
+  function provider(code) { for (var i = 0; i < S.providers.length; i++) if (S.providers[i].code === code) return S.providers[i]; return null; }
+  function companyName(id) { var c = id && A.company(id); return c ? c.name : ''; }
+  function when(iso) { return iso ? A.date(iso, true) : '—'; }
+  function pill(text, style) { return '<span class="pill"' + (style ? ' style="' + style + '"' : '') + '>' + esc(text) + '</span>'; }
+  function busyText(i, kind, text) { return S.busy[i.id] === kind ? text + '…' : text; }
+  function note(text) { return '<p class="note">' + text + '</p>'; }
+  function act(l, a, attrs, ic, cls, label, disabled) { return '<button type="button" class="btn btn--ghost ' + (l ? '' : 'btn--icon ') + (cls || '') + '" data-act="' + a + '" ' + attrs + (disabled ? ' disabled aria-disabled="true"' : '') + ' aria-label="' + esc(label || l) + '" title="' + esc(label || l) + '">' + (ic ? icon(ic, 'icon--sm') : '') + esc(l) + '</button>'; }
+  function ref(id) { return 'data-id="' + esc(id) + '"'; }
+  function reloadWorkspace() { return A.loadRemote().then(function () { A.render(); }); }
+  /* Reloads the connection list, then the workspace (the header menu and dashboard block read db.integrations). */
+  function refreshed(okText) {
+    if (okText) A.toast(okText);
+    return refresh().then(reloadWorkspace);
+  }
+  function refresh() {
+    return Api.get(I).then(function (r) {
+      S.items = r.items || []; S.providers = r.providers || []; S.catalog = r.catalog || []; S.error = null;
+    }, function (e) { S.items = S.items || []; S.error = e; }).then(function () { A.render(); });
+  }
+
+  /* ---------- views ---------- */
+  function statusPill(i) {
+    var style = i.status === 'active' ? '' : i.status === 'error' ? 'background:var(--flag-red);color:#fff' : 'background:var(--surface-2);opacity:.8';
+    var text = STATUS[i.status] || i.status;
+    if (i.status === 'active' && i.missingCredentials && i.missingCredentials.length) text = 'Needs credentials';
+    return pill(text, style);
+  }
+  function syncLabel(i, key) {
+    var p = provider(i.provider), l = p && p.syncs.filter(function (s) { return s.key === key; })[0];
+    return l ? l.label : key;
+  }
+  function objectsText(o) { var k = Object.keys(o || {}); return k.length ? k.map(function (x) { return x + ' ' + o[x]; }).join(', ') : 'None'; }
+  function integrationsPage() {
+    if (S.error && !S.items) return errorCard();
+    var q = (UI_integQ() || '').toLowerCase(), items = S.items || [];
+    var ib = function (i, l, a, ic, cls) { return act(l, a, ref(i.id), ic, cls); };
+    var table = A.table({ id: 'ad-integrations', rows: items, rowId: function (i) { return i.id; }, empty: 'No connections yet. Pick a provider below and connect it.',
+      columns: [
+        { key: 'name', label: 'Name', html: function (i) { return '<strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p>'; } },
+        { key: 'company', label: 'Scope', html: function (i) { return i.companyId ? esc(companyName(i.companyId) || 'Removed client') : '<span class="muted">Whole workspace</span>'; } },
+        { key: 'status', label: 'Status', html: statusPill },
+        { key: 'schedule', label: 'Schedule', get: function (i) { return label(SCHEDULE, i.schedule); } },
+        { key: 'lastRunAt', label: 'Last run', html: function (i) { return when(i.lastRunAt) + (i.lastError ? '<p class="small muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.lastError) + '">' + esc(i.lastError) + '</p>' : ''); } },
+        { key: 'next', label: 'Next run', get: function (i) { return when(i.next); } },
+        { key: 'objects', label: 'Objects pulled', get: function (i) { return objectsText(i.objects); }, clip: true },
+        { key: 'actions', label: '', sort: false, hide: false, html: function (i) {
+          var busy = S.busy[i.id];
+          return '<span class="btn-group" style="flex-wrap:nowrap">' + ib(i, 'Edit', 'int-edit', 'edit') +
+            act(busyText(i, 'test', 'Test'), 'int-test', ref(i.id), 'check', '', '', !!busy) +
+            act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') +
+            (i.provider === 'bitwarden' ? ib(i, 'Clients', 'int-map', 'store') : '') + ib(i, '', 'int-runs', 'clock', '', 'Runs of ' + i.name) + ib(i, '', 'int-objects', 'database', '', 'Objects pulled by ' + i.name) +
+            ib(i, '', i.status === 'paused' ? 'int-resume' : 'int-pause', i.status === 'paused' ? 'play' : 'pause', '', (i.status === 'paused' ? 'Resume ' : 'Pause ') + i.name) +
+            ib(i, '', 'int-del', 'trash', 'btn--danger', 'Delete ' + i.name) + '</span>';
+        } }
+      ] });
+    var core = S.providers, planned = S.catalog;
+    if (q) { core = core.filter(function (p) { return (p.name + ' ' + p.blurb).toLowerCase().indexOf(q) >= 0; }); planned = planned.filter(function (p) { return (p.name + ' ' + p.desc).toLowerCase().indexOf(q) >= 0; }); }
+    var groups = {};
+    core.forEach(function (p) { (groups[p.category] = groups[p.category] || []).push(coreCard(p)); });
+    planned.forEach(function (p) { (groups['Planned: ' + p.cat] = groups['Planned: ' + p.cat] || []).push(plannedCard(p)); });
+    var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Bitwarden logins become client passwords; what the others pull is stored but not turned into records yet.',
+      btn('Connect a provider', 'int-new', '', 'plus', 'btn--primary')) +
+      '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
+      '<label class="toolbar__search" style="margin:12px 0">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI_integQ() || '') + '" data-act="integ-q"></label>' +
+      Object.keys(groups).map(function (g) { return '<h2 class="section-title">' + esc(CATEGORY[g] || g) + ' (' + groups[g].length + ')</h2><div class="linkcards">' + groups[g].join('') + '</div>'; }).join('') +
+      (Object.keys(groups).length ? '' : '<div class="card"><div class="empty"><p>No results found</p></div></div>') +
+      (S.error ? note(esc(S.error.message || 'Could not load connections')) : '');
+    return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), main) };
+  }
+  function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
+  function coreCard(p) {
+    return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(p.name) + '</strong><p>' + esc(p.blurb) + '</p><p class="small muted">Syncs: ' + p.syncs.map(function (s) { return esc(s.label); }).join(', ') + ' · ' + '<a href="' + esc(p.docs) + '" target="_blank" rel="noopener noreferrer">API docs</a></p><p>' + btn('Connect', 'int-new', 'data-provider="' + esc(p.code) + '"', 'plus') + '</p></span></div>';
+  }
+  function plannedCard(p) {
+    return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(p.name) + '</strong><p>' + esc(p.desc) + '</p><p>' + H.demoBtn('Configure', 'Connecting ' + p.name) + ' ' + pill('Planned') + '</p></span></div>';
+  }
+  function label(opts, v) { for (var i = 0; i < opts.length; i++) if (opts[i][0] === v) return opts[i][1]; return v || ''; }
+  function UI_integQ() { return A.ui.integQ || ''; }
+
+  var admin0 = V.admin;
+  V.admin = function (key) {
+    if (remote() && key === 'integrations') { if (!S.items && !S.error) refresh(); return integrationsPage(); }
+    if (remote() && key === 'activity-logs') loadActivity();
+    return admin0(key);
+  };
+  /* The activity table reads db.activity; the workspace carries the latest 60 rows, the API all of them. */
+  function loadActivity() {
+    if (S.activityLoading) return;
+    S.activityLoading = true;
+    Api.get('/api/activity').then(function (r) {
+      if (JSON.stringify(A.db.activity) !== JSON.stringify(r.items)) { A.db.activity = r.items; A.render(); }
+    }, function () {}).then(function () { S.activityLoading = false; });
+  }
+
+  /* ---------- forms ---------- */
+  function field(label, name, value, o) {
+    o = o || {};
+    var attrs = ' name="' + name + '"' + (o.required ? ' required' : '') + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '');
+    var ctl = o.type === 'select' ? '<select' + attrs + '>' + o.options.map(function (op) { return '<option value="' + esc(op[0]) + '"' + (op[0] === value ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') + '</select>'
+      : o.type === 'password' ? '<input type="password"' + attrs + ' value="' + esc(value == null ? '' : value) + '"' + (o.autocomplete ? ' autocomplete="' + o.autocomplete + '"' : '') + '>'
+      : '<input type="text"' + attrs + (o.readonly ? ' readonly' : '') + ' value="' + esc(value == null ? '' : value) + '">';
+    return '<label class="field"><span>' + esc(label) + (o.hint ? ' <span class="small muted" style="font-weight:400">' + esc(o.hint) + '</span>' : '') + '</span>' + ctl + '</label>';
+  }
+  function connectForm(existing, code) {
+    var p = existing ? provider(existing.provider) : provider(code), n = !existing;
+    if (!p) { A.toast('Unknown provider'); return; }
+    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: 'daily' };
+    var scope = [['', 'Whole workspace']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
+    var auth = p.auth.fields.map(function (f) {
+      var saved = !n && !existing.missingCredentials.includes(f.key);
+      return field(f.label, 'cred_' + f.key, '', { type: f.secret ? 'password' : 'text', placeholder: saved ? (f.secret ? 'Saved · leave blank to keep' : 'Saved · enter a new value to replace it') : (f.placeholder || ''), autocomplete: 'off', hint: saved ? '' : 'Required' });
+    }).join('');
+    A.modal({ title: n ? 'Connect ' + p.name : 'Edit ' + existing.name, submit: n ? 'Connect' : 'Save',
+      body: field('Connection name', 'name', d.name, { required: true }) +
+        (n ? '' : field('Provider', 'providerName', p.name, { readonly: true })) +
+        field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : 'Pulled objects are tagged with this client' }) +
+        field(p.code === 'bitwarden' ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl }) +
+        (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
+        (p.code === 'bitwarden' ? '<label class="check"><input type="checkbox" name="push"' + (!n && (existing.config || {}).push ? ' checked' : '') + '> Let Atlas change Bitwarden: edits, new passwords and deletes made here are written back</label>' +
+          note('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.') : '') +
+        field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE }) +
+        (n ? '' : '<label class="check"><input type="checkbox" name="clearCredentials"> Remove the saved credentials</label>') +
+        note(n ? 'Credentials are encrypted on the server and never shown again. Use “Test” to check them.' : 'Leave a field empty to keep its stored value.'),
+      onSubmit: function (v) {
+        if (!v.name.trim()) return false;
+        var config = Object.assign({}, n ? {} : existing.config); delete config.baseUrl;
+        if (v.baseUrl.trim()) config.baseUrl = v.baseUrl.trim();
+        if (p.code === 'bitwarden') config.push = !!v.push;
+        var body = { name: v.name.trim(), companyId: v.companyId || null, config: config, schedule: v.schedule };
+        var creds = {}, any = false;
+        p.auth.fields.forEach(function (f) { var val = String(v['cred_' + f.key] || '').trim(); if (val) { creds[f.key] = val; any = true; } });
+        if (any) body.credentials = creds;
+        if (v.clearCredentials) body.clearCredentials = true;
+        var req = n ? Api.post(I, Object.assign({ provider: p.code }, body)) : Api.put(I + '/' + encodeURIComponent(existing.id), body);
+        Api.try(req, n ? 'Connected ' + p.name : 'Saved ' + v.name.trim()).then(function (r) { if (r) { A.closeModal(); return refreshed(); } });
+        return false;
+      } });
+  }
+  function runsModal(i) {
+    Api.get(I + '/' + encodeURIComponent(i.id) + '/runs').then(function (r) {
+      var rows = r.items || [];
+      var row = function (x) {
+        return '<tr><td>' + esc(syncLabel(i, x.sync)) + '</td><td>' + pill(x.status, x.status === 'ok' ? '' : 'background:var(--flag-red);color:#fff') + '</td><td>' + when(x.startedAt) + '</td><td>' + (x.status === 'running' ? '…' : (x.fetched || 0) + ' fetched · ' + (x.upserted || 0) + ' stored') + '</td><td class="muted">' + esc(x.error || x.note || '') + '</td></tr>';
+      };
+      A.modal({ title: 'Runs · ' + i.name, cancel: 'Close', body: rows.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>Sync</th><th>Status</th><th>Started</th><th>Objects</th><th>Details</th></tr></thead><tbody>' + rows.map(row).join('') + '</tbody></table></div>' : '<div class="empty"><p>No runs yet</p></div>' +
+        note('Runs happen on the schedule and when you press “Sync now”. The last 50 are kept.') });
+    }, function (e) { A.toast(e.message); });
+  }
+  function objectsModal(i) {
+    Api.get(I + '/' + encodeURIComponent(i.id) + '/objects').then(function (r) {
+      var items = r.items || [], byKind = {};
+      items.forEach(function (o) { (byKind[o.kind] = byKind[o.kind] || []).push(o); });
+      var body = Object.keys(byKind).sort().map(function (k) {
+        return '<h3 style="margin:12px 0 6px">' + esc(k) + ' (' + byKind[k].length + ')</h3><div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>External ID</th><th>Last seen</th><th>Data</th></tr></thead><tbody>' +
+          byKind[k].map(function (o) { return '<tr><td>' + esc(o.name) + '</td><td class="mono">' + esc(o.externalId) + '</td><td>' + when(o.lastSeenAt) + '</td><td><details><summary class="small">JSON</summary><pre class="mono small" style="white-space:pre-wrap;max-width:360px">' + esc(JSON.stringify(o.data, null, 1)) + '</pre></details></td></tr>'; }).join('') + '</tbody></table></div>';
+      }).join('') || '<div class="empty"><p>Nothing pulled yet</p></div>';
+      A.modal({ title: 'Objects · ' + i.name, cancel: 'Close', body: body + note('Pulled objects wait here until they are mapped onto clients and records (next phase).') });
+    }, function (e) { A.toast(e.message); });
+  }
+  /* Which client each Bitwarden collection or folder belongs to. */
+  function mapModal(i) {
+    Api.get(I + '/' + encodeURIComponent(i.id) + '/sources').then(function (r) {
+      var items = r.items || [], clients = (A.db.companies || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+      if (!items.length) { A.modal({ title: 'Clients · ' + i.name, cancel: 'Close', body: '<div class="empty"><p>No collections found yet. Press “Sync now” first.</p></div>' }); return; }
+      var none = i.companyId ? companyName(i.companyId) + ' (the whole connection)' : 'Do not import';
+      var row = function (s, n) {
+        var cur = s.companyId || s.suggestedCompanyId || '';
+        return '<tr><td>' + icon(s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.logins + (s.logins === 1 ? ' login' : ' logins') + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' +
+          clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td></tr>';
+      };
+      A.modal({ title: 'Clients · ' + i.name, submit: 'Save and sync', body: '<div class="table-wrap"><table class="data"><thead><tr><th>In Bitwarden</th><th>Client in Atlas</th></tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
+          note('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.'),
+        onSubmit: function (v) {
+          var body = { items: items.map(function (s, n) { return { kind: s.kind, id: s.id, companyId: v['src' + n] || null }; }) };
+          Api.try(Api.put(I + '/' + encodeURIComponent(i.id) + '/sources', body), null).then(function (r2) { if (r2) { A.closeModal(); sync(i, null, true); } });
+          return false;
+        } });
+    }, function (e) { A.toast(e.message); });
+  }
+  function sync(i, syncKey, mapped) {
+    S.busy[i.id] = 'sync'; A.render();
+    Api.try(Api.post(I + '/' + encodeURIComponent(i.id) + '/sync', syncKey ? { sync: syncKey } : {}), null).then(function (r) {
+      delete S.busy[i.id];
+      if (!r) return refresh().then(A.render);
+      var runs = r.runs || [], ok = runs.filter(function (x) { return x.status === 'ok'; }).length;
+      if (i.provider === 'bitwarden' && ok) {
+        return refreshed(runs[0].note || 'Passwords are up to date').then(function () { if (!mapped && /not mapped/.test(runs[0].note || '')) mapModal(i); });
+      }
+      refreshed((ok ? 'Synced ' + ok + ' of ' + runs.length + ' syncs' : 'Sync failed') + (runs.length && runs[runs.length - 1].error ? ': ' + runs[runs.length - 1].error : ''));
+    });
+  }
+
+  /* ---------- actions ---------- */
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  function handles(act, el) {
+    if (!remote()) return false;
+    if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
+    return !!ACTS[act];
+  }
+  function click(act, el, e) {
+    var d = function (k) { return el.getAttribute('data-' + k); }, i;
+    switch (act) {
+      case 'int-new':
+        e.preventDefault();
+        if (d('provider')) connectForm(null, d('provider'));
+        else if (!S.providers.length) A.toast('Loading providers…');
+        else A.modal({ title: 'Connect a provider', submit: 'Next', body: field('Provider', 'provider', S.providers[0].code, { type: 'select', options: S.providers.map(function (p) { return [p.code, p.name]; }) }),
+          onSubmit: function (v) { connectForm(null, v.provider); return false; } });
+        break;
+      case 'int-edit': i = find(d('id')); if (i) connectForm(i); break;
+      case 'int-test':
+        i = find(d('id')); if (!i) break;
+        S.busy[i.id] = 'test'; A.render();
+        Api.post(I + '/' + encodeURIComponent(i.id) + '/test', {}).then(function (r) { A.toast(r.ok ? i.name + ': connected' : i.name + ': ' + r.message); }, function (e2) { A.toast(e2.message); }).then(function () { delete S.busy[i.id]; return refreshed(); });
+        break;
+      case 'int-sync': i = find(d('id')); if (i && !S.busy[i.id]) sync(i); break;
+      case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
+      case 'int-runs': i = find(d('id')); if (i) runsModal(i); break;
+      case 'int-objects': i = find(d('id')); if (i) objectsModal(i); break;
+      case 'int-pause': case 'int-resume':
+        i = find(d('id')); if (!i) break;
+        Api.try(Api.put(I + '/' + encodeURIComponent(i.id), { status: act === 'int-pause' ? 'paused' : 'active' }), null).then(function (r) { if (r) refreshed(act === 'int-pause' ? 'Paused ' + i.name : 'Resumed ' + i.name); });
+        break;
+      case 'int-del':
+        i = find(d('id')); if (!i) break;
+        A.confirm('Delete connection', 'Delete “' + i.name + '"? ' + (i.provider === 'bitwarden' ? 'Passwords already copied stay in Atlas as ordinary records and stop following Bitwarden.' : 'Its pulled objects and runs are removed.') + ' Nothing is deleted at the provider.', 'Delete', function () {
+          Api.try(Api.del(I + '/' + encodeURIComponent(i.id)), 'Deleted ' + i.name).then(function (r) { if (r) refreshed(); });
+        });
+        break;
+      case 'demo':   /* the header's integration refresh button */
+        var name = (d('id') || el.getAttribute('aria-label') || '').replace(/^Refresh /, ''), hit = (S.items || []).filter(function (x) { return x.name === name; })[0];
+        if (hit) { if (!S.busy[hit.id]) sync(hit); }
+        else if (S.items == null) Api.get(I).then(function (r) { S.items = r.items || []; var x = S.items.filter(function (y) { return y.name === name; })[0]; if (x) sync(x); else A.toast('No connection called ' + name); }, function () {});
+        else A.toast('No connection called ' + name);
+        break;
+    }
+  }
+  /* Activity CSV: every row the server has, not only the 60 in the workspace. */
+  function exportActivity() {
+    Api.get('/api/activity').then(function (r) {
+      var cell = function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      var rows = [['record', 'action', 'user', 'when']].concat((r.items || []).map(function (a) { return [a.title, a.action, a.who, a.at]; }));
+      var url = URL.createObjectURL(new Blob([rows.map(function (x) { return x.map(cell).join(','); }).join('\n') + '\n'], { type: 'text/csv' })), a = document.createElement('a');
+      a.href = url; a.download = 'activity-export.csv'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000); A.toast('Downloaded activity-export.csv');
+    }, function (e) { A.toast(e.message || 'Export failed'); });
+  }
+
+  var adminClick = A.extraClick;
+  A.extraClick = function (act, el, e) {
+    if (!handles(act, el)) return adminClick && adminClick(act, el, e);
+    if (act === 'exp-activity') return exportActivity();
+    return click(act, el, e);
+  };
+  /* `demo` is answered inside app-main.js's own switch, so the header's refresh button is caught on the way down. */
+  document.addEventListener('click', function (e) {
+    if (!remote()) return;
+    var el = e.target.closest('[data-act="demo"]');
+    if (!el || !handles('demo', el)) return;
+    e.preventDefault(); e.stopPropagation(); click('demo', el, e);
+  }, true);
+})();
