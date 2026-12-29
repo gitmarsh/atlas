@@ -410,7 +410,9 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
 - **Hudu import** (`import/hudu.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
   is kept in memory only and never follows a redirect. `import_links` remembers what became what, so it can be stopped and run again; it adds what is
-  missing and overwrites nothing. Users, groups, flags, labels, process runs and logs are not copied. `test/fake-hudu.ts` stands in for Hudu in the tests.
+  missing and overwrites nothing. Users, groups, client logos, process runs, archived VLANs and logs are not copied. Archived records are asked for separately,
+  because Hudu leaves them out otherwise. Its API does not say which rack a thing is in, so that is only known where a client has a single rack.
+  `test/fake-hudu.ts` stands in for Hudu in the tests and follows the API description of a current Hudu.
 - **Vault**: folders are names on the entries. `POST /api/vault/export` answers with readable passwords, for the owner only.
 
 ### Backup and restore

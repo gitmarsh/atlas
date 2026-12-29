@@ -22,16 +22,16 @@
     var r = S && S.runs[0], st = r && (STATUS[r.status] || [r.status, '']);
     return '<section class="card" id="hudu"><h2>Hudu</h2>' + (!S ? '<p class="muted">Loading…</p>' : S.running ?
       '<p role="status"><strong>Importing: ' + esc(A.words(S.step || 'Starting')) + '</strong></p><p class="muted">You can close this page, it goes on. It asks Hudu for one thing at a time so that Hudu stays fast.</p>' + counts(S.counts) + notes(S.notes) + '<div class="btn-group" style="margin-top:16px">' + btn('Stop', 'hudu-stop') + '</div>' :
-      '<p>Copies clients, layouts, assets, passwords, articles, websites, processes, networks, racks, relations and files. Nothing changes in Hudu, and nothing that is already in Atlas is overwritten. You can run it again later to fetch what is new.</p>' +
+      '<p>Copies clients, layouts, assets, passwords, articles, websites, processes, networks, racks, relations, flags, labels, photos and files, archived ones too. Nothing changes in Hudu, and nothing that is already in Atlas is overwritten. You can run it again later to fetch what is new.</p>' +
       '<div class="btn-group" style="margin:16px 0">' + btn(r ? 'Import again' : 'Import from Hudu', 'hudu-open', '', 'plus', 'btn--primary') + '</div>' +
       (r ? '<h3>Last import</h3><p><span class="pill ' + st[1] + '">' + st[0] + '</span> ' + esc(r.source) + ', ' + A.date(r.finished || r.at, true) + '</p>' + (r.error ? '<p class="note">' + esc(r.error) + '</p>' : '') + (Object.keys(r.counts).length ? counts(r.counts) : '<p class="muted">Nothing new.</p>') + notes(r.notes) : '')) + '</section>';
   };
   function open() {
     A.modal({ title: 'Import from Hudu', submit: 'Start', body: '<label class="field"><span>Address</span><input type="url" name="url" required placeholder="https://hudu.example.com" value="' + esc(last || '') + '"></label>' +
       '<label class="field"><span>API key</span><input type="password" name="key" required autocomplete="off"></label>' +
-      '<p class="note">Create the key in Hudu under Admin, API Keys, with access to passwords, and delete it there afterwards. Atlas uses it for this import only and does not store it.</p>' +
-      '<label class="check"><input type="checkbox" name="files" checked> Copy attached files too</label>' +
-      '<p class="note">Users, groups and activity logs are not copied. A large Hudu can take some hours.</p>' +
+      '<p class="note">Create the key in Hudu under Admin, API Keys, with access to passwords and not limited to one company. Delete it there afterwards. Atlas uses it for this import only and does not store it.</p>' +
+      '<label class="check"><input type="checkbox" name="files" checked> Copy photos and attached files too</label>' +
+      '<p class="note">Users, groups, client logos, process runs and activity logs are not copied. A large Hudu can take some hours.</p>' +
       '<div class="btn-group" style="margin-top:12px">' + btn('Test the key', 'hudu-check') + '</div>',
       onSubmit: function (d) { last = d.url; Api.try(Api.post('/api/admin/import/hudu', { url: d.url, key: d.key, files: !!d.files }), 'The import has started').then(function (r) { if (r) { A.closeModal(); load(); } }); return false; } });
   }

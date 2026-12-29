@@ -1,5 +1,5 @@
 /* Bringing Hudu over, against a stand-in server with made-up data. */
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { importState, startImport, stopImport } from '../import/hudu.js';
 import { fakeHudu, type FakeHudu } from '../test/fake-hudu.js';
 import { decryptSecret } from './crypto.js';
@@ -16,8 +16,9 @@ const field = (asset: string, label: string) => row('SELECT * FROM asset_fields 
 it('brings every kind of record over', async () => {
   const r = await bring();
   expect(r).toMatchObject({ status: 'ok', error: '' });
-  expect(r.counts).toEqual({ Lists: 1, Layouts: 1, Clients: 3, Assets: 2, Passwords: 2, Articles: 2, Websites: 1, Processes: 1, 'Process templates': 1, 'VLAN zones': 1, VLANs: 1, Networks: 2, 'IP addresses': 1, Racks: 1, Relations: 1, Files: 1 });
+  expect(r.counts).toEqual({ Lists: 1, Layouts: 1, Clients: 3, Assets: 3, Passwords: 3, Articles: 2, Websites: 1, Processes: 2, 'Process templates': 1, 'VLAN zones': 1, VLANs: 1, Networks: 2, 'IP addresses': 1, Racks: 3, Relations: 1, 'Flag types': 1, Flags: 1, 'Label types': 1, Labels: 2, Files: 1, Photos: 2 });
   expect(r.notes.join('\n')).toMatch(/without a client in Atlas.*Orphan[\s\S]*not IPv4 ranges.*fd00/);
+  expect(r.notes.join('\n')).toMatch(/does not say in which one.*Which one[\s\S]*at the back/);
 
   const kb = row("SELECT * FROM companies WHERE name = 'Kestrel Bakery'");
   expect(kb).toMatchObject({ nickname: 'KB', city: 'Leeds', website: 'kestrel.example', created_at: '2023-04-05T06:07:08.000Z', parent_id: row("SELECT id FROM companies WHERE name = 'Kestrel Holding'").id });
@@ -43,12 +44,17 @@ it('brings every kind of record over', async () => {
   expect(jam.html).toMatch(/src="\/api\/files\//);
   expect(row("SELECT * FROM articles WHERE name = 'House rules'")).toMatchObject({ company_id: null, archived: 1 });
   expect(row('SELECT * FROM websites WHERE company_id = ?', kb.id).monitor).toBe(0);
-  expect(JSON.parse(row("SELECT tasks FROM processes WHERE name = 'New starter'").tasks)).toEqual([{ name: 'Accounts', desc: '', subs: ['Mailbox'] }, { name: 'Desk', desc: '', subs: ['Desk'] }]);
+  expect(JSON.parse(row("SELECT tasks FROM processes WHERE name = 'New starter'").tasks)).toEqual([{ name: 'Accounts', desc: '', subs: ['Mailbox'] }, { name: 'Desk', desc: 'Ask Kim für a key', subs: ['Desk'] }]);
 
   const net = row("SELECT n.*, p.cidr AS above FROM networks n JOIN networks p ON p.id = n.parent_id WHERE n.cidr = '10.20.1.0/24'");
   expect(net).toMatchObject({ above: '10.20.0.0/16', vlan: '20 Staff' });
   expect(row('SELECT * FROM ip_addresses WHERE network_id = ?', net.id)).toMatchObject({ address: '10.20.1.9', status: 'Active', name: 'printer.local', asset_id: one });
   expect(rows("SELECT unit, asset_id, label FROM rack_units WHERE rack_id = (SELECT id FROM racks WHERE name = 'Rack A') ORDER BY unit").map((u) => [u.unit, u.asset_id, u.label])).toEqual([[3, one, null], [4, one, null], [6, null, 'Spare']]);
+  for (const [table, name] of [['assets', 'Scrapped'], ['passwords', 'Retired'], ['processes', 'Old way']]) expect(row(`SELECT archived_at FROM ${table} WHERE name = ?`, name!).archived_at).toBeTruthy();
+  expect(rows('SELECT f.description, t.name, t.color, f.record_id FROM flags f JOIN flag_types t ON t.id = f.flag_type_id WHERE t.name = ?', 'Check first')).toEqual([{ description: 'Leaks toner', name: 'Check first', color: 'orange', record_id: one }]);
+  expect(rows("SELECT l.name, l.color, r.record_type FROM record_labels r JOIN labels l ON l.id = r.label_id ORDER BY 3")).toEqual([{ name: 'Leased', color: '#00aaff', record_type: 'asset' }, { name: 'Leased', color: '#00aaff', record_type: 'website' }]);
+  expect(rows("SELECT f.name, f.kind, f.record_type, p.name AS folder FROM files f LEFT JOIN photo_folders p ON p.id = f.folder_id WHERE f.name IN ('Counter.png', 'Back side.png') ORDER BY 1")).toEqual([{ name: 'Back side.png', kind: 'file', record_type: 'asset', folder: null }, { name: 'Counter.png', kind: 'photo', record_type: 'company', folder: 'Shop floor' }]);
+  expect(h.asked).toContain('/api/v1/public_photos/61?download=true');
   const file = (await get(t, '/api/workspace')).json().files.find((f: Row) => f.name === 'invoice.txt');
   expect((await get(t, `/api/files/${file.id}`)).body).toBe('Invoice 77');
 }, 20_000);
@@ -96,7 +102,7 @@ it('stops when told to, and goes on later with the links between assets intact',
   h.before = (p) => (p.endsWith('/assets') ? { status: 500 } : undefined);
   expect(await bring()).toMatchObject({ status: 'error', error: expect.stringContaining('again and again') });
   h.before = () => undefined;
-  expect(await bring()).toMatchObject({ status: 'ok', counts: { Assets: 1, Passwords: 2 } });
+  expect(await bring()).toMatchObject({ status: 'ok', counts: { Assets: 1, Passwords: 3 } });
   const [one, two] = rows("SELECT asset_id AS id FROM asset_fields WHERE label = 'Serial' AND value LIKE 'SN-%' ORDER BY value").map((x) => x.id as string) as [string, string];
   expect(field(one, 'Backup printer').value).toBe(two);
   expect(rows("SELECT 1 FROM import_links WHERE kind = 'wanted'")).toEqual([]);
@@ -106,7 +112,24 @@ it('skips what this Hudu does not have, and says so', async () => {
   delete h.data.vlan_zones; h.before = (p) => (p.endsWith('/relations') ? { status: 403 } : undefined);
   const r = await bring();
   expect(r.status).toBe('ok');
-  expect(r.notes).toEqual(expect.arrayContaining(['VLAN zones: not available there', 'Relations: not available there']));
+  expect(r.notes).toEqual(expect.arrayContaining(['VLAN zones: not available there', 'Relations: this API key may not read them']));
+}, 20_000);
+
+it('goes on without passwords when the key may not read them', async () => {
+  h.before = (p) => (p.endsWith('/asset_passwords') ? { status: 401 } : undefined);
+  const r = await bring();
+  expect(r).toMatchObject({ status: 'ok', counts: { Articles: 2 } }); expect(r.counts.Passwords).toBeUndefined();
+  expect(r.notes).toContain('Passwords: this API key may not read them');
+}, 20_000);
+
+it('fetches files from a cloud storage, without handing it the key', async () => {
+  const real = globalThis.fetch, seen: RequestInit[] = [];
+  vi.stubGlobal('fetch', async (u: string | URL, o?: RequestInit) => { if (String(u) !== 'https://bucket.example/i?sig=1') return real(u, o); seen.push(o!); return new Response('From the cloud'); });
+  h.before = (p) => (p.includes('/uploads/') ? { status: 302, headers: { location: 'https://bucket.example/i?sig=1' } } : undefined);
+  try { expect((await bring()).counts.Files).toBe(1); } finally { vi.unstubAllGlobals(); }
+  expect(seen).toHaveLength(1); expect(JSON.stringify(seen[0])).not.toContain(h.key);
+  const file = (await get(t, '/api/workspace')).json().files.find((f: Row) => f.name === 'invoice.txt');
+  expect((await get(t, `/api/files/${file.id}`)).body).toBe('From the cloud');
 }, 20_000);
 
 it('checks the key first, never follows a redirect, and never stores the key', async () => {

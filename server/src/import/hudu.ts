@@ -3,8 +3,8 @@
    and left as it is, so the import can be stopped, run again, or run while people work. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type FieldType, type LayoutField } from '../lib/asset-fields.js';
-import { isImage, keepInlineImages, sniff, storeBytes } from '../lib/files.js';
-import { logActivity, type RecordType } from '../records.js';
+import { cleanName, isImage, keepInlineImages, sniff, storeBytes } from '../lib/files.js';
+import { logActivity, RECORD_TABLES, type RecordType } from '../records.js';
 import { contains, ipNumber, parseCidr } from '../slices/cidr.js';
 import { encryptSecret } from '../slices/crypto.js';
 import { maskedCidr } from '../slices/networks.js';
@@ -18,6 +18,11 @@ const PAGE = 50, MIN_REST = 250, MAX_REST = 10_000, MAX_FILE = 30 * 1024 * 1024;
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 const stamp = (v: unknown, fallback: string) => { const t = Date.parse(text(v)); return Number.isNaN(t) ? fallback : new Date(t).toISOString(); };
+/** Hudu sends descriptions of tasks in base64. Text that is not is left alone. */
+const decoded = (v: unknown) => {
+  const s = text(v); if (s.length < 4 || s.replace(/\s/g, '').length % 4 || !/^[A-Za-z0-9+/\s]+={0,2}\s*$/.test(s)) return s;
+  const out = Buffer.from(s, 'base64').toString('utf8'); return /[\uFFFD\x00-\x08\x0e-\x1f]/.test(out) ? s : out;
+};
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export class HuduImport {
@@ -46,28 +51,33 @@ export class HuduImport {
   }
   private async json(path: string): Promise<Row> {
     const res = await this.ask(path);
-    if (res.status === 401) throw new Error('Hudu does not accept this API key');
-    if (res.status === 403) throw new Error('This API key may not read that');
+    if (res.status === 401) throw Object.assign(new Error('Hudu does not accept this API key'), { denied: true });
+    if (res.status === 403) throw Object.assign(new Error('This API key may not read that'), { denied: true });
     if (res.status === 404) throw Object.assign(new Error('Not found'), { missing: true });
     if (!res.ok) throw new Error(`Hudu answered ${res.status}. Is the address right?`);
     try { return (await res.json()) as Row; } catch { throw new Error('This address does not answer like Hudu'); }
   }
   /** All pages of a list. Some lists come bare, others inside an object under their name. */
-  private async *list(path: string, name: string): AsyncGenerator<Row> {
+  private async *list(path: string, name: string, size = PAGE): AsyncGenerator<Row> {
     let before = '';
     for (let page = 1; page < 2000; page++) {
-      const res = await this.json(`/api/v1/${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${PAGE}`), rows: Row[] = Array.isArray(res) ? res : Array.isArray(res[name]) ? res[name] : (Object.values(res).find(Array.isArray) as Row[] | undefined) ?? [];
-      const ids = rows.map((r) => r.id).join();
+      const res = await this.json(`/api/v1/${path}${path.includes('?') ? '&' : '?'}page=${page}&page_size=${size}`), rows: Row[] = Array.isArray(res) ? res : Array.isArray(res[name]) ? res[name] : (Object.values(res).find(Array.isArray) as Row[] | undefined) ?? [];
+      const ids = JSON.stringify(rows); // not the ids: IP addresses may come without
       if (!rows.length || ids === before) return; // a list without pages answers every page alike
       before = ids;
       yield* rows;
       if (rows.length < 25) return; // not PAGE: a server may hand out fewer at once than it was asked for
     }
   }
+  /** Archived records are only listed when asked for. A server that does not know the question answers alike twice, and what is known is skipped. */
+  private async *both(path: string, name = path): AsyncGenerator<Row> {
+    for await (const r of this.list(path, name)) yield r;
+    for await (const r of this.list(`${path}?archived=true`, name)) yield { archived: true, ...r };
+  }
   /** A part an older Hudu does not have, or this key may not read, is noted and skipped. */
   private async part(step: string, work: () => Promise<void>, needed = false): Promise<void> {
     this.progress.step = step;
-    try { await work(); } catch (e) { if (needed || e instanceof Stopped || !((e as { missing?: boolean }).missing || /may not read/.test((e as Error).message))) throw e; this.progress.notes.push(`${step}: not available there`); }
+    try { await work(); } catch (e) { const f = e as { missing?: boolean; denied?: boolean }; if (needed || e instanceof Stopped || !(f.missing || f.denied)) throw e; this.progress.notes.push(f.denied ? `${step}: this API key may not read them` : `${step}: not available there`); }
   }
 
   static async check(o: HuduOptions): Promise<{ version: string }> {
@@ -104,7 +114,9 @@ export class HuduImport {
     await this.part('Networks', () => this.networks());
     await this.part('Racks', () => this.racks());
     await this.part('Relations', () => this.relations());
-    if (this.o.files) await this.part('Files', () => this.files());
+    await this.part('Flags', () => this.flags());
+    await this.part('Labels', () => this.labels());
+    if (this.o.files) { await this.part('Files', () => this.files()); await this.part('Photos', () => this.photos()); }
     for (const [why, { n, example }] of this.left) this.progress.notes.push(`${n} × ${why}, for example “${example}”`);
     const total = Object.values(this.progress.counts).reduce((a, b) => a + b, 0);
     logActivity(db, { actorUserId: this.o.by.id, actorName: this.o.by.name, action: `imported ${total} records from`, title: this.source });
@@ -185,7 +197,7 @@ export class HuduImport {
   /* ---------- assets ---------- */
 
   private async assets(): Promise<void> {
-    for await (const a of this.list('assets', 'assets')) {
+    for await (const a of this.both('assets')) {
       const name = text(a.name);
       if (this.known('asset', a.id)) continue;
       const client = this.client(a, name), layoutId = this.local('layout', a.asset_layout_id), row = layoutId ? one<{ fields: string }>(this.db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId) : null;
@@ -235,7 +247,7 @@ export class HuduImport {
   /* ---------- the rest ---------- */
 
   private async passwords(): Promise<void> {
-    for await (const p of this.list('asset_passwords', 'asset_passwords')) {
+    for await (const p of this.both('asset_passwords')) {
       const name = text(p.name) || 'Password';
       if (this.known('password', p.id)) continue;
       const client = this.client(p, name); if (!client) continue;
@@ -254,9 +266,10 @@ export class HuduImport {
     }
   }
 
+  private folders = new Map<string, Row>();
+  private folder(id: unknown): string { const out: string[] = []; for (let f = this.folders.get(String(id)), i = 0; f && i < 10; f = this.folders.get(String(f.parent_folder_id)), i++) out.unshift(text(f.name)); return out.join(' / ').slice(0, 200); }
   private async articles(): Promise<void> {
-    const folders = new Map<string, Row>(), path = (id: unknown): string => { const out: string[] = []; for (let f = folders.get(String(id)), i = 0; f && i < 10; f = folders.get(String(f.parent_folder_id)), i++) out.unshift(text(f.name)); return out.join(' / ').slice(0, 200); };
-    await this.part('Folders', async () => { for await (const f of this.list('folders', 'folders')) folders.set(String(f.id), f); });
+    await this.part('Folders', async () => { for await (const f of this.list('folders', 'folders')) this.folders.set(String(f.id), f); });
     this.progress.step = 'Articles';
     for await (const a of this.list('articles', 'articles')) {
       const name = text(a.name) || 'Article';
@@ -266,7 +279,7 @@ export class HuduImport {
       tx(this.db, () => {
         const mine = this.twin('article', 'SELECT id FROM articles WHERE company_id IS ? AND LOWER(name) = LOWER(?)', client, name), id = mine?.id ?? newId('kb');
         if (!mine) {
-          run(this.db, 'INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)', id, client, name.slice(0, 300), path(a.folder_id), '', a.archived ? 1 : 0, stamp(a.created_at, nowIso()), stamp(a.updated_at, nowIso()), this.o.by.id);
+          run(this.db, 'INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)', id, client, name.slice(0, 300), this.folder(a.folder_id), '', a.archived ? 1 : 0, stamp(a.created_at, nowIso()), stamp(a.updated_at, nowIso()), this.o.by.id);
           run(this.db, 'UPDATE articles SET html = ? WHERE id = ?', keepInlineImages(this.db, html, 'article', id, this.o.by.name), id);
           this.added('Articles');
         }
@@ -281,13 +294,22 @@ export class HuduImport {
       if (found.has(src!) || src!.startsWith('data:')) continue;
       let url: URL; try { url = new URL(src!.replace(/&amp;/g, '&'), this.origin); } catch { continue; }
       if (url.origin !== this.origin) continue;
-      const bytes = await this.bytes(url.pathname + url.search);
+      const slug = /^\/public_photos?\/([^/]+)/.exec(url.pathname)?.[1], bytes = (slug && await this.bytes(`/api/v1/public_photos/${encodeURIComponent(await this.publicPhoto(slug))}?download=true`)) || await this.bytes(url.pathname + url.search);
       if (bytes && isImage(sniff(bytes))) found.set(src!, `data:${sniff(bytes)};base64,${bytes.toString('base64')}`); else this.skip('pictures that could not be fetched', src!);
     }
     return html.replace(/(<img\b[^>]*?\bsrc=)["']([^"']+)["']/gi, (all_, before: string, src: string) => (found.has(src) ? `${before}"${found.get(src)}"` : all_));
   }
+  /** Texts name a picture by its slug, downloading takes its number. */
+  private slugs: Map<string, string> | null = null;
+  private async publicPhoto(slug: string): Promise<string> {
+    if (!this.slugs) { this.slugs = new Map(); const step = this.progress.step; await this.part('Pictures in texts', async () => { for await (const p of this.list('public_photos', 'public_photos', 500)) this.slugs!.set(text(p.id), text(p.numeric_id) || text(p.id)); }); this.progress.step = step; }
+    return this.slugs.get(slug) ?? slug;
+  }
+  /** Files in a cloud storage come by one redirect to it. The key does not go along. */
   private async bytes(path: string): Promise<Buffer | null> {
-    const res = await this.ask(path, '*/*');
+    let res = await this.ask(path, '*/*');
+    const to = res.status === 302 && path.includes('download=true') ? res.headers.get('location') : null;
+    if (to && /^https:\/\//.test(to)) { await res.body?.cancel().catch(() => undefined); const away = await fetch(to, { redirect: 'manual', signal: AbortSignal.timeout(90_000) }).catch(() => null); await this.rest(MIN_REST); if (!away) return null; res = away; }
     if (!res.ok || Number(res.headers.get('content-length')) > MAX_FILE) { await res.body?.cancel().catch(() => undefined); return null; }
     const b = Buffer.from(await res.arrayBuffer());
     return b.length && b.length <= MAX_FILE ? b : null;
@@ -308,18 +330,19 @@ export class HuduImport {
   }
 
   private async processes(): Promise<void> {
-    for await (const p of this.list('procedures', 'procedures')) {
+    for await (const p of this.both('procedures')) {
       const name = text(p.name) || 'Process';
       if (this.known('process', p.id) || p.run === true) continue; // runs are snapshots of a process
       const client = p.company_id ? this.client(p, name) : null; if (client === undefined) continue;
+      if (!client && p.archived) { this.skip('archived process templates', name); continue; }
       const rows: Row[] = Array.isArray(p.procedure_tasks_attributes) ? p.procedure_tasks_attributes : [];
       if (!rows.length && Number(p.total) > 0) for await (const t of this.list(`procedure_tasks?procedure_id=${encodeURIComponent(String(p.id))}`, 'procedure_tasks')) rows.push(t);
       const order = (a: Row, b: Row) => Number(a.position ?? 0) - Number(b.position ?? 0), kids = (id: unknown) => rows.filter((t) => t.parent_task_id === id).sort(order).map((t) => plainText(text(t.name)).slice(0, 500)).filter(Boolean);
       // Atlas ticks subtasks, so a task without any gets itself as its one step.
-      const tasks = rows.filter((t) => !t.parent_task_id).sort(order).map((t) => { const title = plainText(text(t.name)).slice(0, 200) || 'Task', subs = kids(t.id); return { name: title, desc: plainText(text(t.description)).slice(0, 2000), subs: subs.length ? subs : [title] }; });
+      const tasks = rows.filter((t) => !t.parent_task_id).sort(order).map((t) => { const title = plainText(text(t.name)).slice(0, 200) || 'Task', subs = kids(t.id); return { name: title, desc: plainText(decoded(t.description)).slice(0, 2000), subs: subs.length ? subs : [title] }; });
       tx(this.db, () => {
         const id = newId(client ? 'proc' : 'tpl'), now = nowIso(), desc = plainText(text(p.description)).slice(0, 5000);
-        if (client) run(this.db, 'INSERT INTO processes (id, company_id, name, description, tasks, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, client, name.slice(0, 200), desc, JSON.stringify(tasks), stamp(p.created_at, now), stamp(p.updated_at, now), this.o.by.id);
+        if (client) run(this.db, 'INSERT INTO processes (id, company_id, name, description, tasks, created_at, updated_at, created_by, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, client, name.slice(0, 200), desc, JSON.stringify(tasks), stamp(p.created_at, now), stamp(p.updated_at, now), this.o.by.id, p.archived ? now : null);
         else run(this.db, 'INSERT INTO process_templates (id, name, description, tasks, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name.slice(0, 200), desc, JSON.stringify(tasks), now, now, this.o.by.id);
         this.link('process', p.id, id); this.added(client ? 'Processes' : 'Process templates');
       });
@@ -347,7 +370,7 @@ export class HuduImport {
   }
 
   private async networks(): Promise<void> {
-    const rows: Row[] = []; for await (const n of this.list('networks', 'networks')) rows.push(n);
+    const rows: Row[] = []; for await (const n of this.both('networks')) rows.push(n);
     for (const n of rows.sort((a, b) => text(a.ancestry).split('/').length - text(b.ancestry).split('/').length || text(a.ancestry).length - text(b.ancestry).length)) {
       const name = text(n.name) || text(n.address);
       if (this.known('network', n.id)) continue;
@@ -360,20 +383,25 @@ export class HuduImport {
     }
     await this.part('IP addresses', async () => {
       for await (const a of this.list('ip_addresses', 'ip_addresses')) {
-        if (this.known('address', a.id)) continue;
+        const key = a.id ?? `${a.network_id} ${text(a.address)}`; if (this.known('address', key)) continue;
         const net = this.local('network', a.network_id), number = ipNumber(text(a.address)); if (!net || number === null || !one(this.db, 'SELECT id FROM networks WHERE id = ?', net)) { this.skip('addresses without a network in Atlas', text(a.address)); continue; }
         const id = newId('ip'), now = nowIso(), status = { unassigned: '', assigned: 'Active', reserved: 'Reserved', deprecated: 'Deprecated', dhcp: 'DHCP Pool', slaac: 'Active' }[text(a.status).toLowerCase()] ?? text(a.status), asset = this.local('asset', a.asset_id);
-        if (run(this.db, 'INSERT OR IGNORE INTO ip_addresses (id, network_id, address, number, name, status, notes, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, net, text(a.address), number, text(a.fqdn) || text(a.description).slice(0, 200), status, [text(a.fqdn) && text(a.description), plainText(text(a.notes))].filter(Boolean).join('\n'), asset && one(this.db, 'SELECT id FROM assets WHERE id = ?', asset) ? asset : null, now, now)) { this.link('address', a.id, id); this.added('IP addresses'); }
+        if (run(this.db, 'INSERT OR IGNORE INTO ip_addresses (id, network_id, address, number, name, status, notes, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, net, text(a.address), number, text(a.fqdn) || text(a.description).slice(0, 200), status, [text(a.fqdn) && text(a.description), plainText(text(a.notes))].filter(Boolean).join('\n'), asset && one(this.db, 'SELECT id FROM assets WHERE id = ?', asset) ? asset : null, now, now)) { this.link('address', key, id); this.added('IP addresses'); }
       }
     });
   }
 
   private async racks(): Promise<void> {
-    for await (const r of this.list('rack_storages', 'rack_storages')) {
-      if (this.known('rack', r.id) || r.discarded_at) continue;
+    const racks: Row[] = [], all_: Row[] = [];
+    for await (const r of this.list('rack_storages', 'rack_storages')) if (!r.discarded_at) racks.push(r);
+    if (racks.some((r) => !this.known('rack', r.id))) await this.part('Rack contents', async () => { for await (const i of this.list('rack_storage_items', 'rack_storage_items')) all_.push(i); });
+    // Not every Hudu says which rack a thing is in. Where the client has only one rack it is clear all the same.
+    const only = (r: Row) => racks.filter((x) => x.company_id === r.company_id).length === 1, front = (i: Row) => (Number(i.side) === 1 ? 1 : 0);
+    for (const i of all_) if (i.rack_storage_id === undefined && !racks.some((r) => r.company_id === i.company_id && only(r))) this.skip('things in racks, because Hudu does not say in which one', text(i.asset_name) || text(i.reserved_message));
+    for (const r of racks) {
+      if (this.known('rack', r.id)) continue;
       const client = this.client(r, text(r.name)); if (!client) continue;
-      const items: Row[] = [];
-      await this.part('Rack contents', async () => { for await (const i of this.list(`rack_storage_items?rack_storage_id=${encodeURIComponent(String(r.id))}`, 'rack_storage_items')) if (i.rack_storage_id === undefined || String(i.rack_storage_id) === String(r.id)) items.push(i); });
+      const items = all_.filter((i) => (i.rack_storage_id === undefined ? i.company_id === r.company_id && only(r) : String(i.rack_storage_id) === String(r.id))).sort((a, b) => front(a) - front(b));
       this.progress.step = 'Racks';
       tx(this.db, () => {
         const id = newId('rack'), now = nowIso(), width = [10, 19, 21, 23].includes(Number(r.width)) ? Number(r.width) : 19;
@@ -387,11 +415,13 @@ export class HuduImport {
     }
   }
 
+  private static KIND: Record<string, RecordType> = { Asset: 'asset', AssetPassword: 'password', Company: 'company', Article: 'article', Website: 'website', Procedure: 'process', Network: 'network', RackStorage: 'rack' };
+  /** What a flag, a label, a relation or a file hangs on, if that came over and is still here. */
+  private end(type: unknown, id: unknown): { type: RecordType; id: string } | null { const k = HuduImport.KIND[text(type)], l = k && this.local(k, id); return k && l && one(this.db, `SELECT id FROM ${RECORD_TABLES[k]} WHERE id = ?`, l) ? { type: k, id: l } : null; }
   private async relations(): Promise<void> {
-    const KIND: Record<string, [string, RecordType]> = { Asset: ['asset', 'asset'], AssetPassword: ['password', 'password'], Company: ['company', 'company'], Article: ['article', 'article'], Website: ['website', 'website'], Procedure: ['process', 'process'], Network: ['network', 'network'], RackStorage: ['rack', 'rack'] };
     for await (const r of this.list('relations', 'relations')) {
       if (r.is_inverse || this.known('relation', r.id)) continue;
-      const end = (type: unknown, id: unknown) => { const k = KIND[text(type)], l = k && this.local(k[0], id); return k && l ? { type: k[1], id: l } : null; }, a = end(r.fromable_type, r.fromable_id), b = end(r.toable_type, r.toable_id);
+      const a = this.end(r.fromable_type, r.fromable_id), b = this.end(r.toable_type, r.toable_id);
       if (!a || !b) continue;
       const id = newId('rel');
       if (one(this.db, 'SELECT id FROM relations WHERE (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?) OR (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?)', a.type, a.id, b.type, b.id, b.type, b.id, a.type, a.id)) continue;
@@ -399,16 +429,63 @@ export class HuduImport {
     }
   }
 
+  /** Flags and labels: first the kinds, matched by name, then where they are. */
+  private async flags(): Promise<void> {
+    for await (const f of this.list('flag_types', 'flag_types')) {
+      if (this.known('flag_type', f.id)) continue;
+      const name = text(f.name), mine = one<{ id: string }>(this.db, 'SELECT id FROM flag_types WHERE LOWER(name) = LOWER(?)', name), id = mine?.id ?? newId('ft'), color = text(f.color).toLowerCase().replace(/^light/, '');
+      if (!mine) { run(this.db, 'INSERT INTO flag_types (id, name, color, position) VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM flag_types))', id, name, ({ pink: 'red', white: 'grey' } as Record<string, string>)[color] ?? (color || 'grey')); this.added('Flag types'); }
+      this.link('flag_type', f.id, id);
+    }
+    for await (const f of this.list('flags', 'flags')) {
+      if (this.known('flag', f.id)) continue;
+      const at = this.end(f.flagable_type, f.flagable_id), type = this.local('flag_type', f.flag_type_id); if (!at || !type || !one(this.db, 'SELECT id FROM flag_types WHERE id = ?', type)) { this.skip('flags on things that did not come over', text(f.description) || text(f.flagable_type)); continue; }
+      const id = newId('flag'); run(this.db, 'INSERT INTO flags (id, record_type, record_id, flag_type_id, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, at.type, at.id, type, plainText(text(f.description)), this.o.by.name, stamp(f.created_at, nowIso())); this.link('flag', f.id, id); this.added('Flags');
+    }
+  }
+  private async labels(): Promise<void> {
+    for await (const l of this.list('label_types', 'label_types')) {
+      if (this.known('label_type', l.id)) continue;
+      const name = text(l.name).slice(0, 40), mine = one<{ id: string }>(this.db, 'SELECT id FROM labels WHERE name = ? COLLATE NOCASE', name), id = mine?.id ?? newId('lbl'), hex = text(l.color).toLowerCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+      if (!mine) { run(this.db, 'INSERT INTO labels (id, name, color, created_at) VALUES (?, ?, ?, ?)', id, name, /^#[0-9a-f]{6}$/.test(hex) ? hex : '#6b7280', nowIso()); this.added('Label types'); }
+      this.link('label_type', l.id, id);
+    }
+    for await (const l of this.list('labels', 'labels')) {
+      if (this.known('label', l.id)) continue;
+      const at = this.end(l.labelable_type, l.labelable_id), label = this.local('label_type', l.label_type_id); if (!at || !label || !one(this.db, 'SELECT id FROM labels WHERE id = ?', label)) { this.skip('labels on things that did not come over', text(l.labelable_type)); continue; }
+      if (run(this.db, 'INSERT OR IGNORE INTO record_labels (label_id, record_type, record_id) VALUES (?, ?, ?)', label, at.type, at.id)) this.added('Labels');
+      this.link('label', l.id, label);
+    }
+  }
+
+  /** Photos of a client go to its photos, in their folders. Those of other records become files of the record. */
+  private async photos(): Promise<void> {
+    for await (const p of this.list('photos', 'photos')) {
+      const name = text(p.caption) || 'Photo';
+      if (this.known('photo', p.id)) continue;
+      const at = p.photoable_type && p.photoable_type !== 'Company' ? this.end(p.photoable_type, p.photoable_id) : { type: 'company' as RecordType, id: this.local('company', p.company_id ?? p.photoable_id) };
+      if (!at?.id || !one(this.db, `SELECT id FROM ${RECORD_TABLES[at.type]} WHERE id = ?`, at.id)) { this.skip('photos of records that did not come over', name); continue; }
+      const bytes = await this.bytes(`/api/v1/photos/${encodeURIComponent(String(p.id))}?download=true`), kind = bytes && sniff(bytes);
+      if (!bytes || !kind || !isImage(kind)) { this.skip('photos that could not be fetched', name); continue; }
+      let folder: string | null = null;
+      if (at.type === 'company' && p.folder_id && this.folder(p.folder_id)) {
+        const title = this.folder(p.folder_id).slice(0, 100), mine = one<{ id: string }>(this.db, 'SELECT id FROM photo_folders WHERE company_id = ? AND LOWER(name) = LOWER(?)', at.id, title);
+        folder = mine?.id ?? newId('pf'); if (!mine) run(this.db, 'INSERT INTO photo_folders (id, company_id, name, created_at) VALUES (?, ?, ?, ?)', folder, at.id, title, nowIso());
+      }
+      const ext = kind.replace('image/', '.').replace('jpeg', 'jpg'), stored = storeBytes(this.db, bytes, { kind: at.type === 'company' ? 'photo' : 'file', record_type: at.type, record_id: at.id, folder_id: folder, name: cleanName(/\.\w{3,4}$/.test(name) ? name : name + ext), created_by: this.o.by.name });
+      this.link('photo', p.id, stored.id); this.added('Photos');
+    }
+  }
+
   private async files(): Promise<void> {
-    const KIND: Record<string, [string, RecordType]> = { Asset: ['asset', 'asset'], AssetPassword: ['password', 'password'], Company: ['company', 'company'], Article: ['article', 'article'], Website: ['website', 'website'], Procedure: ['process', 'process'] };
     for await (const f of this.list('uploads', 'uploads')) {
-      const kind = KIND[text(f.uploadable_type)], id = kind && this.local(kind[0], f.uploadable_id), name = text(f.name) || 'file';
-      if (this.known('file', f.id) || f.archived_at || !kind) continue;
-      if (!id) { this.skip('files of records that did not come over', name); continue; }
+      const at = this.end(f.uploadable_type, f.uploadable_id), name = text(f.name) || 'file';
+      if (this.known('file', f.id) || f.archived_at || !HuduImport.KIND[text(f.uploadable_type)]) continue;
+      if (!at) { this.skip('files of records that did not come over', name); continue; }
       const bytes = await this.bytes(`/api/v1/uploads/${encodeURIComponent(String(f.id))}?download=true`);
       // An older Hudu answers with a description of the file instead of the file.
       if (!bytes || (bytes[0] === 0x7b && /"upload"|"uploadable_type"/.test(bytes.subarray(0, 400).toString()))) { this.skip('files that could not be fetched', name); continue; }
-      const stored = storeBytes(this.db, bytes, { kind: 'file', record_type: kind[1], record_id: id, name, created_by: this.o.by.name });
+      const stored = storeBytes(this.db, bytes, { kind: 'file', record_type: at.type, record_id: at.id, name, created_by: this.o.by.name });
       this.link('file', f.id, stored.id); this.added('Files');
     }
   }
