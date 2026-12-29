@@ -1,0 +1,13 @@
+# atlas-server
+
+REST API for the Atlas prototype. Design and slice ownership: `../docs/BACKEND.md`.
+
+```
+npm install
+npm run dev          # http://localhost:4000, SQLite in ./data/atlas.db
+npm test             # vitest, in-memory database
+npm run typecheck
+```
+
+Environment: `PORT` (4000), `ATLAS_DB_PATH` (./data/atlas.db), `ATLAS_SECRET` (encryption key for
+stored passwords; a fixed dev value is used when unset).

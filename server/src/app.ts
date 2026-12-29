@@ -1,0 +1,105 @@
+/* buildApp(): one Fastify instance over one SQLite file.
+   Routes are auto-discovered: every src/routes/*.routes.ts exports `default (app, ctx)`, registered
+   in file-name order. Each slice owns its own files; nobody edits this file to add a route. */
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { openDb, type DB } from './db.js';
+import { ApiError, sendError } from './http.js';
+import { SESSION_COOKIE, userForToken, type SessionUser } from './auth.js';
+import { seedDatabase } from './seed/seed-database.js';
+
+export interface RequestContext {
+  db: DB;
+  /** Paths served without a session. Add to it from a plugin before `ready`. */
+  publicPaths: Set<string>;
+}
+
+export type RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => void | Promise<void>;
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    user: SessionUser | null;
+  }
+  interface FastifyInstance {
+    /** Everything a route needs: the database and the public-path set. */
+    ctx: RequestContext;
+  }
+}
+
+export interface BuildOptions {
+  /** SQLite path or ':memory:'. Default: $ATLAS_DB_PATH or ./data/atlas.db */
+  dbPath?: string;
+  /** Run the sample-data seeders when the database has no users yet. Default true. */
+  seed?: boolean;
+  /** Skip auto-discovering route plugins (used by foundation tests). Default false. */
+  noRoutes?: boolean;
+}
+
+const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
+
+export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
+  const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
+  const db = openDb(dbPath);
+  const ctx: RequestContext = { db, publicPaths: new Set(['/api/health', '/api/auth/login']) };
+
+  const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
+  app.ctx = ctx;
+  await app.register(cookie);
+
+  if (opts.seed !== false) await seedDatabase(db);
+
+  /* resolve the user for every /api request: cookie, bearer header, or an API-key hook a slice installs */
+  app.addHook('onRequest', async (req: FastifyRequest) => {
+    req.user = null;
+    const path = req.url.split('?')[0] ?? req.url;
+    if (!path.startsWith('/api/')) return;
+    const token =
+      req.cookies[SESSION_COOKIE] ??
+      (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+    if (token) req.user = userForToken(db, token);
+    if (!req.user && app.apiKeyAuth) req.user = await app.apiKeyAuth(req);
+    if (!req.user && !ctx.publicPaths.has(path)) {
+      throw new ApiError(401, 'unauthorized', 'Sign in to continue');
+    }
+  });
+
+  app.setNotFoundHandler((_req, reply) => {
+    sendError(reply, new ApiError(404, 'not_found', 'No such endpoint'));
+  });
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ApiError) return sendError(reply, err);
+    if (err && typeof err === 'object' && (err as { code?: string }).code === 'FST_ERR_VALIDATION') {
+      return sendError(reply, ApiError.badRequest('Malformed request body'));
+    }
+    const anyErr = err as { code?: string; message?: string };
+    if (anyErr?.code?.startsWith('SQLITE_CONSTRAINT')) {
+      return sendError(reply, ApiError.badRequest('The record conflicts with existing data'));
+    }
+    return sendError(reply, new ApiError(500, 'internal', 'Internal server error'));
+  });
+
+  if (!opts.noRoutes) {
+    for (const file of readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.routes.ts')).sort()) {
+      const mod = (await import(pathToFileURL(join(ROUTES_DIR, file)).href)) as { default?: RoutePlugin };
+      if (!mod.default) throw new Error(`${file} must export default (app, ctx) => {}`);
+      await app.register(async (scope) => {
+        await mod.default!(scope, ctx);
+      });
+    }
+  }
+
+  return app;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Installed by a slice (identity) to accept `X-API-Key` or other credentials. Returns a user or null. */
+    apiKeyAuth?: (req: FastifyRequest) => Promise<SessionUser | null>;
+  }
+}
+
+
