@@ -179,18 +179,24 @@
   function dl(l, v) { return '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>'; }
   V.network = function (id) {
     var n = A.find(A.db.networks, id); if (!n) return H.notFound('Network');
-    var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.round(used / ci.usable * 100) : 0;
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks'], [n.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' +
-      '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
+    var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.min(100, Math.round(used / ci.usable * 100)) : 0;
+    var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
+    var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
+    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
+      '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
       '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
-      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Notes</h2><p>' + (esc(n.notes) || '<span class="muted">No notes...</span>') + '</p></section>' +
-      '<div class="titlebar"><h2 class="section-title">Subnets (' + (n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', 'data-id="' + esc(id) + '"', 'plus') + '</div></div>' +
-      ((n.subnetItems || []).length ? A.table({ id: 'subnets-' + id, rows: n.subnetItems, rowId: function (s) { return s.id; }, search: false,
-        columns: [{ key: 'cidr', label: 'CIDR Range', html: function (s) { return '<strong class="mono">' + esc(s.cidr) + '</strong>'; } }, { key: 'name', label: 'Name' }, { key: 'description', label: 'Description', clip: true },
-          { key: 'actions', label: '', sort: false, hide: false, html: function (s) { return H.serverBtn('Delete', 'subnet-del', 'data-id="' + esc(id) + '" data-key="' + esc(s.id) + '"', 'trash', 'btn--danger'); } }] })
-        : '<div class="card"><div class="empty"><p>None</p></div></div>');
+      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Notes</h2><p>' + (esc(n.notes).replace(/\n/g, '<br>') || '<span class="muted">No notes...</span>') + '</p></section>' +
+      '<div class="titlebar"><h2 class="section-title">Subnets (' + (A.remote ? kids.length : n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', R, 'plus') + '</div></div>' +
+      (kids.length ? A.networksTable('subnets-' + id, kids) : '<div class="card"><div class="empty"><p>None</p></div></div>') +
+      (A.remote ? '<div class="titlebar"><h2 class="section-title">IP addresses (' + ips.length + ')</h2><div class="btn-group">' + H.serverBtn('New Address', 'ip-new', R, 'plus') + '</div></div>' +
+        (ips.length ? A.table({ id: 'ips-' + id, rows: ips, rowId: function (x) { return x.id; }, columns: [
+          { key: 'address', label: 'Address', html: function (x) { return '<strong class="mono">' + esc(x.address) + '</strong>'; } }, { key: 'name', label: 'Name' }, { key: 'status', label: 'Status' },
+          { key: 'asset', label: 'Asset', get: function (x) { var a = A.asset(x.asset); return a ? a.name : ''; }, html: function (x) { var a = A.asset(x.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
+          { key: 'mac', label: 'MAC address' }, { key: 'notes', label: 'Notes', clip: true },
+          { key: 'act', label: '', sort: false, hide: false, html: function (x) { var K = R + ' data-key="' + esc(x.id) + '"'; return '<span class="btn-group"><button type="button" class="btn btn--ghost btn--icon" data-act="ip-edit" ' + K + ' aria-label="Edit ' + esc(x.address) + '">' + icon('edit', 'icon--sm') + '</button><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-remove" ' + K + ' aria-label="Remove ' + esc(x.address) + '">' + icon('trash', 'icon--sm') + '</button></span>'; } }] })
+          : '<div class="card"><div class="empty"><p>None listed</p></div></div>') : '');
     return { nav: 'c', title: n.name, html: H.shell(H.clientSidebar(c, 'networks'), main) };
   };
   V.website = function (id) {

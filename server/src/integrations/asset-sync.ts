@@ -118,7 +118,7 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
   for (const { spec, value: raw } of facts) {
     if (!raw) continue; // no answer is not a reason to blank what is there
     const field = layouts.field(asset.layout_id, spec);
-    if (!field) continue;
+    if (!field || field.type === 'secret' || field.type === 'asset') continue;
     let value: string;
     try { value = coerceFieldValue(field, raw); } catch { continue; } // the admin gave this field another type
     const label = key(field.label), now = current.get(label) ?? '', last = synced[label];

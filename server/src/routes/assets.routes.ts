@@ -5,11 +5,13 @@ import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity, removeRecordMeta } from '../records.js';
-import { coerceFieldValue, parseDateValue, templateRows, type Layout, type LayoutField } from '../lib/asset-fields.js';
+import { coerceFieldValue, parseDateValue, templateRows, type Layout } from '../lib/asset-fields.js';
+import { requirePasswordAccess } from '../identity/access.js';
+import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { getCompany } from './companies.routes.js';
-import { getLayout, layoutFields } from './asset-layouts.routes.js';
+import { fieldsOf, getLayout, layoutFields } from './asset-layouts.routes.js';
 
 export interface AssetRow {
   id: string;
@@ -40,11 +42,23 @@ export function getAsset(db: DB, id: string): AssetRow {
   return row;
 }
 
-/** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in order. */
-export function assetFields(db: DB, assetId: string) {
-  return all<FieldRow>(db, 'SELECT heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId).map((r) =>
-    r.heading !== null ? { h: r.heading } : { l: r.label ?? '', v: r.value, full: r.full, ...(r.href ? { href: r.href } : {}), ...(r.html ? { html: r.html } : {}) },
-  );
+/** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in the order of the
+    layout as it is now; values whose field is gone come last. `t` names the type where it matters for showing the
+    value. A secret comes as `{t: 'secret', f, has}` without its value. */
+export function assetFields(db: DB, assetId: string, layoutId: string) {
+  const rows = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
+  const fields = fieldsOf(db, layoutId), left = new Map(rows.filter((r) => r.heading === null).map((r) => [r.field_id ?? r.label ?? '', r]));
+  const value = (r: FieldRow | undefined, label: string, wide: boolean) => ({ l: label, v: r?.value ?? '', full: wide || r?.full ? 1 : 0, ...(r?.href ? { href: r.href } : {}), ...(r?.html ? { html: r.html } : {}) });
+  const out: Record<string, unknown>[] = templateRows(fields).map((t) => {
+    if ('h' in t) return t;
+    const f = t.field, r = left.get(f.id) ?? left.get(f.label);
+    left.delete(f.id); left.delete(f.label);
+    if (f.type === 'secret') return { l: f.label, v: '', full: 0, t: 'secret', f: f.id, has: !!r?.value };
+    return { ...value(r, f.label, f.wide), ...(['email', 'phone', 'asset', 'date'].includes(f.type) ? { t: f.type } : {}) };
+  });
+  // A leftover that is encrypted belonged to a secret field: it is not shown.
+  for (const r of left.values()) if (r.value && !r.value.startsWith('v1:')) out.push(value(r, r.label ?? '', false));
+  return out;
 }
 
 export function assetJson(db: DB, row: AssetRow, withCompany = true) {
@@ -55,7 +69,7 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
     company: row.company_id,
     layout: row.layout_id,
     name: row.name,
-    fields: assetFields(db, row.id),
+    fields: assetFields(db, row.id, row.layout_id),
     created: row.created_at,
     updated: row.updated_at,
     createdBy: row.created_by,
@@ -80,6 +94,13 @@ export const assetUpdate = z.object({
   fields: fieldsInput.optional(),
 });
 
+/** The id of an asset of the same client, given its id or its exact name (as in a CSV file). */
+function linkedAsset(db: DB, assetId: string, value: string): string {
+  const hit = one<{ id: string }>(db, 'SELECT id FROM assets WHERE company_id = (SELECT company_id FROM assets WHERE id = ?) AND (id = ? OR name = ? COLLATE NOCASE) ORDER BY id = ? DESC', assetId, value, value, value);
+  if (!hit) throw new Error('This client has no such asset');
+  return hit.id;
+}
+
 function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
@@ -99,9 +120,11 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     const old = prevById.get(field.id);
     const raw = given.get(field.id);
     try {
-      const value = coerceFieldValue(field, raw);
+      // A secret that was not sent stays as it is; an empty one is removed.
+      let value = field.type === 'secret' ? (raw === undefined ? old?.value ?? '' : encryptSecret(raw)) : coerceFieldValue(field, raw);
+      if (field.type === 'asset' && value) value = linkedAsset(db, assetId, value);
       const changed = !old || old.value !== value;
-      const html = !changed && old?.html ? old.html : null;
+      const html = !changed && old?.html && field.type !== 'secret' ? old.html : null;
       const href = html ? null : !changed && old?.href ? old.href : /^https?:\/\/\S+$/.test(value) ? value : null;
       const expiry = field.expiry ? parseDateValue(value) : null;
       out.push({ position, heading: null, label: field.label, value, full: field.wide ? 1 : 0, href, html, fieldId: field.id, expiry });
@@ -171,6 +194,17 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
     });
     return assetJson(db, getAsset(db, id));
+  });
+
+  /** One secret field, for people who may see this client's passwords. */
+  app.get('/api/assets/:id/fields/:fieldId/reveal', async (req) => {
+    const { id, fieldId } = req.params as { id: string; fieldId: string };
+    const row = getAsset(db, id), field = fieldsOf(db, row.layout_id).find((f) => f.id === fieldId && f.type === 'secret');
+    if (!field) throw ApiError.notFound('Field');
+    requirePasswordAccess(db, req.user!, row.company_id ?? '');
+    const stored = one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', id, fieldId)?.value ?? '';
+    logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: `viewed ${field.label} of`, title: row.name, record: { type: 'asset', id }, companyId: row.company_id });
+    return { value: decryptSecret(stored) };
   });
 
   app.delete('/api/assets/:id', async (req, rep: FastifyReply) => {
@@ -297,7 +331,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 };
 
 function assetFieldValues(db: DB, assetId: string, fieldIds: string[]): string[] {
-  const byId = new Map(all<{ field_id: string | null; value: string }>(db, 'SELECT field_id, value FROM asset_fields WHERE asset_id = ?', assetId).map((r) => [r.field_id, r.value]));
+  const byId = new Map(all<{ field_id: string | null; value: string }>(db, 'SELECT field_id, value FROM asset_fields WHERE asset_id = ?', assetId).map((r) => [r.field_id, r.value.startsWith('v1:') ? '' : r.value])); // secrets stay out of exports
   return fieldIds.map((id) => byId.get(id) ?? '');
 }
 

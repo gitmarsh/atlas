@@ -85,6 +85,7 @@ export function logActivity(db: DB, input: ActivityInput): void {
 /** Removes flags, favorites, recents and relations that point at a deleted record. */
 export function removeRecordMeta(db: DB, type: RecordType, id: string): void {
   db.prepare('DELETE FROM flags WHERE record_type = ? AND record_id = ?').run(type, id);
+  db.prepare('DELETE FROM record_labels WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM favorites WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM recents WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM relations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)').run(type, id, type, id);

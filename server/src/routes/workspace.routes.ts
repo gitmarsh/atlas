@@ -38,7 +38,7 @@ const workspace: RoutePlugin = (app, ctx) => {
     if (has('assets')) {
       all<{ id: string; name: string; company_id: string | null; layout_id: string }>(db, 'SELECT id, name, company_id, layout_id FROM assets').forEach((a) => {
         if (q.layout && a.layout_id !== q.layout) return;
-        const deepHit = deep && has('asset_fields') && (db.prepare('SELECT 1 FROM asset_fields WHERE asset_id = ? AND LOWER(value) LIKE ? LIMIT 1').get(a.id, `%${term}%`) !== undefined);
+        const deepHit = deep && has('asset_fields') && (db.prepare('SELECT 1 FROM asset_fields WHERE asset_id = ? AND LOWER(value) LIKE ? AND value NOT LIKE \'v1:%\' LIMIT 1').get(a.id, `%${term}%`) !== undefined);
         if (hit(a.name) || deepHit) push('asset', a);
       });
     }

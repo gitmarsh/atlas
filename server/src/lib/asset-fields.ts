@@ -1,8 +1,9 @@
 /* Asset layout fields: derivation from a seeded asset, value validation, date parsing.
    Shared by the asset routes, the seeder and the CSV import. */
 import { z } from 'zod';
+import { LIST_FIELDS } from './list-fields.js';
 
-export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'] as const;
+export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox', 'list', 'email', 'phone', 'asset', 'secret'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 export interface LayoutField {
@@ -11,6 +12,8 @@ export interface LayoutField {
   /** Heading the field sits under in the form (`{h}` row before it); null for no heading. */
   section: string | null;
   type: FieldType;
+  /** For type `list`: where the choices come from (Admin > Lists). */
+  listId?: string;
   wide: boolean;
   /** Expiry fields feed /api/expirations. */
   expiry: boolean;
@@ -35,6 +38,7 @@ export const layoutFieldSchema = z.object({
   label: z.string().trim().min(1, 'Label is required'),
   section: z.string().trim().nullable().optional().default(null),
   type: z.enum(FIELD_TYPES),
+  listId: z.string().optional(),
   wide: z.boolean().optional().default(false),
   expiry: z.boolean().optional().default(false),
 });
@@ -48,7 +52,7 @@ export const layoutSchema = z.object({
 
 /** Derives the layout fields from a seeded asset's `fields` array (the prototype copies the first asset as the template). */
 export function deriveLayoutFields(layoutId: string, assetFields: SeedField[]): LayoutField[] {
-  const out: LayoutField[] = [];
+  const lists = LIST_FIELDS[layoutId] ?? [], out: LayoutField[] = [];
   let section: string | null = null;
   assetFields.forEach((f, i) => {
     if (f.h) { section = f.h; return; }
@@ -57,13 +61,17 @@ export function deriveLayoutFields(layoutId: string, assetFields: SeedField[]): 
     const value = String(f.v ?? '');
     const expiry = EXPIRY_LABELS.includes(label);
     let type: FieldType = 'text';
+    const list = lists.find(([l]) => l === label);
+    if (list) { out.push({ id: `fld_${layoutId}_${i}`, label, section, type: 'list', listId: list[1], wide: false, expiry: false }); return; }
     if (expiry) type = 'date';
     else if (f.html || f.full) type = 'textarea';
     else if (/^https?:\/\/\S+$/.test(value)) type = 'url';
     else if (/^\d{1,6}$/.test(value) && !/imei|serial|sim|mac|tag/i.test(label)) type = 'number';
     out.push({ id: `fld_${layoutId}_${i}`, label, section, type, wide: !!(f.full || f.html), expiry });
   });
-  return out;
+  // The copied samples left the drop-downs out, so they go first, as on the original form.
+  const missing = lists.filter(([l]) => !out.some((f) => f.label === l)).map(([label, listId]): LayoutField => ({ id: `fld_${layoutId}_${listId}`, label, section: null, type: 'list', listId, wide: false, expiry: false }));
+  return [...missing, ...out];
 }
 
 export interface SeedField {
@@ -113,6 +121,10 @@ export function coerceFieldValue(field: LayoutField, raw: unknown): string {
     case 'url': {
       if (s === '') return '';
       if (!/^https?:\/\/\S+$/.test(s)) throw new Error('Enter a full address starting with http:// or https://');
+      return s;
+    }
+    case 'email': {
+      if (s !== '' && !/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error('Enter an email address');
       return s;
     }
     case 'checkbox': {

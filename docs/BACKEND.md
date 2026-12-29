@@ -348,3 +348,17 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   In memory. Behind a proxy, set `ATLAS_TRUST_PROXY`, or everybody shares one address.
 - **Pictures** are square JPEGs made in the browser; the server accepts PNG, JPEG and WebP by their bytes, never SVG.
 - `assets/qr.js` draws QR codes in the browser, so that a key never travels to a QR service.
+
+## Lists, fields, labels, IPAM, racks (migration 122)
+
+- **Lists** hold real items. A layout field of type `list` names its list; renaming an item renames the stored values. A list in use, or one Atlas
+  itself uses (`builtin`: IPAM status and role, rack role), cannot be deleted. The API accepts values outside the list, so imports and
+  connections do not fail; only the form is limited to the choices.
+- **Field types** `list`, `email`, `phone`, `asset` (an asset of the same client, by id or exact name) and `secret`. A secret is encrypted in
+  `asset_fields.value`, comes as `{t: 'secret', f, has}`, and is read one at a time through `GET /api/assets/:id/fields/:fieldId/reveal`, which needs
+  password access to the client and is logged. Making a field secret encrypts what is stored; there is no way back.
+- `assetFields` shows the layout as it is now, so a field added later appears on existing assets.
+- **Labels** (`/api/labels`, `/api/admin/labels`, `PUT /api/records/:type/:id/labels`): anybody may put them on, administrators define them.
+- **Networks** nest through `parent_id`; a "subnet" is a network with a parent. An address is filed in the innermost network around it.
+  `assigned` = addresses in subnets and single addresses, counted once, plus the number kept by hand; `firstFree` skips all of them.
+- **VLAN zones** are ranges of VLAN IDs per client that cannot overlap. **Racks** add up the watts of their units.

@@ -117,7 +117,7 @@ describe('companies, layouts, assets', () => {
     expect(r.statusCode).toBe(201);
     expect(r.json()).toMatchObject({ company: 'exampleco', layout: 'computer-assets', name: 'PC-1', createdBy: 'Marshall Hearn' });
     const labels = r.json().fields.map((f: { l?: string }) => f.l);
-    expect(labels.slice(0, 3)).toEqual(['Model', 'Memory', 'Hard drive size']);
+    expect(labels.slice(0, 3)).toEqual(['Brand', 'Model', 'Memory']);
     expect(labels.at(-1)).toBe('Notes');
     const notes = r.json().fields.at(-1);
     expect(notes).toMatchObject({ l: 'Notes', v: 'notes here', full: 1 });
@@ -204,8 +204,8 @@ describe('companies, layouts, assets', () => {
     const exp = await t.asAdmin({ method: 'GET', url: '/api/companies/exampleco/assets/computer-assets/export.csv' });
     expect(exp.statusCode).toBe(200);
     expect(exp.headers['content-type']).toContain('text/csv');
-    expect(exp.body.split('\n')[0]).toBe('name,Model,Memory,Hard drive size,Service tag,Operating system,Notes');
-    expect(exp.body).toContain('PC-Import-1,"Dell, Inc.",16 GB,,,');
+    expect(exp.body.split('\n')[0]).toBe('name,Brand,Model,Memory,Hard drive size,Service tag,Operating system,Notes');
+    expect(exp.body).toContain('PC-Import-1,,"Dell, Inc.",16 GB,,,');
     expect((await t.asAdmin({ method: 'GET', url: '/api/companies/nope/assets/computer-assets/export.csv' })).statusCode).toBe(404);
   });
 

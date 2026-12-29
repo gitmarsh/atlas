@@ -69,13 +69,12 @@
     var body = A.field('Name', 'name', n ? '' : a.name, { required: true });
     rows.forEach(function (r, i) {
       if (r.h) { body += '<h3 style="margin:16px 0 8px">' + esc(r.h) + '</h3>'; return; }
-      var old = cur[r.f.label], v = old ? (old.v || '') : '';
-      body += A.field(r.f.label, 'f' + i, v, r.f.wide ? { type: 'textarea' } : {});
+      body += A.fieldInput(r.f, 'f' + i, cur[r.f.label], n ? cid : a.company);
     });
     A.modal({ title: n ? 'New ' + l.name : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body + note(SAVED),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var fields = rows.map(function (r, i) { return r.f ? { fieldId: r.f.id, value: String(d['f' + i] == null ? '' : d['f' + i]).trim() } : null; }).filter(Boolean);
+        var fields = rows.map(function (r, i) { return r.f ? A.fieldAnswer(r.f, 'f' + i, d) : null; }).filter(Boolean);
         var payload = n ? { layoutId: l.id, name: d.name.trim(), fields: fields } : { name: d.name.trim(), fields: fields };
         var p = n ? Api.post('/api/companies/' + cid + '/assets', payload) : Api.put('/api/assets/' + a.id, payload);
         Api.try(p, n ? l.name + ' created' : 'Asset saved').then(function (row) {
@@ -226,28 +225,15 @@
       return '<label title="' + esc(name) + '"><input type="radio" name="icon" value="' + esc(i) + '" aria-label="' + esc(name) + '"' + (i === cur ? ' checked' : '') + '>' + icon(i) + '</label>';
     }).join('') + '</fieldset>';
   }
-  var TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'];
-  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expiration', 'Expiration Date'];
-  function fieldLines(fields) { return (fields || []).map(function (f) { return [f.label, f.type, f.section || '', f.wide ? 'wide' : ''].join(' | '); }).join('\n'); }
-  /* A field that keeps its label keeps its id, so the values assets already hold stay attached to it. */
-  function parseFields(text, before) {
-    return String(text || '').split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean).map(function (line, i) {
-      var p = line.split('|').map(function (s) { return s.trim(); });
-      var old = (before || []).filter(function (f) { return f.label.toLowerCase() === p[0].toLowerCase(); })[0];
-      return { id: old ? old.id : 'fld_' + App.uid(i) + '_' + i, label: p[0], type: TYPES.indexOf(p[1]) >= 0 ? p[1] : 'text', section: p[2] || null, wide: p[1] === 'textarea' || /^(wide|1|yes)$/i.test(p[3] || ''), expiry: old ? !!old.expiry : EXPIRY.indexOf(p[0]) >= 0 };
-    });
-  }
   function layoutForm(l) {
     var n = !l; l = l || { icon: 'circle', fields: [] };
     A.modal({ title: n ? 'New Asset Layout' : 'Edit ' + l.name, submit: n ? 'Create' : 'Save', body:
       A.field('Name', 'name', l.name, { required: true }) +
       A.field('Description', 'desc', l.desc) + iconPicker(l.icon) +
-      A.field('List columns (field labels, comma separated)', 'cols', (l.cols || []).join(', ')) +
-      A.field('Fields, one per line: Label | type (' + TYPES.join('/') + ') | section | wide', 'fields', fieldLines(l.fields), { type: 'textarea' }) + note(SAVED),
+      A.layoutFieldsEditor(l), wide: true,
       onSubmit: function (d) {
-        var fields = parseFields(d.fields, l.fields), labels = {};
-        for (var i = 0; i < fields.length; i++) { var k = fields[i].label.toLowerCase(); if (!k) { A.toast('Every field needs a label'); return false; } if (labels[k]) { A.toast('Two fields share the label “' + fields[i].label + '”'); return false; } labels[k] = 1; }
-        var body = { name: d.name.trim(), icon: d.icon, desc: d.desc.trim(), listColumns: d.cols.split(',').map(function (s) { return s.trim(); }).filter(Boolean), fields: fields };
+        var r; try { r = A.readLayoutFields(l.fields); } catch (e) { A.toast(e.message); return false; }
+        var body = { name: d.name.trim(), icon: d.icon, desc: d.desc.trim(), listColumns: r.cols, fields: r.fields };
         if (!body.name) return false;
         var p = n ? Api.post('/api/admin/asset-layouts', body) : Api.put('/api/admin/asset-layouts/' + l.id, body);
         Api.try(p, n ? 'Layout created' : 'Layout saved').then(function (row) {

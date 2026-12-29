@@ -245,7 +245,7 @@
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
     modalCb = opts.onSubmit || null; lastFocus = document.activeElement;
-    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal" id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '" id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
@@ -290,7 +290,7 @@
     var rows = cfg.rows.filter(function (r) {
       if (st.q) { var hay = cfg.columns.map(function (c) { return String(val(c, r)); }).join(' ').toLowerCase(); if (hay.indexOf(st.q.toLowerCase()) < 0) return false; }
       if (st.alpha) { var ch = String(val(cfg.columns[0], r)).charAt(0).toUpperCase(); if (st.alpha === '#' ? /[A-Z]/.test(ch) : ch !== st.alpha) return false; }
-      for (var k in st.filters) { if (st.filters[k]) { var f = App.find((cfg.filters || []).map(function (x) { return { id: x.key, f: x }; }), k); if (f && String(f.f.get(r)) !== st.filters[k]) return false; } }
+      for (var k in st.filters) { if (st.filters[k]) { var f = App.find((cfg.filters || []).map(function (x) { return { id: x.key, f: x }; }), k); if (f && [].concat(f.f.get(r)).map(String).indexOf(st.filters[k]) < 0) return false; } }
       return true;
     });
     if (st.sort) {
@@ -320,7 +320,7 @@
     h += '</div></div>';
     if (st.open && cfg.filters) {
       h += '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
-        var opts = {}; cfg.rows.forEach(function (r) { var v = f.get(r); if (v !== '' && v != null) opts[v] = 1; });
+        var opts = {}; cfg.rows.forEach(function (r) { [].concat(f.get(r)).forEach(function (v) { if (v !== '' && v != null) opts[v] = 1; }); });
         return '<label class="field"><span>' + esc(f.label) + '</span><select data-act="t-filter"' + T + ' data-key="' + f.key + '"><option value="">All</option>' +
           Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
       }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { contains, firstFree, parseCidr, utilization } from './cidr.js';
+import { allocation, contains, ipNumber, parseCidr, utilization } from './cidr.js';
 
 describe('cidr utility', () => {
   it('parses IPv4 blocks and computes mask, wildcard and usable counts', () => {
@@ -36,11 +36,19 @@ describe('cidr utility', () => {
     expect(utilization(4, lan.usable)).toBe(2);
     expect(utilization(300, lan.usable)).toBe(100);
     expect(utilization(0, 0)).toBe(0);
-    expect(firstFree(lan, 0)).toBe('192.168.1.1');
-    expect(firstFree(lan, 4)).toBe('192.168.1.5');
-    expect(firstFree(lan, 254)).toBeNull();
-    expect(firstFree(parseCidr('192.168.1.4/31')!, 0)).toBe('192.168.1.4');
-    expect(firstFree(parseCidr('192.168.1.4/32')!, 0)).toBe('192.168.1.4');
-    expect(firstFree(parseCidr('192.168.1.4/32')!, 1)).toBeNull();
+    const free = (cidr: string, tracked: number, ...taken: string[]) => {
+      const r = allocation(parseCidr(cidr)!, tracked, taken.map((x) => { const [a, b = a] = x.split('-'); return { from: ipNumber(a!)!, to: ipNumber(b!)! }; }));
+      return [r.assigned, r.firstFree];
+    };
+    expect(free('192.168.1.0/24', 0)).toEqual([0, '192.168.1.1']);
+    expect(free('192.168.1.0/24', 4)).toEqual([4, '192.168.1.5']);
+    expect(free('192.168.1.0/24', 254)).toEqual([254, null]);
+    expect(free('192.168.1.4/31', 0)).toEqual([0, '192.168.1.4']);
+    expect(free('192.168.1.4/32', 1)).toEqual([1, null]);
+    // Listed addresses are skipped, overlapping ranges count once, unlisted ones fill the first gaps.
+    expect(free('192.168.1.0/24', 0, '192.168.1.1', '192.168.1.2', '192.168.1.4')).toEqual([3, '192.168.1.3']);
+    expect(free('192.168.1.0/24', 2, '192.168.1.1', '192.168.1.3-192.168.1.10', '192.168.1.8-192.168.1.12')).toEqual([13, '192.168.1.14']);
+    expect(free('192.168.1.0/24', 0, '192.168.1.0-192.168.1.255')).toEqual([256, null]);
+    expect(free('10.0.0.0/8', 0, '10.0.0.0-10.127.255.255')).toEqual([8388608, '10.128.0.0']);
   });
 });

@@ -81,15 +81,6 @@
         return false;
       } });
   }
-  function listForm() {
-    A.modal({ title: 'New list', submit: 'Create', body: A.field('Name', 'name', '', { required: true }),
-      onSubmit: function (d) {
-        if (!d.name.trim()) return false;
-        Api.try(Api.post('/api/admin/lists', { name: d.name.trim(), items: 0 }), 'Created list ' + d.name.trim()).then(saved);
-        return false;
-      } });
-  }
-
   /* ================= Admin › API Keys ================= */
   function apiKeysPage() {
     var db = A.db;
@@ -136,7 +127,6 @@
     if (!remote()) return prevClick && prevClick(act, el, e);
     var d = function (k) { return el.getAttribute('data-' + k); }, s = A.db.settings, key = d('key');
     if (act === 'simple-new' && key === 'groups') return groupForm(null);
-    if (act === 'simple-new' && key === 'lists') return listForm();
     if (HANDLED.indexOf(act) < 0) return prevClick && prevClick(act, el, e);
     switch (act) {
       case 'group-edit': { var g = byId(A.db.groups, d('id')); if (g) groupForm(g); break; }
@@ -207,10 +197,6 @@
     if (!remote() || ids.length === 0) return prevBulk && prevBulk(act, ids);
     if (act === 'simple-del:groups') {
       Api.try(Promise.all(ids.map(function (id) { return Api.del('/api/admin/groups/' + id); })), ids.length === 1 ? 'Deleted group' : 'Deleted ' + ids.length + ' groups').then(saved);
-      return;
-    }
-    if (act === 'simple-del:lists') {
-      Api.try(Api.post('/api/admin/lists/bulk-delete', { ids: ids }), 'Deleted ' + ids.length + ' lists').then(saved);
       return;
     }
     return prevBulk && prevBulk(act, ids);

@@ -77,6 +77,16 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return rep.code(201).send(flagJson(db, one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id)!));
   });
 
+  app.put('/api/flags/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const row = one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id);
+    if (!row || !recordFilter(db, req.user!)(row.record_type, row.record_id)) throw ApiError.notFound('Flag');
+    const body = parse(z.object({ flagTypeId: z.string().min(1), description: z.string().trim() }).partial(), req.body);
+    if (body.flagTypeId && !one(db, 'SELECT id FROM flag_types WHERE id = ?', body.flagTypeId)) throw ApiError.badRequest('Unknown flag type', { flagTypeId: 'Unknown flag type' });
+    run(db, 'UPDATE flags SET flag_type_id = ?, description = ? WHERE id = ?', body.flagTypeId ?? row.flag_type_id, body.description ?? row.description, id);
+    return flagJson(db, one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id)!);
+  });
+
   app.delete('/api/flags/:id', async (req, rep: FastifyReply) => {
     const { id } = req.params as { id: string };
     const row = one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id);

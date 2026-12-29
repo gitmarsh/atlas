@@ -10,11 +10,11 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Password generator defaults
 
 ## 2. Lists, labels, flags, IPAM, racks
-- [ ] Lists with items, and a drop-down field type for layouts
-- [ ] Labels on records
-- [ ] Flag types: add, edit, delete; edit a flag
-- [ ] IPAM: status, role, parent network, VLAN zones, IP addresses
-- [ ] Rack roles; description, serial, asset tag, width, wattage, descending units
+- [x] Lists with items, and a drop-down field type for layouts
+- [x] Labels on records
+- [x] Flag types: add, edit, delete; edit a flag
+- [x] IPAM: status, role, parent network, VLAN zones, IP addresses
+- [x] Rack roles; description, serial, asset tag, width, wattage, descending units
 
 ## 3. Files and writing
 - [ ] File uploads on records, photos with folders
