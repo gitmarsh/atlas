@@ -96,6 +96,7 @@
 
   /* ---------- create / edit forms ---------- */
   function clientForm(c) {
+    if (A.remote && A.apiB) return A.apiB.clientForm(c);
     var n = !c; c = c || { type: 'Client' };
     A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
       body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field('Client ID Number', 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
@@ -109,6 +110,7 @@
       } });
   }
   function assetForm(a, layoutId, cid) {
+    if (A.remote && A.apiB) return A.apiB.assetForm(a, layoutId, cid);
     var n = !a, l = A.layout(n ? layoutId : a.layout) || { name: 'Asset' }, tpl;
     if (n) {
       var ex = A.db.assets.filter(function (x) { return x.layout === layoutId; })[0];
@@ -175,6 +177,7 @@
       onSubmit: function (d) { if (!d.name.trim()) return false; A.db.vault.push({ id: A.uid('v'), name: d.name.trim(), username: d.username.trim(), notes: d.notes.trim() }); A.save(); } });
   }
   function flagForm(type, id) {
+    if (A.remote && A.apiB) return A.apiB.flagForm(type, id);
     var i = A.info(type, id); if (!i) return;
     A.modal({ title: 'Flag ' + i.name, submit: 'Add flag',
       body: A.field('Flag', 'flag', A.db.flagTypes[0].id, { type: 'select', options: A.db.flagTypes.map(function (f) { return [f.id, f.name]; }) }) + A.field('Description', 'desc', '', { type: 'textarea' }),
@@ -208,6 +211,7 @@
   function bulk(tableId, act) {
     var ids = A.selected(tableId), db = A.db, st = A.tstate(tableId);
     if (!ids.length) return;
+    if (A.remote && A.apiB && A.apiB.bulk(act, ids, tableId)) return;
     var done = function () { st.sel = {}; A.save(); A.render(); };
     if (act === 'archive-clients') { db.companies.forEach(function (c) { if (ids.indexOf(c.id) >= 0) c.archived = !c.archived; }); return done(); }
     if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
@@ -249,7 +253,9 @@
       case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
       case 'fav': closeMenus(); favorite(d('type'), d('id')); break;
       case 'flag-add': flagForm(d('type'), d('id')); break;
-      case 'flag-del': db.flags = db.flags.filter(function (f) { return f.id !== d('id'); }); A.save(); A.render(); break;
+      case 'flag-del':
+        if (A.remote && A.apiB) { A.apiB.flagDel(d('id')); break; }
+        db.flags = db.flags.filter(function (f) { return f.id !== d('id'); }); A.save(); A.render(); break;
       case 'rec-del': closeMenus(); deleteRecord(d('type'), d('id')); break;
       case 'rec-edit':
         var i = A.info(d('type'), d('id')); if (!i) break;
@@ -263,6 +269,7 @@
       case 'new-vault': vaultForm(); break;
       case 'comment-add':
         var a = A.asset(d('id')); if (!a) break;
+        if (A.remote && A.apiB) { A.apiB.commentForm(d('id')); break; }
         A.modal({ title: 'New comment', submit: 'Add', body: A.field('Comment', 'text', '', { type: 'textarea', required: true }),
           onSubmit: function (f) { if (!f.text.trim()) return false; a.comments.unshift({ who: db.user.name, text: f.text.trim(), at: A.now() }); A.save(); } });
         break;
