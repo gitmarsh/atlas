@@ -10,6 +10,6 @@ export default function seedProcesses({ db, seed, adminUserId }: SeedContext): v
     const id = text(p.id);
     const tasks = list(p.tasks).map((t) => ({ name: text(t.name), desc: text(t.desc), subs: Array.isArray(t.subs) ? t.subs.map(text) : [] }));
     ins.run(id, text(p.company), text(p.name), descs[text(p.name)] ?? '', JSON.stringify(tasks), text(p.created), text(p.created), adminUserId);
-    for (let i = 0; i < num(p.runs); i++) insRun.run(`run-${id}-${i + 1}`, id, '2026-05-30T02:22:00', 'HuduBot', '{}');
+    for (let i = 0; i < num(p.runs); i++) insRun.run(`run-${id}-${i + 1}`, id, '2026-05-30T02:22:00', 'Atlas', '{}');
   }
 }

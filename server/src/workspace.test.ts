@@ -14,7 +14,7 @@ describe('workspace, search and dashboard', () => {
     expect(ws.instance).toBe('Atlas');
     expect(ws.flagTypes.map((f: { id: string }) => f.id)).toEqual(['critical', 'needs-review', 'break-glass', 'compliance']);
     expect(ws.flags.length).toBe(8);
-    expect(ws.flags[0]).toMatchObject({ type: 'article', record: 'f60e8fa0aa38', flag: 'compliance', by: 'HuduBot' });
+    expect(ws.flags[0]).toMatchObject({ type: 'article', record: 'f60e8fa0aa38', flag: 'compliance', by: 'Atlas' });
     expect(ws.activity[0].action).toBe('signed in');
     expect(ws.integrations[0].name).toBe('Ninja');
     expect(ws.prefs.theme).toBe('dark');

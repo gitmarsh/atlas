@@ -28,7 +28,7 @@ describe('workspace: slice C collections', () => {
     expect(Array.isArray(proc.tasks[0].subs)).toBe(true);
 
     expect(ws.runs.length).toBe(1);
-    expect(ws.runs[0]).toMatchObject({ process: '3c7602507009', by: 'HuduBot' });
+    expect(ws.runs[0]).toMatchObject({ process: '3c7602507009', by: 'Atlas' });
     expect(ws.runs[0].done).toEqual({});
     expect(ws.vault).toEqual([]);
     expect(ws.websites).toEqual([expect.objectContaining({ id: 'web-1', company: 'exampleco', name: 'https://www.example.com', domainExpires: '2026-08-12' })]);

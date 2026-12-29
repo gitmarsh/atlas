@@ -7,8 +7,9 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { newToken, tokenUser } from '../identity/tokens.js';
-import { startImport } from '../import/hudu.js';
-import { fakeHudu } from '../test/fake-hudu.js';
+import { migrate } from '../db.js';
+import { startImport } from '../import/documentation.js';
+import { fakeDocs } from '../test/fake-documentation.js';
 import { decryptSecret } from './crypto.js';
 import { checkSomePasswords } from './pwned.js';
 import { get, makeTestApp, post, put, type TestApp } from './test-helpers.js';
@@ -86,8 +87,8 @@ it('changes a login shared by several clients only for people who may see all of
   expect((await get(t, `/api/passwords/${ids[0]}`)).json().synced.clients).toBe(2);
 });
 
-it('keeps confidential values of Hudu confidential, and every character of a password', async () => {
-  const h = await fakeHudu(), by = { id: row('SELECT id FROM users LIMIT 1').id, name: 'Ada' };
+it('keeps confidential values confidential, and every character of a password', async () => {
+  const h = await fakeDocs(), by = { id: row('SELECT id FROM users LIMIT 1').id, name: 'Ada' };
   t.db.prepare("INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at) VALUES ('fleet', 'Printer Fleet', 'circle', '', 99, '[]', ?, 'x', 'x')").run(JSON.stringify([{ id: 'plain-pin', label: 'PIN', section: null, type: 'text', wide: false, expiry: false }]));
   const old = (await post(t, '/api/companies/exampleco/assets', { layoutId: 'fleet', name: 'Old printer', fields: [{ fieldId: 'plain-pin', value: 'typed-before' }] })).json().id;
   h.data.asset_passwords![0]!.password = '  spaces matter ';
@@ -96,7 +97,7 @@ it('keeps confidential values of Hudu confidential, and every character of a pas
   expect(pins.map((p) => [p.value.startsWith('v1:'), decryptSecret(p.value)]).sort()).toEqual([[true, '9417-pin'], [true, 'typed-before']]);
   expect(pins.some((p) => p.asset_id === old)).toBe(true);
   expect(decryptSecret(row("SELECT secret FROM passwords WHERE folder = 'Printers'").secret)).toBe('  spaces matter ');
-  expect((await get(t, '/api/admin/import/hudu')).json().runs[0].notes).toContain('“PIN” in Printer Fleet is a secret field now, because it is confidential in Hudu');
+  expect((await get(t, '/api/admin/import/documentation')).json().runs[0].notes).toContain('“PIN” in Printer Fleet is a secret field now, because it is confidential in the other system');
 });
 
 it('imports vault entries that differ only in their notes or folder, and long notes whole', async () => {
@@ -196,4 +197,13 @@ it('brings a removed flag back as it was', async () => {
   expect((await post(t, `/api/flags/${f.id}/restore`, {})).statusCode).toBe(200);
   expect(row('SELECT * FROM flags WHERE id = ?', f.id)).toEqual(f);
   expect((await post(t, `/api/flags/${f.id}/restore`, {})).statusCode).toBe(404);
+});
+
+it('does not run a migration again because its file has a new name', () => {
+  const names = () => (t.db.prepare('SELECT name FROM _migrations ORDER BY name').all() as { name: string }[]).map((r) => r.name);
+  const before = names(), at = row('SELECT applied_at FROM _migrations WHERE name = ?', '110_layouts_matched.sql');
+  t.db.prepare("UPDATE _migrations SET name = '110_former_name.sql' WHERE name = '110_layouts_matched.sql'").run();
+  migrate(t.db);
+  expect(names()).toEqual(before);
+  expect(row('SELECT applied_at FROM _migrations WHERE name = ?', '110_layouts_matched.sql')).toEqual(at);
 });

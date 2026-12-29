@@ -38,7 +38,7 @@
   }
 
   /* ---------- CSV ---------- */
-  /* The headings of Atlas, Hudu, Bitwarden, 1Password, LastPass, KeePass, Chrome, Firefox and Safari. */
+  /* The headings of Atlas, Bitwarden, 1Password, LastPass, KeePass, Chrome, Firefox and Safari. */
   var HEAD = { name: ['name', 'title', 'account', 'item name'], username: ['username', 'user name', 'login_username', 'login name', 'login', 'user', 'email'], password: ['password', 'login_password'], url: ['url', 'login_uri', 'website', 'web site', 'login url', 'uri', 'urls'], notes: ['notes', 'note', 'extra', 'comments', 'description'], folder: ['folder', 'grouping', 'group', 'vault'] };
   F.read = function (text) {
     var rows = A.csv.read(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return { items: [], error: 'No entries were found. The first line has to hold the headings' };

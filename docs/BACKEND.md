@@ -390,7 +390,7 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 ## Everyday work (migration 125)
 
-- **Archive** (called Museum in Hudu, and in the code): `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
+- **Archive** (called `museum` in the code): `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
   older `archived`), are left out of lists, searches, dates, monitoring and the leaked-password check, and come in the workspace as `museum`.
 - **Moving**: `POST /api/records/:type/:id/move {companyId}`. Links that would cross clients are cut; records a connection owns are refused.
 - **Runs** have an assignee and a due date; the assignee gets a mail. `#/tasks` lists what is open.
@@ -408,11 +408,11 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
 - **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
   entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
-- **Hudu import** (`import/hudu.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
+- **Import from another documentation system** (`import/documentation.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
   is kept in memory only and never follows a redirect. `import_links` remembers what became what, so it can be stopped and run again; it adds what is
   missing and overwrites nothing. Users, groups, client logos, process runs, archived VLANs and logs are not copied. Archived records are asked for separately,
-  because Hudu leaves them out otherwise. Its API does not say which rack a thing is in, so that is only known where a client has a single rack.
-  `test/fake-hudu.ts` stands in for Hudu in the tests and follows the API description of a current Hudu.
+  because they are left out otherwise. Its API does not say which rack a thing is in, so that is only known where a client has a single rack.
+  `test/fake-documentation.ts` stands in for the other system in the tests and follows its API description.
 - **Vault**: folders are names on the entries. `POST /api/vault/export` answers with readable passwords, for the owner only.
 
 - **Moving to another client** (`slices/moving.ts`), by hand or because a connection was mapped anew, cuts the links to the old client and ends every

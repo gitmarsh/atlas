@@ -17,7 +17,7 @@ export default function seedAssets({ db, seed, adminUserId }: SeedContext): void
   for (const a of seed.assets) {
     const layoutId = String(a.layout);
     const created = typeof a.created === 'string' ? a.created : now;
-    insAsset.run(String(a.id), String(a.company ?? ''), layoutId, String(a.name ?? ''), created, typeof a.updated === 'string' ? a.updated : created, String(a.createdBy ?? 'HuduBot'));
+    insAsset.run(String(a.id), String(a.company ?? ''), layoutId, String(a.name ?? ''), created, typeof a.updated === 'string' ? a.updated : created, String(a.createdBy ?? 'Atlas'));
     const byLabel = layoutFields.get(layoutId);
     ((a.fields ?? []) as SeedField[]).forEach((f0, i) => {
       const f = f0;
@@ -36,7 +36,7 @@ export default function seedAssets({ db, seed, adminUserId }: SeedContext): void
 
   const insFlag = db.prepare('INSERT INTO flags (id, record_type, record_id, flag_type_id, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (const f of seed.flags) {
-    insFlag.run(String(f.id), String(f.type), String(f.record), String(f.flag), String(f.desc ?? ''), String(f.by ?? 'HuduBot'), typeof f.date === 'string' ? f.date : now);
+    insFlag.run(String(f.id), String(f.type), String(f.record), String(f.flag), String(f.desc ?? ''), String(f.by ?? 'Atlas'), typeof f.date === 'string' ? f.date : now);
   }
 
   const insRecent = db.prepare('INSERT INTO recents (user_id, record_type, record_id, visits, updated_at) VALUES (?, ?, ?, 1, ?)');

@@ -307,7 +307,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -349,7 +349,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -395,7 +395,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -439,7 +439,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -477,7 +477,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -535,7 +535,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -577,7 +577,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -612,7 +612,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -650,7 +650,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -698,7 +698,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -734,7 +734,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -776,7 +776,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -804,7 +804,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -837,7 +837,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": [],
    "rack": {
     "name": "Server Room — Rack A",
@@ -887,7 +887,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -925,7 +925,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -967,7 +967,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -996,7 +996,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -1030,7 +1030,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -1065,7 +1065,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -1103,7 +1103,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   },
   {
@@ -1141,7 +1141,7 @@ window.SEED = {
    ],
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
-   "createdBy": "HuduBot",
+   "createdBy": "Atlas",
    "comments": []
   }
  ],
@@ -1217,7 +1217,7 @@ window.SEED = {
    "company": "exampleco",
    "folder": "IT Procedures & Guides",
    "name": "Employee Offboarding — IT Checklist",
-   "html": "<h2>Immediate Actions (Day of Departure)</h2> <ul> <li>Disable Active Directory / Entra ID account (do <strong>not</strong> delete yet)</li> <li>Reset the user's password to a random string</li> <li>Revoke all active sessions (M365, VPN, SSO apps)</li> <li>Remove from MFA — revoke Authenticator app registration</li> <li>Convert mailbox to shared mailbox and grant access to manager</li> <li>Set email auto-reply: \"This person is no longer with the organization…\"</li> <li>Disable/remove from VPN access</li> <li>Collect hardware: laptop, monitors, phone, badge, keys</li> </ul> <h2>Within 48 Hours</h2> <ul> <li>Transfer OneDrive files to manager or archive</li> <li>Remove user from all distribution lists and Teams channels</li> <li>Reassign any shared calendar ownership</li> <li>Remove from third-party SaaS apps (CRM, project management, etc.)</li> <li>Revoke any API keys or service account credentials the user managed</li> <li>Update asset records in Hudu — mark workstation as available</li> </ul> <h2>Within 30 Days</h2> <ul> <li>Archive or delete the AD account per retention policy</li> <li>Wipe and reimage the returned workstation</li> <li>Remove the M365 license</li> <li>Document any outstanding issues or knowledge transfer gaps</li> </ul>",
+   "html": "<h2>Immediate Actions (Day of Departure)</h2> <ul> <li>Disable Active Directory / Entra ID account (do <strong>not</strong> delete yet)</li> <li>Reset the user's password to a random string</li> <li>Revoke all active sessions (M365, VPN, SSO apps)</li> <li>Remove from MFA — revoke Authenticator app registration</li> <li>Convert mailbox to shared mailbox and grant access to manager</li> <li>Set email auto-reply: \"This person is no longer with the organization…\"</li> <li>Disable/remove from VPN access</li> <li>Collect hardware: laptop, monitors, phone, badge, keys</li> </ul> <h2>Within 48 Hours</h2> <ul> <li>Transfer OneDrive files to manager or archive</li> <li>Remove user from all distribution lists and Teams channels</li> <li>Reassign any shared calendar ownership</li> <li>Remove from third-party SaaS apps (CRM, project management, etc.)</li> <li>Revoke any API keys or service account credentials the user managed</li> <li>Update asset records in Atlas — mark workstation as available</li> </ul> <h2>Within 30 Days</h2> <ul> <li>Archive or delete the AD account per retention policy</li> <li>Wipe and reimage the returned workstation</li> <li>Remove the M365 license</li> <li>Document any outstanding issues or knowledge transfer gaps</li> </ul>",
    "created": "2026-05-30T02:22:00",
    "updated": "2026-05-30T02:22:00",
    "public": false,
@@ -1241,7 +1241,7 @@ window.SEED = {
       "Install line-of-business applications",
       "Configure dual monitor and peripherals",
       "Apply all pending Windows updates",
-      "Register in asset management (Hudu)",
+      "Register in asset management (Atlas)",
       "Image workstation with standard build"
      ]
     },
@@ -1308,7 +1308,7 @@ window.SEED = {
     },
     {
      "name": "Documentation",
-     "desc": "Update Hudu with what was done.",
+     "desc": "Update Atlas with what was done.",
      "subs": [
       "Note any issues encountered and resolution",
       "Update the asset record with current OS version",
@@ -1405,7 +1405,7 @@ window.SEED = {
    "record": "f60e8fa0aa38",
    "flag": "compliance",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1414,7 +1414,7 @@ window.SEED = {
    "record": "b23deacead95",
    "flag": "needs-review",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1423,7 +1423,7 @@ window.SEED = {
    "record": "bc8303d970f8",
    "flag": "break-glass",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1432,7 +1432,7 @@ window.SEED = {
    "record": "f19e7e5078d8",
    "flag": "break-glass",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1441,7 +1441,7 @@ window.SEED = {
    "record": "0b4fa68fe6bf",
    "flag": "critical",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1450,7 +1450,7 @@ window.SEED = {
    "record": "6ed30255b967",
    "flag": "critical",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1459,7 +1459,7 @@ window.SEED = {
    "record": "e49c21908339",
    "flag": "critical",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   },
   {
@@ -1468,7 +1468,7 @@ window.SEED = {
    "record": "b950cad05d1e",
    "flag": "critical",
    "desc": "",
-   "by": "HuduBot",
+   "by": "Atlas",
    "date": "2026-05-30"
   }
  ],
