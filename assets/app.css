@@ -130,12 +130,9 @@ ul { margin: 0; padding: 0; list-style: none; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 
 /* ---------- sign-in ---------- */
-.auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: var(--s5); }
-.auth__card { width: 100%; max-width: 400px; padding: var(--s6); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.auth__brand { display: flex; align-items: center; justify-content: center; gap: var(--s2); margin-bottom: var(--s5); font-size: var(--fs-xl); font-weight: 700; }
-.auth__card h1 { font-size: var(--fs-xl); margin-bottom: var(--s5); }
+.auth__card { width: 100%; }
+.auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
 .auth__links { display: flex; justify-content: space-between; margin-top: var(--s4); font-size: var(--fs-sm); }
-.auth__foot { margin-top: var(--s5); text-align: center; font-size: var(--fs-sm); color: var(--text-muted); }
 .note { margin-top: var(--s4); padding: var(--s3); border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); font-size: var(--fs-sm); color: var(--text-muted); }
 
 /* ---------- header ---------- */

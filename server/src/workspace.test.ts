@@ -11,7 +11,7 @@ describe('workspace, search and dashboard', () => {
     expect(r.statusCode).toBe(200);
     const ws = r.json();
     expect(ws.user.name).toBe('Marshall Hearn');
-    expect(ws.instance).toBe('Ariat Systems');
+    expect(ws.instance).toBe('Atlas');
     expect(ws.flagTypes.map((f: { id: string }) => f.id)).toEqual(['critical', 'needs-review', 'break-glass', 'compliance']);
     expect(ws.flags.length).toBe(8);
     expect(ws.flags[0]).toMatchObject({ type: 'article', record: 'f60e8fa0aa38', flag: 'compliance', by: 'HuduBot' });

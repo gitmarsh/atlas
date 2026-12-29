@@ -44,7 +44,7 @@
     var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? '<a class="menu__item" href="#/a/' + a.id + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
       '<button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
-      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + icon('book', 'icon--lg') + '<span>' + esc(db.instance) + '</span></a>' +
+      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard"><img src="assets/brand/atlas-favicon-dark-64x64.png" alt="" width="28" height="28"><span>' + esc(db.instance) + '</span></a>' +
       '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
@@ -101,21 +101,18 @@
 
   /* ================= sign-in ================= */
   V.login = function (step) {
-    var db = A.db, body;
-    if (step === 'password') {
-      body = '<form id="login-pass"><h1>Sign in to your account</h1>' +
-        '<label class="field"><span>Password</span><input type="password" id="login-password" autocomplete="off" autofocus></label>' +
-        '<button type="submit" class="btn btn--primary btn--block">Sign In</button>' +
-        '<div class="auth__links"><a href="#/login" data-act="demo" data-what="Password recovery">Forgot password?</a><a href="#/login">← Back</a></div>' +
-        '<p class="note"><strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.</p></form>';
+    var db = A.db, pass = step === 'password', sub = pass && A.loginEmail ? A.loginEmail : 'Please sign in to continue', body;
+    if (pass) {
+      body = '<form id="login-pass"><label class="field"><span>Password</span><input type="password" id="login-password" autocomplete="current-password" autofocus></label>' +
+        '<button type="submit" class="btn btn--primary btn--block">Sign In</button><div class="auth__links"><a href="#/login">← Back</a></div>' +
+        '<p class="note">' + (A.remote ? 'Forgot your password? Ask an administrator to set a new one.' : '<strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.') + '</p></form>';
     } else {
-      body = '<form id="login-email"><h1>Sign in to your account</h1>' +
-        '<label class="field"><span>Email</span><input type="email" id="login-mail" autocomplete="off" required autofocus></label>' +
+      body = '<form id="login-email"><label class="field"><span>Email</span><input type="email" id="login-mail" autocomplete="username" required autofocus></label>' +
         '<button type="submit" class="btn btn--primary btn--block">Next</button>' +
-        '<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p></form>';
+        (A.remote ? '' : '<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p>') + '</form>';
     }
-    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand">' + icon('book', 'icon--lg') + esc(db.instance) + '</div>' + body +
-      '<p class="auth__foot">© ' + new Date().getFullYear() + ' - ' + esc(db.instance) + '</p></div></main>' };
+    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand"><img src="assets/brand/atlas-login-logo.webp" width="640" height="280" alt="Atlas by Ariat Systems"></div><h1>Welcome Back</h1><p class="auth__sub">' + esc(sub) + '</p>' + body +
+      '<p class="auth__foot">© ' + new Date().getFullYear() + ' ' + esc(db.instance) + '</p></div></main>' };
   };
 
   /* ================= dashboard ================= */

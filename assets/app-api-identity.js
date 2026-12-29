@@ -1,5 +1,5 @@
 /* Slice A — identity & admin wired to the backend: users, groups, lists, settings (general / security / design),
-   API keys, profile, sign-out and the sign-in copy. Loaded after app-more.js; every hook wraps the previous one and
+   API keys, profile and sign-out. Loaded after app-more.js; every hook wraps the previous one and
    only acts when a server answers (App.remote). Without a server the prototype keeps its local behaviour. */
 (function () {
   'use strict';
@@ -131,19 +131,12 @@
       } });
   }
 
-  /* ================= views: users, API keys and the sign-in copy ================= */
+  /* ================= views: users and API keys ================= */
   var admin0 = V.admin;
   V.admin = function (key) {
     if (remote() && key === 'users') return usersPage();
     if (remote() && key === 'api-keys') return apiKeysPage();
     return admin0(key);
-  };
-  var login0 = V.login;
-  V.login = function (step) {
-    var v = login0(step);
-    if (remote()) v.html = v.html.replace('<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p>', '<p class="note">Sign in with your Atlas account.</p>')
-      .replace('<p class="note"><strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.</p>', '<p class="note">Forgot your password? Ask an administrator to set a new one.</p>');
-    return v;
   };
 
   /* ================= hooks ================= */

@@ -32,7 +32,7 @@ describe('slice A — identity & admin', () => {
   it('serves /api/meta without a session', async () => {
     const r = await t.anon({ method: 'GET', url: '/api/meta' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ instance: 'Ariat Systems', singular: 'Client', plural: 'Clients' });
+    expect(r.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients' });
   });
 
   /* ---------- auth ---------- */
@@ -206,7 +206,7 @@ describe('slice A — identity & admin', () => {
 
   it('reads the seeded settings sections and rejects unknown ones', async () => {
     const general = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/general' });
-    expect(general.json()).toEqual({ instance: 'Ariat Systems', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' });
+    expect(general.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' });
     const security = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/security' });
     expect(security.json()).toMatchObject({ ipControl: false, ips: [], csp: { frame: true, script: true } });
     expect(security.json().frames.length).toBe(12);
@@ -224,7 +224,7 @@ describe('slice A — identity & admin', () => {
     expect(empty.json().error.details.instance).toBeTruthy();
     const week = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { weekStart: 'Friday' } });
     expect(week.statusCode).toBe(400);
-    await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: 'Ariat Systems', singular: 'Client', plural: 'Clients', weekStart: 'Sunday' } });
+    await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday' } });
   });
 
   it('merges partial patches and validates IP / frame / colour rules', async () => {
