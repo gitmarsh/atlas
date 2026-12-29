@@ -30,7 +30,7 @@ export default function seedIdentity({ db, seed, adminUserId }: SeedContext): vo
 
   // Integrations shown as active on the dashboard.
   integrations.forEach((i, n) => {
-    db.prepare('INSERT INTO integrations (id, name, next_run, created_at) VALUES (?, ?, ?, ?)').run(`int-${n + 1}`, i.name, i.next ?? null, now);
+    db.prepare('INSERT INTO integrations (id, name, provider, next_run, created_at) VALUES (?, ?, ?, ?, ?)').run(`int-${n + 1}`, i.name, 'ninjaone', i.next ?? null, now);
   });
 
   // Activity history (actor_user_id only when the actor is the seeded admin).

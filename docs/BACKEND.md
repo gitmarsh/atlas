@@ -83,8 +83,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   accentDark`). Store as JSON in one `settings` table keyed by section.
 - API keys `/api/admin/api-keys` — create returns the key once, store its sha256, install
   `app.apiKeyAuth` in the plugin to accept `X-API-Key`.
-- Integrations `/api/admin/integrations` (seeded from `seed.integrations`, catalog from
-  `seed.SEED_MORE.catalog`), delete only.
+- Integrations — see "Integrations (core eight)" below.
 - Labels/lists `/api/admin/lists` (from `seed.SEED_MORE.lists`).
 - Activity `GET /api/activity?action=&type=&companyId=&q=` -> `{items}` newest first.
 - Implemented additions: `PUT /api/auth/profile {name}`; `POST /api/admin/users/:id/password {password}` (sets an
@@ -176,6 +175,37 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `draw` stay `0` until assets carry power data.
 - Numbers (`utilization`, `runs`, `complete`, `assigned`…) are numbers in JSON, not the prototype's `"10%"`
   strings.
+
+## Integrations (core eight)
+
+The eight integrations the product needs first are `datto-bcdr`, `slide-bcdr`, `meraki`,
+`microsoft-365`, `azure`, `ninjaone`, `pax8`, `bitwarden`. They are defined in
+`server/src/integrations/providers.ts` (auth fields, syncs, what each sync maps to, docs link) and
+implemented by adapters in `server/src/integrations/adapters/`. Other catalogue entries from the
+prototype stay listed as *planned*.
+
+Model (`011_integrations.sql`):
+
+- `integrations` — one connection: provider, optional `company_id` (one client or whole workspace),
+  `status` (active | paused | error), `config` JSON (non-secret, e.g. `baseUrl`, `orgId`), `credentials`
+  (AES-256-GCM encrypted with the same key as passwords — `src/slices/crypto.ts`), `schedule`
+  (hourly | daily | manual), `last_run_at`, `last_error`.
+- `integration_runs` — one row per sync attempt: sync key, status, counts, error.
+- `integration_objects` — raw records pulled from the provider, keyed by `(integration, kind,
+  external_id)`, re-seen on every run. **Mapping** objects into companies / assets / passwords is a
+  separate step (next phase) so a sync is always safe to run.
+
+Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/admin/integrations`,
+`GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
+`status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
+Responses never include credentials (`hasCredentials`, `missingCredentials` instead). Sync runs are
+synchronous in phase 1 (manual trigger); the scheduler, object mapping and paging past the first
+page are the next step.
+
+Adapter status: Meraki, Microsoft 365 and Azure follow the documented public APIs. NinjaOne, Pax8,
+Bitwarden, Datto and Slide follow the published shapes but need a live tenant to confirm paths,
+scopes and region base URLs (`config.baseUrl` overrides the default; Datto / Slide also accept
+`*Path` overrides). Each adapter's comment says what to verify.
 
 ## Not in phase 1 (integrate after the slices land)
 
