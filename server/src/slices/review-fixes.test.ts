@@ -210,7 +210,7 @@ it('does not run a migration again because its file has a new name', () => {
 
 it('names the version of the page with every answer, so an open tab notices an update', async () => {
   const app = await buildApp({ dbPath: ':memory:', seed: false });
-  const seen = (await Promise.all(['/api/health', '/api/workspace'].map((u) => app.inject(u)))).map((r) => r.headers['x-atlas-version']);
+  const seen = (await Promise.all(['/api/health', '/index.html'].map((u) => app.inject(u)))).map((r) => r.headers['x-atlas-version']);
   expect(seen[0]).toMatch(/^[0-9a-f]{12}$/);
   expect(seen[1]).toBe(seen[0]);
   await app.close();

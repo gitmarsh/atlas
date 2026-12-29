@@ -3,7 +3,7 @@
   'use strict';
   var box = document.getElementById('article');
   function node(tag, text, cls) { var n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; }
-  function get(url) { return fetch(url, { credentials: 'omit' }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error && d.error.message || 'Something went wrong'); return d; }); }); }
+  function get(url) { return fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error && d.error.message || 'Something went wrong'); return d; }); }); }
   get('/api/meta').then(function (m) {
     var b = document.getElementById('brand');
     if (m.branding && m.branding.signin) { var i = document.createElement('img'); i.src = m.branding.signin; i.alt = m.instance; b.appendChild(i); } else b.textContent = m.instance;

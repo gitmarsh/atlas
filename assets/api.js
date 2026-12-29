@@ -16,8 +16,8 @@
   /* The server names the version of the page with every answer. When that changes, this tab still runs the old one. */
   var running = '';
   function versionOf(r) { var v = r.headers.get('X-Atlas-Version'); if (!v || v === running) return; if (!running) { running = v; return; } if (Api.outdated !== v) { Api.outdated = v; App.updated(); } }
-  /* Asked without the cookie, so that it does not count as activity and keep a session alive. */
-  Api.checkVersion = function () { if (running && !Api.outdated && !document.hidden) fetch('/api/health', { credentials: 'omit' }).then(versionOf, function () {}); };
+  /* Asks for the page, not for data: that does not count as activity, which would keep a session alive. */
+  Api.checkVersion = function () { if (running && !Api.outdated && !document.hidden) fetch('/index.html', { method: 'HEAD', cache: 'no-store' }).then(versionOf, function () {}); };
   document.addEventListener('visibilitychange', Api.checkVersion); setInterval(Api.checkVersion, 300000);
   /* How many requests are under way, and what waits for the last of them. */
   Api.active = 0; var waiting = [];

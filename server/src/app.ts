@@ -97,7 +97,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     reply.header('X-Content-Type-Options', 'nosniff');
     if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');
     // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
-    if (opts.serveStatic !== false && req.url.startsWith('/api/')) reply.header('X-Atlas-Version', pageVersion(WEB));
+    if (opts.serveStatic !== false && (req.url.startsWith('/api/') || PAGES.has(req.url.split('?')[0]!))) reply.header('X-Atlas-Version', pageVersion(WEB));
     if (!PAGES.has(req.url.split('?')[0]!)) return;
     const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);

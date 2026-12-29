@@ -123,9 +123,9 @@
         if (!body.fields.length) { A.toast('Choose at least one field'); return false; }
         Api.try(Api.post('/api/passwords/' + enc(p.id) + '/links', body), null).then(function (r) {
           if (!r) return;
-          var url = location.origin + r.path;
+          var url = A.address() + r.path;
           links[p.id] = [r].concat(links[p.id] || []); A.closeModal(); A.render();
-          A.modal({ title: 'Link created', cancel: 'Done', body: '<p>Copy the link now. Atlas cannot show it again.</p><p class="mono" style="overflow-wrap:anywhere;margin:12px 0">' + esc(url) + '</p><button type="button" class="btn btn--primary" data-act="copy" data-text="' + esc(url) + '">' + icon('copy', 'icon--sm') + 'Copy link</button>' });
+          A.modal({ title: 'Link created', cancel: 'Done', body: '<p>Copy the link now. Atlas cannot show it again.</p><p class="mono" style="overflow-wrap:anywhere;margin:12px 0">' + esc(url) + '</p><button type="button" class="btn btn--primary" data-act="copy" data-text="' + esc(url) + '">' + icon('copy', 'icon--sm') + 'Copy link</button>' + A.addressNote() });
         });
         return false;
       } });

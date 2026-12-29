@@ -6,11 +6,12 @@
   var LABEL = { username: 'Username', password: 'Password', url: 'URL', notes: 'Notes', otp: 'One-time code' };
   function node(tag, text, attrs) { var n = document.createElement(tag); if (text) n.textContent = text; Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); }); return n; }
   function put() { box.textContent = ''; Array.prototype.forEach.call(arguments, function (n) { if (n) box.appendChild(n); }); }
+  /* With cookies: Atlas needs none here, but a sign-in page in front of it does. */
   function call(path, body) {
-    return fetch('/api/public/' + (/^n\./.test(token) ? 'note' : 'link') + path, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) })
-      .then(function (r) { return r.json().then(function (d) { if (!r.ok) { var e = d.error || {}; throw new Error((e.details && e.details[Object.keys(e.details)[0]]) || e.message || 'Something went wrong'); } return d; }); });
+    return fetch('/api/public/' + (/^n\./.test(token) ? 'note' : 'link') + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) })
+      .then(function (r) { return r.json().catch(function () { throw new Error('Atlas cannot be reached from here. There may be a sign-in in front of it'); }).then(function (d) { if (!r.ok) { var e = d.error || {}; throw new Error((e.details && e.details[Object.keys(e.details)[0]]) || e.message || 'Something went wrong'); } return d; }); });
   }
-  function failed(e) { put(node('h1', 'This link does not work'), node('p', e.message + '. Ask the person who sent it for a new one.')); }
+  function failed(e) { put(node('h1', 'This link does not work'), node('p', e.message + '. Ask the person who sent it' + (/reached/.test(e.message) ? '.' : ' for a new one.'))); }
   function button(text, act) { var b = node('button', text, { type: 'button', class: 'btn btn--primary' }); b.onclick = act; return b; }
   function until(iso) { return new Date(iso).toLocaleString(); }
   function say(m) { return m ? node('blockquote', m, { class: 'share__msg' }) : null; }
