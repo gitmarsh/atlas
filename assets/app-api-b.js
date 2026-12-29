@@ -11,7 +11,6 @@
   function upsert(list, row) { for (var i = 0; i < list.length; i++) if (list[i].id === row.id) { list[i] = row; return; } list.push(row); }
   function without(list, ids) { return list.filter(function (r) { return ids.indexOf(r.id) < 0; }); }
   function note(text) { return '<p class="note">' + esc(text) + '</p>'; }
-  var SAVED = 'Saved on the server.';
 
   /* ---------- companies ---------- */
   var COMPANY_KEYS = ['name', 'type', 'idNumber', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'website', 'nickname', 'address2', 'country'];
@@ -59,8 +58,14 @@
     return false;
   };
   B.flagDel = function (id) {
-    Api.try(Api.del('/api/flags/' + id).then(function () { A.db.flags = A.db.flags.filter(function (f) { return f.id !== id; }); }), 'Flag removed').then(function () { A.render(); });
+    var f = find(A.db.flags, id); if (!f) return;
+    Api.try(Api.del('/api/flags/' + id).then(function () { return true; }), null).then(function (ok) {
+      if (!ok) return; A.db.flags = A.db.flags.filter(function (x) { return x.id !== id; }); A.render(); undoFlag(f);
+    });
   };
+  function undoFlag(f) {
+    A.toast('Flag removed', { undo: function () { Api.try(Api.post('/api/flags', { type: f.type, recordId: f.record, flagTypeId: f.flag, description: f.desc || '' }), 'The flag is back').then(function (x) { if (x) reload(); }); } });
+  }
 
   /* ---------- assets ---------- */
   B.assetForm = function (a, layoutId, cid) {
@@ -74,13 +79,13 @@
       if (r.h) { body += '<h3 style="margin:16px 0 8px">' + esc(r.h) + '</h3>'; return; }
       body += A.fieldInput(r.f, 'f' + i, cur[r.f.label], n ? cid : a.company);
     });
-    A.modal({ again: n, title: n ? 'New ' + l.name : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body + note(SAVED),
+    A.modal({ again: n, title: n ? 'New ' + A.singular(l) : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body,
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var fields = rows.map(function (r, i) { return r.f ? A.fieldAnswer(r.f, 'f' + i, d) : null; }).filter(Boolean);
         var payload = n ? { layoutId: l.id, name: d.name.trim(), fields: fields } : { name: d.name.trim(), fields: fields };
         var p = n ? Api.post('/api/companies/' + cid + '/assets', payload) : Api.put('/api/assets/' + a.id, payload);
-        Api.try(p, n ? l.name + ' created' : 'Asset saved').then(function (row) {
+        Api.try(p, n ? A.singular(l) + ' created' : 'Asset saved').then(function (row) {
           if (!row) return;
           if (n) { A.closeModal(); if (A.oneMore(function () { B.assetForm(null, layoutId, cid); })) return; A.db.assets.push(row); location.hash = '#/a/' + row.id; }
           else { upsert(A.db.assets, row); A.closeModal(); A.render(); }
@@ -90,7 +95,7 @@
   };
   B.commentForm = function (id) {
     var a = A.asset(id); if (!a) return;
-    A.modal({ title: 'New comment', submit: 'Add', body: A.field('Comment', 'text', '', { type: 'textarea', required: true }) + note(SAVED),
+    A.modal({ title: 'New comment', submit: 'Add', body: A.field('Comment', 'text', '', { type: 'textarea', required: true }),
       onSubmit: function (f) {
         if (!f.text.trim()) return false;
         Api.try(Api.post('/api/assets/' + id + '/comments', { text: f.text.trim() }), 'Comment added').then(function (r) {
@@ -105,7 +110,7 @@
   B.flagForm = function (type, id) {
     var i = A.info(type, id); if (!i) return;
     A.modal({ title: 'Flag ' + i.name, submit: 'Add flag',
-      body: A.field('Flag', 'flag', A.db.flagTypes[0].id, { type: 'select', options: A.db.flagTypes.map(function (f) { return [f.id, f.name]; }) }) + A.field('Description', 'desc', '', { type: 'textarea' }) + note(SAVED),
+      body: A.field('Flag', 'flag', A.db.flagTypes[0].id, { type: 'select', options: A.db.flagTypes.map(function (f) { return [f.id, f.name]; }) }) + A.field('Description', 'desc', '', { type: 'textarea' }),
       onSubmit: function (d) {
         Api.try(Api.post('/api/flags', { type: type, recordId: id, flagTypeId: d.flag, description: d.desc.trim() }), 'Flag added').then(function (f) {
           if (!f) return;
@@ -130,34 +135,17 @@
     if (remote()) Api.post('/api/recents', { type: type, id: id }).catch(function () {});
     return out;
   };
-  var DEL = { company: '/api/companies/', asset: '/api/assets/' };
-  var removeRecord0 = A.removeRecord;
-  A.removeRecord = function (type, id) {
-    if (!remote() || !DEL[type]) return removeRecord0(type, id);
-    removeRecord0(type, id); /* the page behind the dialog is right at once; the reload below confirms it */
-    Api.try(Api.del(DEL[type] + id).then(function () { return A.loadRemote(); }), type === 'company' ? W('Client deleted') : 'Deleted').then(function () { A.render(); });
-  };
-
   /* ---------- relations (related items) ---------- */
   function same(x, type, id) { return x.type === type && x.id === id; }
   function relAdd(type, id) {
-    var db = A.db, have = db.relations.map(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean), opts = [];
-    [['company', db.companies], ['asset', db.assets], ['password', db.passwords || []], ['article', db.articles || []]].forEach(function (g) {
-      g[1].forEach(function (r) {
-        if (same({ type: g[0], id: r.id }, type, id) || have.some(function (h) { return same(h, g[0], r.id); })) return;
-        var i = A.info(g[0], r.id); if (i) opts.push([g[0] + '|' + r.id, i.name + ' — ' + (i.kind || g[0].charAt(0).toUpperCase() + g[0].slice(1))]);
-      });
-    });
-    if (!opts.length) { A.toast('Everything is already linked to this record'); return; }
-    A.modal({ title: 'Add related item', submit: 'Link', body: A.field('Record', 'target', opts[0][0], { type: 'select', options: opts }) + note('The link shows on both records.'),
-      onSubmit: function (d) {
-        var p = d.target.split('|'), b = { type: p[0], id: p.slice(1).join('|') };
+    var db = A.db, me = A.info(type, id), have = db.relations.map(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean);
+    A.pickRecord({ title: 'Link to ' + (me ? me.name : 'this record'), submit: 'Link', note: 'The link shows on both records.', types: ['company', 'asset', 'password', 'article', 'process', 'website', 'network', 'rack'], company: type === 'company' ? id : me && me.rec.company,
+      skip: function (t, x) { return same({ type: t, id: x }, type, id) || have.some(function (h) { return same(h, t, x); }); },
+      done: function (b) {
         Api.try(Api.post('/api/relations', { a: { type: type, id: id }, b: b }), 'Linked').then(function (r) {
           if (!r || !r.item) return;
-          db.relations = db.relations || []; db.relations.push({ id: r.item.id, a: { type: type, id: id }, b: b });
-          A.closeModal(); A.render();
+          db.relations.push({ id: r.item.id, a: { type: type, id: id }, b: b }); A.closeModal(); A.render();
         });
-        return false;
       } });
   }
   function relDel(type, id, otype, oid) {
@@ -205,7 +193,7 @@
     });
   }
   B.importModal = function () {
-    var db = A.db, kinds = [['companies', 'Companies']].concat(db.layouts.map(function (l) { return [l.id, l.name]; })).concat([['articles', 'Articles'], ['passwords', 'Passwords (no secret values)']]);
+    var db = A.db, kinds = [['companies', W('Clients')]].concat(db.layouts.map(function (l) { return [l.id, l.name]; })).concat([['articles', 'Articles'], ['passwords', 'Passwords (no secret values)']]);
     A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
       A.field(W('Client (not used for Companies)'), 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
       A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + note('Download a template from the page behind this dialog to get the expected header row. Rows go straight to the server.'),
@@ -232,11 +220,11 @@
     var n = !l; l = l || { icon: 'circle', fields: [] };
     A.modal({ title: n ? 'New Asset Layout' : 'Edit ' + l.name, submit: n ? 'Create' : 'Save', body:
       A.field('Name', 'name', l.name, { required: true }) +
-      A.field('Description', 'desc', l.desc) + iconPicker(l.icon) +
+      A.field('Description', 'desc', l.desc) + '<label class="field"><span>Name of a single one</span><input type="text" name="singular" maxlength="60" value="' + esc(l.singular || '') + '" placeholder="' + esc(l.name ? A.singular(l) : 'Firewall') + '"></label><label class="field"><span>Group in the sidebar</span><input type="text" name="category" maxlength="40" list="layout-groups" value="' + esc(l.category || '') + '"><datalist id="layout-groups">' + A.layoutGroups().map(function (x) { return '<option value="' + esc(x[0]) + '">'; }).join('') + '</datalist></label>' + iconPicker(l.icon) +
       A.layoutFieldsEditor(l), wide: true,
       onSubmit: function (d) {
-        var r; try { r = A.readLayoutFields(l.fields); } catch (e) { A.toast(e.message); return false; }
-        var body = { name: d.name.trim(), icon: d.icon, desc: d.desc.trim(), listColumns: r.cols, fields: r.fields };
+        var r; try { r = A.readLayoutFields(l.fields); } catch (e) { A.showErrors(e); return false; }
+        var body = { name: d.name.trim(), icon: d.icon, desc: d.desc.trim(), singular: d.singular.trim(), category: d.category.trim(), listColumns: r.cols, fields: r.fields };
         if (!body.name) return false;
         var p = n ? Api.post('/api/admin/asset-layouts', body) : Api.put('/api/admin/asset-layouts/' + l.id, body);
         Api.try(p, n ? 'Layout created' : 'Layout saved').then(function (row) {

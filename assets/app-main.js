@@ -71,8 +71,12 @@
     if (navigated) { window.scrollTo(0, 0); var af = root.querySelector('[autofocus]'); if (af) af.focus(); else if (!document.getElementById('modal-form') && !view.bare) { var h = root.querySelector('main h1') || document.getElementById('main'); h.tabIndex = -1; h.focus({ preventScroll: true }); } }
     else if (key && !fid) A.refocus(key);
     else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
-    navigated = false;
+    navigated = false; widths();
   };
+  /* Tables that do not fit scroll sideways, and only those. */
+  function widths() { [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) { w.classList.remove('is-wide'); var t = w.firstElementChild; if (t && t.offsetWidth > w.clientWidth + 1) w.classList.add('is-wide'); }); }
+  window.addEventListener('resize', widths);
+  window.addEventListener('scroll', function () { if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 
   /* ---------- menus and header search ---------- */
   function closeMenus() {
@@ -84,16 +88,37 @@
   function toggleMenu(btn) {
     var m = document.getElementById('menu-' + btn.getAttribute('data-menu')); if (!m) return;
     var open = m.hidden; closeMenus();
-    if (open) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+    if (!open) return;
+    m.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    /* In a table that scrolls the menu would be cut off, so it floats above the page. */
+    if (btn.closest('.table-wrap')) { var at = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1, h = m.offsetHeight * z, up = at.bottom + h > innerHeight; m.style.cssText = 'position:fixed;left:auto;right:' + (document.documentElement.clientWidth - at.right) / z + 'px;top:' + (up ? Math.max(8, at.top - h - 6) : at.bottom + 6) / z + 'px'; }
+    var f = m.querySelector('[data-act="menu-filter"]'); if (f) { f.value = ''; narrow(f); f.focus(); }
+  }
+  /* Only what matches stays in a long menu; Enter takes the first, the arrows go through them. */
+  function narrow(f) {
+    var q = f.value.trim().toLowerCase(), m = f.closest('.menu');
+    [].forEach.call(m.querySelectorAll('.menu__item'), function (x) { x.hidden = q && x.textContent.toLowerCase().indexOf(q) < 0; });
+    [].forEach.call(m.querySelectorAll('.menu__part'), function (p) { p.hidden = !p.querySelector('.menu__item:not([hidden])'); });
+  }
+  function menuKey(e) {
+    var m = e.target.closest && e.target.closest('.menu'); if (!m || ['ArrowDown', 'ArrowUp', 'Enter'].indexOf(e.key) < 0) return false;
+    var items = [].filter.call(m.querySelectorAll('.menu__item'), function (x) { return x.offsetParent && x.tagName !== 'DIV' && x.tagName !== 'LABEL'; }), at = items.indexOf(document.activeElement);
+    if (e.key === 'Enter') { if (e.target.getAttribute('data-act') !== 'menu-filter' || !items[0]) return false; e.preventDefault(); items[0].click(); return true; }
+    if (!items.length) return false;
+    e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); return true;
   }
   function panel() { return document.getElementById('hpanel'); }
-  function openSearch() { var p = panel(); if (!p) return; p.innerHTML = V.searchPanel(); p.hidden = false; UI.search.idx = -1; }
-  function closeSearch() { var p = panel(); if (p) p.hidden = true; }
+  function box(open, active) { var q = document.getElementById('hq'); if (!q) return; q.setAttribute('aria-expanded', String(open)); if (active) q.setAttribute('aria-activedescendant', active); else q.removeAttribute('aria-activedescendant'); }
+  function openSearch() { var p = panel(); if (!p) return; p.innerHTML = V.searchPanel(); p.hidden = false; UI.search.idx = -1; box(true); }
+  function closeSearch() { var p = panel(); if (p) p.hidden = true; box(false); }
+  /* The search page starts with the kind that was asked for, or the first one that has something. */
+  function advanced(kind) { UI.adv.q = UI.search.q; UI.adv.picked = !!kind; if (kind) UI.adv.tab = kind; }
   function moveSearch(d) {
     var p = panel(); if (!p || p.hidden) return;
-    var items = p.querySelectorAll('.search-panel__body .menu__item'); if (!items.length) return;
+    var items = p.querySelectorAll('.search-panel__body [role=option]'); if (!items.length) return;
     UI.search.idx = (UI.search.idx + d + items.length) % items.length;
-    for (var i = 0; i < items.length; i++) items[i].classList.toggle('is-active', i === UI.search.idx);
+    for (var i = 0; i < items.length; i++) { items[i].classList.toggle('is-active', i === UI.search.idx); items[i].setAttribute('aria-selected', String(i === UI.search.idx)); }
+    box(true, items[UI.search.idx].id);
     items[UI.search.idx].scrollIntoView({ block: 'nearest' });
   }
 
@@ -208,6 +233,7 @@
   }
   function deleteRecord(type, id) {
     var i = A.info(type, id); if (!i) return;
+    if (A.remote) return A.askDelete(type, [id], parentHash(i));
     A.confirm('Permanent delete', 'Delete “' + i.name + '”? ' + (A.remote ? 'This cannot be undone.' : 'This removes it from the prototype data in this browser.'), 'Delete', function () {
       var back = parentHash(i);
       if (type === 'company') ['assets', 'passwords', 'articles', 'processes', 'websites', 'networks', 'racks', 'photos'].forEach(function (k) { A.db[k] = A.db[k].filter(function (r) { return r.company !== id; }); });
@@ -230,6 +256,7 @@
     if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
     if (act === 'archive-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = true; }); A.toast(ids.length + ' archived'); return done(); }
     if (!/^(simple-)?del/.test(act)) { st.sel = {}; if (A.extraBulk) A.extraBulk(act, ids); return; } /* only deleting asks first */
+    if (A.remote && act.indexOf('del:') === 0) return A.askDelete(act.slice(4), ids);
     A.confirm('Delete ' + ids.length + ' selected', A.remote ? 'This cannot be undone.' : 'This removes the selected items from the prototype data in this browser.', 'Delete', function () {
       if (act === 'del-flags') db.flags = db.flags.filter(function (f) { return ids.indexOf(f.id) < 0; });
       else if (act === 'del-vault') db.vault = db.vault.filter(function (v) { return ids.indexOf(v.id) < 0; });
@@ -241,6 +268,7 @@
 
   /* A text that is cut off shows itself in full when pointed at. */
   document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest && e.target.closest('button[aria-label], a[aria-label]'); if (b && !b.title && !b.textContent.trim()) b.title = b.getAttribute('aria-label');
     var t = e.target.closest && e.target.closest('.name, .rows .t, .rows .s, .clip, .recents__row span, .grow, .folders span');
     if (t && t.scrollWidth > t.clientWidth + 1) t.title = t.textContent.trim(); else if (t && t.title === t.textContent.trim()) t.removeAttribute('title');
   });
@@ -265,18 +293,19 @@
       case 'shortcuts': closeMenus(); shortcuts(); break;
       case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
       case 's-chip': UI.search[d('key')] = !UI.search[d('key')]; if (!A.remote && d('key') === 'museum' && UI.search.museum) A.toast('The museum holds no archived records in this prototype.'); openSearch(); break;
-      case 's-adv': UI.adv.q = UI.search.q; closeSearch(); break;
+      case 's-adv': advanced(d('key') || UI.search.scope); closeSearch(); break;
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
       case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
       case 'skip': document.getElementById('main').focus(); break;
+      case 'modal-extra': if (A.modalExtra) A.modalExtra(); break;
       case 'modal-keep': A.keepModal(); break;
       case 'modal-drop': A.closeModal(); break;
       case 'toast-close': A.hideToast(); break;
       case 'toast-undo': A.undoToast(); break;
       case 'side-open': UI.sideOpen = !UI.sideOpen; A.render(); break; /* phones: the sidebar folds away */
       case 'aside-toggle': db.prefs.asideHidden = !db.prefs.asideHidden; A.save(); A.render(); break;
-      case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
+      case 'show-empty': db.prefs.showEmpty = !db.prefs.showEmpty; A.save(); A.render(); break;
       case 'fav': closeMenus(); favorite(d('type'), d('id')); break;
       case 'flag-add': flagForm(d('type'), d('id')); break;
       case 'flag-del':
@@ -313,8 +342,8 @@
       case 't-goto': A.tstate(d('table')).page = +d('key'); A.render(); break;
       case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
       case 't-bulk': bulk(d('table'), d('key')); break;
-      case 'adv-tab': UI.adv.tab = d('key'); A.render(); break;
-      case 'adv-clear': UI.adv.comp = false; UI.adv.layout = ''; UI.adv.ctype = ''; A.render(); break;
+      case 'adv-tab': UI.adv.tab = d('key'); UI.adv.picked = true; A.render(); break;
+      case 'adv-clear': UI.adv.layout = ''; UI.adv.ctype = ''; A.render(); break;
       default: if (A.extraClick) A.extraClick(act, el, e);
     }
   }
@@ -329,6 +358,7 @@
         if (!el.checked) hidden.push(k);
         db.prefs.cols[t] = hidden; A.save(); A.render(); break;
       case 't-filter': st.filters[k] = el.value; A.render(); break;
+      case 't-compact': db.prefs.compact = el.checked; A.save(); A.render(); break;
       case 't-size': db.prefs.pageSize = +el.value; A.save(); A.render(); break;
       case 't-row': st.sel[k] = el.checked; A.render(); break;
       case 't-all':
@@ -338,7 +368,6 @@
       case 'proc-task':
         var p = A.find(db.processes, el.getAttribute('data-id')); if (!p) break;
         p.done = p.done || {}; p.done[k] = el.checked; A.save(); A.render(); break;
-      case 'adv-comp': UI.adv.comp = el.checked; A.render(); break;
       case 'adv-ctype': UI.adv.ctype = el.value; A.render(); break;
       case 'adv-layout': UI.adv.layout = el.value; if (el.value) UI.adv.tab = 'asset'; A.render(); break;
       case 'demo-check': el.checked = false; A.demo(el.getAttribute('data-what')); break;
@@ -350,8 +379,9 @@
     if (el.id === 'hq') { UI.search.q = el.value; openSearch(); return; }
     var act = el.getAttribute && el.getAttribute('data-act');
     var bad = el.getAttribute('aria-invalid') && el.closest('form'); if (bad) A.clearErrors(el.closest('.field') || bad);
+    if (act === 'menu-filter') { narrow(el); return; }
     if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
-    else if (act === 'adv-q') { UI.adv.q = el.value; A.render(); }
+    else if (act === 'adv-q') { UI.adv.q = el.value; UI.adv.picked = false; A.render(); }
     else if (act && A.extraInput) A.extraInput(act, el);
   }
   function onSubmit(e) {
@@ -370,9 +400,10 @@
   }
   function onKey(e) {
     var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName), modal = document.getElementById('modal-form');
+    if (menuKey(e)) return;
     if (e.key === 'Escape') {
       if (modal) { A.leaveModal(); return; }
-      closeMenus(); closeSearch(); if (ae && ae.id === 'hq') ae.blur(); return;
+      var openMenu = document.querySelector('[data-menu][aria-expanded="true"]'); closeMenus(); closeSearch(); if (openMenu) openMenu.focus(); return;
     }
     if (ae && ae.id === 'hq') {
       if (e.key === 'ArrowDown') { e.preventDefault(); moveSearch(1); }
@@ -381,7 +412,7 @@
         e.preventDefault();
         var cur = document.querySelector('#hpanel .menu__item.is-active');
         if (cur) { closeSearch(); location.hash = cur.getAttribute('href'); }
-        else if (UI.search.q.trim()) { UI.adv.q = UI.search.q; closeSearch(); location.hash = '#/search'; }
+        else if (UI.search.q.trim()) { advanced(UI.search.scope); closeSearch(); location.hash = '#/search'; }
       }
       return;
     }

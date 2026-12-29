@@ -74,8 +74,12 @@
   }
 
   /* ================= clients: logo and texts ================= */
-  A.logoTile = function (c, cls) { return '<span class="logo-tile ' + (cls || '') + (c.logo ? ' logo-tile--img' : '') + '">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="">' : esc((c.name || '?').charAt(0))) + '</span>'; };
-  A.logoPick = function (c) { return '<div class="field"><span>Logo</span><div class="btn-group" style="align-items:center">' + (c.id ? A.logoTile(c) : '') + '<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/gif">' + (c.logo ? '<label class="check"><input type="checkbox" name="logoGone">Remove it</label>' : '') + '</div></div>'; };
+  /* Without a logo: two letters on a colour of its own, always the same one, so that a client is known at a glance. */
+  A.logoTile = function (c, cls) {
+    var h = 0, n = c.name || '?'; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+    return '<span class="logo-tile ' + (cls || '') + (c.logo ? ' logo-tile--img' : ' logo-tile--own" style="--h:' + h) + '" aria-hidden="true">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="">' : esc(A.initials(n))) + '</span>';
+  };
+  A.logoPick = function (c) { return '<div class="field"><span>Logo</span><div class="btn-group" style="align-items:center">' + (c.id ? A.logoTile(c) : '') + '<input type="file" id="logo-file" aria-label="Logo, a picture file" accept="image/png,image/jpeg,image/webp,image/gif">' + (c.logo ? '<label class="check"><input type="checkbox" name="logoGone">Remove it</label>' : '') + '</div></div>'; };
   /* After the client itself was saved: sends or removes the logo, if the form asked for it. */
   A.logoSend = function (cid, file, gone) {
     if (file) return A.shrinkImage(file, 512).then(function (b) { return Api.upload('PUT', '/api/companies/' + enc(cid) + '/logo', b); });

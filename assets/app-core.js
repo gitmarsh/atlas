@@ -22,13 +22,16 @@
      Record edits go through Api.* (assets/api.js); App.save() only persists local preferences now. */
   App.loadRemote = function () {
     return Api.get('/api/workspace', { noRedirect: true }).then(function (ws) {
-      var prefs = App.db && App.db.prefs;
-      App.db = ws; App.db.prefs = prefs || App.db.prefs || {};
+      var mine = App.db && App.db.prefs, same = App.db && App.db.user && App.db.user.id === ws.user.id; /* a change still on its way to the server counts */
+      App.db = ws; if (same && mine) App.db.prefs = mine; else if (!ws.prefsSaved && mine && mine.theme) App.db.prefs.theme = mine.theme;
       App.save = App.savePrefs;
       return true;
     }, function () { return false; });
   };
-  App.savePrefs = function () { try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs })); } catch (e) {} };
+  var prefsLater = null;
+  App.savePrefs = function () {
+    clearTimeout(prefsLater); prefsLater = setTimeout(function () { if (App.signedIn()) Api.request('PUT', '/api/auth/prefs', { prefs: App.db.prefs }, { noRedirect: true }).catch(function () {}); }, 1500);
+    try { localStorage.setItem(KEY, JSON.stringify({ prefs: App.db.prefs })); } catch (e) {} };
   App.signedIn = function () {
     try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
   };
@@ -76,15 +79,17 @@
   App.ago = function (iso) {
     var s = (Date.now() - when(iso).getTime()) / 1000;
     if (isNaN(s)) return '';
-    if (s < 60) return 'less than a minute ago';
-    var units = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    var units = [[3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
     for (var i = units.length - 1; i >= 0; i--) {
       if (s >= units[i][0]) { var n = Math.floor(s / units[i][0]); return n + ' ' + units[i][1] + (n === 1 ? '' : 's') + ' ago'; }
     }
     return '';
   };
   App.daysUntil = function (iso) { var now = new Date(); return Math.round((when(iso).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000); };
-  App.daysLabel = function (iso) { var n = App.daysUntil(iso); return n >= 0 ? n + ' days from now' : Math.abs(n) + ' days ago'; };
+  App.daysLabel = function (iso) { var n = App.daysUntil(iso), d = Math.abs(n) + (Math.abs(n) === 1 ? ' day' : ' days'); return n < 0 ? 'Overdue by ' + d : n === 0 ? 'Today' : 'in ' + d; };
+  App.daysHtml = function (iso) { var n = App.daysUntil(iso); return '<span class="' + (n < 0 ? 'overdue' : n <= 30 ? 'soon' : 'muted') + '">' + App.daysLabel(iso) + '</span>'; };
   App.initials = function (name) { return String(name || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); };
   App.find = function (list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };
 
@@ -171,10 +176,17 @@
   /* Password access of the signed-in user; the server enforces it, this only decides what the page offers. */
   App.canUsePasswords = function (cid) { var a = App.db.passwordAccess; return !App.remote || a === 'all' || (a || []).indexOf(cid) >= 0; };
   App.isAdmin = function () { return !App.remote || App.db.user.role === 'admin'; };
+  /* One record of a layout: "Firewall" for "Firewalls". An administrator can set it; this is the guess without. */
+  App.singular = function (l) {
+    if (l.singular) return l.singular;
+    if (/\/|&/.test(l.name)) return l.name;
+    var one = function (w) { return /^people$/i.test(w) ? 'Person' : /(ss|us|is|as)$/i.test(w) || w === w.toUpperCase() || w.length < 4 ? w : /ies$/i.test(w) ? w.replace(/ies$/i, 'y') : /(ch|sh|x|ss)es$/i.test(w) ? w.replace(/es$/i, '') : w.replace(/s$/i, ''); };
+    return / for /.test(l.name) ? l.name.replace(/^\S+/, one) : l.name.replace(/\S+$/, one);
+  };
   App.layout = function (id) { return App.find(App.db.layouts, id); };
   App.asset = function (id) { return App.find(App.db.assets, id); };
   App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };
-  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites' };
+  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks' };
   App.info = function (type, id) {
     var list = App.db[COLL[type]]; if (!list) return null;
     var r = App.find(list, id); if (!r) return null;
@@ -184,8 +196,10 @@
     else if (type === 'asset') { var l = App.layout(r.layout); o.icon = l ? l.icon : 'circle'; o.href = '#/a/' + id; o.kind = l ? l.name : 'Asset'; }
     else if (type === 'password') { o.icon = 'key'; o.href = '#/passwords/' + id; }
     else if (type === 'article') { o.icon = 'book'; o.href = '#/kba/' + id; }
-    else if (type === 'process') { o.icon = 'check'; o.href = '#/c/' + r.company + '/processes'; }
-    else if (type === 'website') { o.icon = 'globe'; o.href = '#/c/' + r.company + '/websites'; }
+    else if (type === 'process') { o.icon = 'check'; o.href = '#/processes/' + id; }
+    else if (type === 'website') { o.icon = 'globe'; o.href = '#/websites/' + id; }
+    else if (type === 'network') { o.icon = 'network'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
+    else if (type === 'rack') { o.icon = 'rack'; o.href = '#/racks/' + id; }
     return o;
   };
   App.flagsFor = function (type, id) { return App.db.flags.filter(function (f) { return f.type === type && f.record === id; }); };
@@ -223,10 +237,10 @@
     return flags.map(function (f) { var t = App.flagType(f.flag); return '<span class="pill"><span class="dot dot--' + t.color + '"></span>' + esc(t.name) + '</span>'; }).join(' ');
   };
   App.rowList = function (items, emptyText) {
-    if (!items.length) return '<div class="empty"><p>' + esc(emptyText) + '</p></div>';
+    if (!items.length) return '<div class="empty empty--slim"><p>' + esc(emptyText) + '</p></div>';
     return '<ul class="rows">' + items.map(function (it) {
       var lead = it.lead || icon(it.icon || 'circle');
-      var inner = lead + '<span class="grow"><span class="t">' + esc(it.title) + '</span>' + (it.sub ? '<span class="s">' + esc(it.sub) + '</span>' : '') + '</span>';
+      var inner = lead + '<span class="grow"><span class="t">' + esc(it.title) + '</span>' + (it.subHtml || it.sub ? '<span class="s">' + (it.subHtml || esc(it.sub)) + '</span>' : '') + '</span>';
       return '<li>' + (it.href ? '<a href="' + it.href + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
     }).join('') + '</ul>';
   };
@@ -269,13 +283,13 @@
   function entered(form) { return [].map.call(form.elements, function (x) { return x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.type === 'file' ? x.files.length : x.value; }).join('\u0001'); }
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
-    modalCb = opts.onSubmit || null;
+    modalCb = opts.onSubmit || null; App.modalExtra = opts.extra ? opts.extra.run : null;
     if (!root.firstChild) { lastFocus = document.activeElement; lastKey = App.focusKey(lastFocus); }
     document.getElementById('app').inert = true; /* the page behind a dialog is out of reach, for the keyboard too */
     root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '"' + (opts.guard ? ' data-guard' : '') + ' id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
-      '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
+      '<footer class="modal__foot">' + (opts.extra ? '<button type="button" class="btn" data-act="modal-extra" style="margin-right:auto">' + esc(opts.extra.label) + '</button>' : '') + '<button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
       (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
     /* In a dialog that deletes, a stray Enter does nothing: Cancel has the focus. */
     var first = root.querySelector('[autofocus]') || (opts.danger && !root.querySelector('.modal__body input') ? root.querySelector('.modal__foot [data-act="modal-close"]') : root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]'));
@@ -394,7 +408,7 @@
     if (cfg.filters && cfg.filters.length) h += '<button type="button" class="btn btn--ghost" data-act="t-filters"' + T + ' aria-expanded="' + st.open + '">' + icon('filter', 'icon--sm') + 'Filters</button>';
     var hideable = cfg.columns.filter(function (c) { return c.hide !== false && c !== cfg.columns[0]; });
     if (hideable.length) h += App.menu('cols-' + cfg.id, icon('columns', 'icon--sm') + icon('chev', 'icon--sm'), 'class="btn" aria-label="Customize table columns"',
-      hideable.map(function (c) { return '<label class="check menu__item"><input type="checkbox" data-act="t-col"' + T + ' data-key="' + c.key + '"' + (hidden.indexOf(c.key) < 0 ? ' checked' : '') + '>' + esc(c.label) + '</label>'; }).join(''));
+      hideable.map(function (c) { return '<label class="check menu__item"><input type="checkbox" data-act="t-col"' + T + ' data-key="' + c.key + '"' + (hidden.indexOf(c.key) < 0 ? ' checked' : '') + '>' + esc(c.label) + '</label>'; }).join('') + '<div class="menu__sep"></div><label class="check menu__item"><input type="checkbox" data-act="t-compact"' + (App.db.prefs.compact ? ' checked' : '') + '>Compact rows</label>');
     h += '</div></div>';
     if (st.open && cfg.filters) {
       h += '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
@@ -412,18 +426,18 @@
       }).join('') + '</div>';
     }
     if (cfg.alpha || pager) h += (pager ? '<span class="pager"><span>' + range + '</span>' + pager + '</span>' : '') + '</div>';
-    h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + '"><thead><tr>';
+    h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + (cfg.cls ? ' ' + cfg.cls : '') + (App.db.prefs.compact ? ' data--compact' : '') + '"><thead><tr>';
     if (selectable) h += '<th class="sel"><label><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></label></th>';
     cols.forEach(function (c) {
       h += '<th' + (c.label ? '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
         '<span class="dir' + (st.sort === c.key ? ' is-on' : '') + '">' + icon(st.sort !== c.key ? 'sort' : st.dir > 0 ? 'up' : 'chev', 'icon--sm') + '</span></button>') + '</th>';
     });
     h += '</tr></thead><tbody>';
-    if (!rows.length) h += '<tr><td colspan="' + (cols.length + (selectable ? 1 : 0)) + '"><div class="empty"><p>' + (cfg.rows.length ? 'Nothing matches</p><button type="button" class="btn" data-act="t-clear"' + T + '>Show everything</button>' : esc(cfg.empty || 'Nothing here yet') + '</p>') + '</div></td></tr>';
+    if (!rows.length) h += '<tr><td colspan="' + (cols.length + (selectable ? 1 : 0)) + '"><div class="empty"><p>' + (cfg.rows.length ? 'Nothing matches</p><button type="button" class="btn" data-act="t-clear"' + T + '>Show everything</button>' : esc(cfg.empty || 'Nothing here yet') + '</p>' + (cfg.add || '')) + '</div></td></tr>';
     rows.forEach(function (r) {
       var id = cfg.rowId(r);
-      h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select row" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
-      cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select ' + esc(val(cfg.columns[0], r) || 'row') + '" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
+      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip ? ' class="clip"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
     h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
@@ -437,25 +451,35 @@
   App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
 
   /* ---------- search ---------- */
-  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe']];
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack']];
+  /* Finds a text in the names first, then in everything a record says: fields, notes, addresses, serial numbers. What
+     was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
+  var plain = {}; /* the words of an article, kept until it changes */
+  function words(a) { var k = plain[a.id]; if (!k || k.html !== a.html) k = plain[a.id] = { html: a.html, text: String(a.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }; return k.text; }
   App.search = function (q, opts) {
     opts = opts || {}; q = String(q || '').trim().toLowerCase();
-    var db = App.db, out = { company: [], asset: [], password: [], article: [], process: [], website: [] };
+    var db = App.db, out = {}; App.SCOPES.slice(1).forEach(function (s) { out[s[0]] = []; });
     if (!q) return out;
-    var hit = function (s) { return String(s || '').toLowerCase().indexOf(q) >= 0; };
-    var deep = !!opts.comprehensive;
-    var push = function (type, id) { var i = App.info(type, id); if (i) out[type].push(i); };
-    db.companies.forEach(function (c) { if (hit(c.name) || (deep && (hit(c.city) || hit(c.idNumber)))) push('company', c.id); });
-    db.assets.forEach(function (a) {
-      if (opts.layout && a.layout !== opts.layout) return;
-      var ok = hit(a.name) || (deep && a.fields.some(function (f) { return hit(f.v); }));
-      if (ok) push('asset', a.id);
-    });
-    db.passwords.forEach(function (p) { if (hit(p.name) || hit(p.username) || (deep && hit(p.notes))) push('password', p.id); });
-    db.articles.forEach(function (a) { if (hit(a.name) || (deep && hit(String(a.html).replace(/<[^>]+>/g, ' ')))) push('article', a.id); });
-    db.processes.forEach(function (p) { if (hit(p.name)) push('process', p.id); });
-    db.websites.forEach(function (w) { if (hit(w.name)) push('website', w.id); });
-    if (opts.scope) Object.keys(out).forEach(function (k) { if (k !== opts.scope) out[k] = []; });
+    var low = function (s) { return String(s || '').toLowerCase(); };
+    var part = function (label, text) { text = String(text); var i = low(text).indexOf(q); return label + ': ' + (i > 30 ? '…' : '') + text.slice(Math.max(0, i - 30), i + q.length + 40).trim() + (text.length > i + q.length + 40 ? '…' : ''); };
+    var look = function (type, list, names, inside) {
+      if (opts.scope && opts.scope !== type) return;
+      var more = [];
+      list.forEach(function (r) {
+        if (names(r).some(function (n) { return low(n).indexOf(q) >= 0; })) { var i = App.info(type, r.id); if (i) out[type].push(i); return; }
+        var hit = inside(r).filter(function (x) { return x[1] && low(x[1]).indexOf(q) >= 0; })[0];
+        if (hit) { var j = App.info(type, r.id); if (j) { j.found = part(hit[0], hit[1]); more.push(j); } }
+      });
+      out[type] = out[type].concat(more);
+    };
+    look('company', db.companies, function (c) { return [c.name, c.nickname]; }, function (c) { return [['City', c.city], ['ID', c.idNumber], ['Address', c.address], ['Phone', c.phone], ['Website', c.website], ['Notes', String(c.notes || '').replace(/<[^>]+>/g, ' ')]]; });
+    look('asset', opts.layout ? db.assets.filter(function (a) { return a.layout === opts.layout; }) : db.assets, function (a) { return [a.name]; }, function (a) { return a.fields.filter(function (f) { return f.l && f.t !== 'secret' && f.t !== 'asset'; }).map(function (f) { return [f.l, f.v]; }); });
+    look('password', db.passwords, function (p) { return [p.name, p.username]; }, function (p) { return [['Address', p.url], ['Folder', p.folder], ['Notes', p.notes]]; });
+    look('article', db.articles, function (a) { return [a.name]; }, function (a) { return [['Folder', a.folder], ['Text', words(a)]]; });
+    look('process', db.processes, function (p) { return [p.name]; }, function (p) { return [['Description', p.desc]].concat((p.tasks || []).reduce(function (n, t) { return n.concat([['Task', t.name]], (t.subs || []).map(function (s) { return ['Step', s]; })); }, [])); });
+    look('website', db.websites, function (w) { return [w.name]; }, function (w) { return [['Notes', w.notes]]; });
+    look('network', db.networks, function (n) { return [n.name, n.cidr]; }, function (n) { return [['VLAN', n.vlan], ['Description', n.description], ['Notes', n.notes]].concat((n.addresses || []).map(function (x) { return ['Address', x.address + (x.name ? ' ' + x.name : '')]; })); });
+    look('rack', db.racks, function (k) { return [k.name]; }, function (k) { return [['Serial number', k.serial], ['Asset tag', k.assetTag], ['Description', k.description]]; });
     return out;
   };
 })();

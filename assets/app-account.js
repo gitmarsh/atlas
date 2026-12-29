@@ -52,7 +52,9 @@
       return Api.post('/api/auth/2fa/setup', { password: S.password }).then(function (s) { S.setup = s; S.codes = null; location.hash = '#/login/setup'; });
     }).catch(function (e) {
       if (e.code === 'otp_required') { location.hash = '#/login/code'; return; }
-      A.toast(e.message || 'Sign in failed');
+      var form = document.querySelector('.auth form'), old = form && form.querySelector('.auth__alert'); if (old) old.remove();
+      if (form) form.insertAdjacentHTML('afterbegin', '<p class="auth__alert" role="alert">' + esc(Api.words(e)) + '</p>'); else A.toast(Api.words(e), true);
+      var again = document.getElementById('login-password'); if (again) again.select();
       var otp = document.getElementById('login-otp'); if (otp) { otp.value = ''; otp.focus(); }
     });
   }

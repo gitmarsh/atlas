@@ -98,10 +98,10 @@
           H.articlesTable('kbf-' + cid + '-' + sub.replace(/[^a-z0-9]+/gi, '-'), arts.filter(function (a) { return a.folder === sub; }));
       } else {
         var folders = {}; arts.forEach(function (a) { if (a.folder) folders[a.folder] = (folders[a.folder] || 0) + 1; });
-        var loose = arts.filter(function (a) { return !a.folder; }), names = Object.keys(folders).sort();
+        var names = Object.keys(folders).sort();
         main = H.listHead(base.concat([['Knowledge Base']]), 'book', c.name + ' Knowledge Base', '', newBtn) +
           (names.length ? '<div class="linkcards">' + names.map(function (n) { return '<a class="linkcard" href="#/c/' + cid + '/kb/' + encodeURIComponent(n) + '"><span class="icon-tile">' + icon('folder') + '</span><span><strong>' + esc(n) + ' (' + folders[n] + ')</strong><p>Folder</p></span></a>'; }).join('') + '</div>' : '') +
-          (names.length && !loose.length ? '' : H.articlesTable('kb-' + cid, loose));
+          H.articlesTable('kb-' + cid, arts, false, cid);
       }
       return { nav: 'c', title: 'Knowledge Base · ' + c.name, html: H.shell(H.clientSidebar(c, 'kb'), main) };
     }
@@ -305,7 +305,7 @@
       }).join('') || '<div class="card"><div class="empty"><p>No results found</p></div></div>') + (active.length ? '' : '');
   }
   /* ---------- import / export / IPAM defaults ---------- */
-  var STD = { companies: ['Companies', ['name', 'type', 'id_number', 'address', 'city', 'state', 'zip', 'phone', 'website']], articles: ['Knowledge Base Articles', ['name', 'folder', 'content']], passwords: ['Passwords', ['name', 'username', 'url', 'notes']] };
+  var STD = { companies: ['Clients', ['name', 'type', 'id_number', 'address', 'city', 'state', 'zip', 'phone', 'website']], articles: ['Knowledge Base Articles', ['name', 'folder', 'content']], passwords: ['Passwords', ['name', 'username', 'url', 'notes']] };
   function layoutHeaders(l) {
     var ex = A.db.assets.filter(function (a) { return a.layout === l.id; })[0];
     return ['name'].concat(ex ? ex.fields.filter(function (f) { return f.l; }).map(function (f) { return f.l; }) : (l.cols || []));
