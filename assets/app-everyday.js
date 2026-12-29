@@ -18,9 +18,9 @@
   };
   A.inPortal = function (type, id) { return (A.db.portal && A.db.portal.records || []).some(function (r) { return r.type === type && r.id === id; }); };
   /* Edit and a menu, for the records that have no flags or favorites (website, network, rack, process). */
-  A.kindButtons = function (kind, id) {
+  A.kindButtons = function (kind, id, more) {
     var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"';
-    return btn('Edit', 'mut-edit', R, 'edit') + A.menu('more-' + id, icon('more', 'icon--sm'), 'class="btn btn--icon" aria-label="More options"', A.recordMore(kind, id) + '<div class="menu__sep"></div><button type="button" class="menu__item menu__item--danger" data-act="mut-del" ' + R + '>' + icon('trash') + 'Permanent delete</button>');
+    return btn('Edit', 'mut-edit', R, 'edit') + (more || '') + A.menu('more-' + id, icon('more', 'icon--sm'), 'class="btn btn--icon" aria-label="More options"', A.recordMore(kind, id) + '<div class="menu__sep"></div><button type="button" class="menu__item menu__item--danger" data-act="mut-del" ' + R + '>' + icon('trash') + 'Permanent delete</button>');
   };
 
   /* ================= museum ================= */
@@ -125,7 +125,7 @@
     var max = b && b.items && b.items[0] ? b.items[0].points : 1;
     return '<div class="toolbar"><div class="seg" role="group" aria-label="Period">' + [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, 'A year']].map(function (d) { return '<button type="button" data-act="board-days" data-key="' + d[0] + '" aria-pressed="' + (d[0] === days) + '">' + d[1] + '</button>'; }).join('') + '</div></div>' +
       (!b || b.busy ? '<p class="muted">Loading…</p>' : !b.items.length ? '<div class="card"><div class="empty"><p>Nobody documented anything in this time</p></div></div>' : '<ol class="card board">' + b.items.map(function (u, i) { return '<li><span class="board__n">' + (i + 1) + '</span>' + A.avatar(u.name) + '<span class="grow"><strong>' + esc(u.name) + '</strong><span class="board__bar"><span style="width:' + Math.max(2, Math.round(u.points / max * 100)) + '%"></span></span><span class="small muted">' + u.created + ' created · ' + u.updated + ' changed · ' + u.other + ' other</span></span><strong>' + u.points + '</strong></li>'; }).join('') + '</ol>') +
-      '<p class="note">Creating a record counts 5 points, changing one 2, and commenting, relating, flagging, labelling or finishing a task 1. Looking at things counts nothing.</p>';
+      '<p class="note">Creating a record counts 5 points, changing one 2, and commenting, relating, flagging, labeling or finishing a task 1. Looking at things counts nothing.</p>';
   }
 
   /* ================= runs and my tasks ================= */

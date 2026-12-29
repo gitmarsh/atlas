@@ -8,7 +8,7 @@ import { requireAdmin, requireRecord } from '../lib/record-lookup.js';
 import { logActivity, RECORD_TYPES, type RecordType } from '../records.js';
 
 interface LabelRow { id: string; name: string; color: string; created_at: string }
-const labelSchema = z.object({ name: z.string().trim().min(1, 'Enter a name').max(40, 'Keep it under 40 characters'), color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Choose a colour') });
+const labelSchema = z.object({ name: z.string().trim().min(1, 'Enter a name').max(40, 'Keep it under 40 characters'), color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Choose a color') });
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const load = (id: string): LabelRow => {

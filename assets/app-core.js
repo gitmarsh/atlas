@@ -66,7 +66,7 @@
     var d = when(iso);
     if (isNaN(d)) return esc(iso);
     if (String(iso).length > 10) d = wall(d);
-    var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
+    var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     if (withTime) {
       var h = d.getHours(), m = d.getMinutes();
       s += ' ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
@@ -154,7 +154,10 @@
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
     logout: '<path d="M10 4H5v16h5"/><path d="M15 8l4 4-4 4M19 12H9"/>',
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
-    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>'
+    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', up: '<path d="M7 14l5-5 5 5"/>', left: '<path d="M14 7l-5 5 5 5"/>', right: '<path d="M10 7l5 5-5 5"/>', first: '<path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/>', last: '<path d="M6 7l5 5-5 5M12 7l5 5-5 5"/>',
+    download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M4 20h16"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14a6.5 6.5 0 013.5 6"/>', palette: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2C13 17 14 16 15.5 16H18a3 3 0 003-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>'
   };
   /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
   App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
@@ -220,7 +223,7 @@
     return flags.map(function (f) { var t = App.flagType(f.flag); return '<span class="pill"><span class="dot dot--' + t.color + '"></span>' + esc(t.name) + '</span>'; }).join(' ');
   };
   App.rowList = function (items, emptyText) {
-    if (!items.length) return '<div class="empty">' + icon('circle', 'icon--lg') + '<p>' + esc(emptyText) + '</p></div>';
+    if (!items.length) return '<div class="empty"><p>' + esc(emptyText) + '</p></div>';
     return '<ul class="rows">' + items.map(function (it) {
       var lead = it.lead || icon(it.icon || 'circle');
       var inner = lead + '<span class="grow"><span class="t">' + esc(it.title) + '</span>' + (it.sub ? '<span class="s">' + esc(it.sub) + '</span>' : '') + '</span>';
@@ -295,9 +298,9 @@
     var go = function (to, text, label, off) { return '<button type="button" data-act="t-goto"' + T + ' data-key="' + to + '"' + (label ? ' aria-label="' + label + '"' : '') + (off ? ' disabled' : '') + (to === page && !label ? ' aria-current="page"' : '') + '>' + text + '</button>'; };
     var first = Math.max(0, Math.min(page - 2, pages - 5)), h = '';
     if (pages > 1) {
-      h += go(0, '«', 'First page', !page) + go(page - 1, '‹', 'Previous page', !page);
+      h += go(0, icon('first', 'icon--sm'), 'First page', !page) + go(page - 1, icon('left', 'icon--sm'), 'Previous page', !page);
       for (var i = first; i < Math.min(pages, first + 5); i++) h += go(i, i + 1);
-      h += go(page + 1, '›', 'Next page', page >= pages - 1) + go(pages - 1, '»', 'Last page', page >= pages - 1);
+      h += go(page + 1, icon('right', 'icon--sm'), 'Next page', page >= pages - 1) + go(pages - 1, icon('last', 'icon--sm'), 'Last page', page >= pages - 1);
     }
     return h + '<label>View: <select class="input" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>';
   };
@@ -351,22 +354,22 @@
         return '<button type="button" data-act="t-alpha"' + T + ' data-key="' + l + '" aria-pressed="' + (st.alpha === l) + '">' + (l || 'All') + '</button>';
       }).join('') + '</div>';
     }
-    if (cfg.alpha || pager) h += '<span class="pager"><span>' + range + '</span>' + pager + '</span></div>';
+    if (cfg.alpha || pager) h += (pager ? '<span class="pager"><span>' + range + '</span>' + pager + '</span>' : '') + '</div>';
     h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + '"><thead><tr>';
-    if (selectable) h += '<th class="sel"><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></th>';
+    if (selectable) h += '<th class="sel"><label><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></label></th>';
     cols.forEach(function (c) {
-      h += '<th>' + (c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
-        '<span class="dir" aria-hidden="true">' + (st.sort === c.key ? (st.dir > 0 ? '▲' : '▼') : '↕') + '</span></button>') + '</th>';
+      h += '<th' + (c.label ? '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
+        '<span class="dir' + (st.sort === c.key ? ' is-on' : '') + '">' + icon(st.sort !== c.key ? 'sort' : st.dir > 0 ? 'up' : 'chev', 'icon--sm') + '</span></button>') + '</th>';
     });
     h += '</tr></thead><tbody>';
-    if (!rows.length) h += '<tr><td colspan="' + (cols.length + (selectable ? 1 : 0)) + '"><div class="empty"><p>' + esc(cfg.empty || 'No results found') + '</p></div></td></tr>';
+    if (!rows.length) h += '<tr><td colspan="' + (cols.length + (selectable ? 1 : 0)) + '"><div class="empty"><p>' + (cfg.rows.length ? 'Nothing matches</p><button type="button" class="btn" data-act="t-clear"' + T + '>Show everything</button>' : esc(cfg.empty || 'Nothing here yet') + '</p>') + '</div></td></tr>';
     rows.forEach(function (r) {
       var id = cfg.rowId(r);
-      h += '<tr>' + (selectable ? '<td class="sel"><input type="checkbox" aria-label="Select row" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></td>' : '');
-      cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select row" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
+      cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table><div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div></div>';
+    h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
     if (selectable && selected) {
       h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';

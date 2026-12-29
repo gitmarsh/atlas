@@ -15,9 +15,9 @@
   /* A button for something only the server can do; the standalone prototype does not show it. */
   function serverBtn(label, act, attrs, ic, cls) { return A.remote ? btn(label, act, attrs, ic, cls) : ''; }
   /* Edit and delete for the record kinds app-api-d.js handles (website, network, vlan, rack, process). */
-  function editButtons(kind, id) {
-    if (A.remote && /^(website|network|rack|process)$/.test(kind)) return A.kindButtons(kind, id);
-    var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"'; return serverBtn('Edit', 'mut-edit', R, 'edit') + serverBtn('Delete', 'mut-del', R, 'trash', 'btn--danger'); }
+  function editButtons(kind, id, more) {
+    if (A.remote && /^(website|network|rack|process)$/.test(kind)) return A.kindButtons(kind, id, more);
+    var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"'; return serverBtn('Edit', 'mut-edit', R, 'edit') + serverBtn('Delete', 'mut-del', R, 'trash', 'btn--danger') + (more || ''); }
   /* Things the server version does not do are not drawn there at all. */
   function local(html) { return A.remote ? '' : html; }
   function demoBtn(label, what, ic) { return local(btn(label, 'demo', 'data-what="' + esc(what) + '"', ic)); }
@@ -65,7 +65,7 @@
           A.menu('scope', icon(sc[2], 'icon--sm') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(W(sc[1])) + '"',
             A.SCOPES.map(function (x) { return '<button type="button" class="menu__item" data-act="scope" data-key="' + x[0] + '">' + icon(x[2]) + esc(W(x[1])) + '</button>'; }).join(''), true) +
           icon('search', 'icon--sm') +
-          '<input type="search" id="hq" autocomplete="off" aria-label="Search" placeholder="Search ' + esc(W(sc[1]).toLowerCase()) + '" value="' + esc(s.q) + '">' +
+          '<input type="search" id="hq" autocomplete="off" aria-label="Search" placeholder="Search' + (window.innerWidth < 600 ? '' : ' ' + esc(W(sc[1]).toLowerCase())) + '" value="' + esc(s.q) + '">' +
           '<span class="kbd" aria-hidden="true">/</span>' +
         '</div>' +
         '<div class="search-panel" id="hpanel" hidden></div>' +
@@ -175,16 +175,16 @@
       '<div class="btn-group">' + btn('Edit Profile', 'profile', '', 'edit') + btn('Customize Dashboard', 'dash-custom', '', 'gear') + '</div></div>' +
       '<div class="grid">' +
       A.block('heart', 'My Favorites', A.rowList(favs, W('Favorite clients, passwords, and other items for quick access to them here.'))) +
-      A.block('check', 'My Tasks', A.rowList(A.remote ? A.myTasks().slice(0, 8) : [], 'You’re all caught up - great job!'), A.remote ? link('#/tasks', 'View all') : '', 'block--two') +
-      A.block('flag', 'Recently Flagged', A.rowList(flagged, 'None'), link('#/global/flag-review', 'View all')) +
-      A.block('eye', 'Activity Feed', A.rowList(activityItems(db.activity.slice(0, 8)), 'None'), link('#/admin/activity-logs', 'View all')) +
-      A.block('calendar', 'Expiring Soon', A.rowList(exp, 'None'), link('#/global/expirations', 'View all')) +
+      A.block('check', 'My Tasks', A.rowList(A.remote ? A.myTasks().slice(0, 8) : [], 'You’re all caught up'), A.remote ? link('#/tasks', 'View all') : '', 'block--two') +
+      A.block('flag', 'Recently Flagged', A.rowList(flagged, 'Nothing is flagged'), link('#/global/flag-review', 'View all')) +
+      A.block('eye', 'Activity Feed', A.rowList(activityItems(db.activity.slice(0, 8)), 'Nothing has happened yet'), link('#/admin/activity-logs', 'View all')) +
+      A.block('calendar', 'Expiring Soon', A.rowList(exp, 'Nothing expires soon'), link('#/global/expirations', 'View all')) +
       A.block('chart', 'Stats', '<div class="stats">' + stat(active.length, W('Active Clients')) + stat(db.articles.filter(function (a) { return !a.archived; }).length, 'Active Articles') +
         stat(db.assets.length, 'Active Assets') + stat(db.websites.length, 'Active Websites') + (A.remote ? '' : stat(0, 'Active Portal Members')) + '</div>') +
       (A.remote ? A.db.standards && A.db.standards.rules.length ? A.block('star', 'Documentation Quality', qualityChart(active.reduce(function (n, c) { n[A.quality(c).stars - 1]++; return n; }, [0, 0, 0, 0, 0])), link('#/global/documentation-quality', 'View all')) : '' : A.block('star', 'Documentation Quality', qualityChart([0, 0, 0, 0, active.length]))) +
       A.block('sync', 'Integrations', A.rowList(db.integrations.map(function (i) { return { icon: i.error ? 'alert' : 'check', title: i.name, sub: i.error ? 'Last run failed' : i.status === 'paused' ? 'Paused' : i.next ? 'Next run ' + (A.remote ? A.date(i.next, true) : i.next) : A.remote ? 'Runs by hand or not set up yet' : '' }; }), 'None'), link('#/admin/integrations', 'View all')) +
       (A.remote && !A.db.settings.pwnedCheck ? '' : A.block('alert', 'Pwned Passwords', A.rowList(db.passwords.filter(function (p) { return p.pwned > 0; }).map(function (p) { return { icon: 'alert', title: p.name, sub: 'Seen in leaks ' + p.pwned.toLocaleString() + ' times', href: '#/passwords/' + p.id }; }), 'None'), link('#/global/passwords', 'View all'))) +
-      A.block('play', 'In Progress Runs', A.rowList(openRuns(), 'None')) +
+      A.block('play', 'In Progress Runs', A.rowList(openRuns(), 'No process is running')) +
       '</div></div>';
     return { nav: '', title: 'Dashboard', html: html };
   };
@@ -192,8 +192,8 @@
   /* ================= sidebars / shells ================= */
   function shell(sidebar, main) {
     var hid = A.db.prefs.sidebarHidden;
-    return '<div class="shell' + (hid ? ' is-collapsed' : '') + '">' + sidebar + '<main class="shell__main">' + main + '</main></div>' +
-      '<button type="button" class="btn btn--icon pane-toggle" data-act="side-toggle" aria-label="' + (hid ? 'Show' : 'Hide') + ' sidebar" aria-expanded="' + !hid + '">' + icon('panel') + '</button>';
+    return '<div class="shell' + (hid ? ' is-collapsed' : '') + (UI.sideOpen ? ' is-open' : '') + '"><button type="button" class="side-open" data-act="side-open" aria-expanded="' + !!UI.sideOpen + '">' + icon('menu', 'icon--sm') + '<span>Menu</span>' + icon('chev', 'icon--sm') + '</button>' + sidebar + '<main class="shell__main">' + main + '</main></div>' +
+      '<button type="button" class="btn btn--icon pane-toggle" data-act="side-toggle" aria-label="' + (hid ? 'Show' : 'Hide') + ' sidebar" aria-expanded="' + !hid + '">' + icon(hid ? 'right' : 'left', 'icon--sm') + '</button>';
   }
   function sideGroup(key, title, items) {
     var open = !A.db.prefs.collapsed[key];
@@ -245,10 +245,10 @@
   var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
   function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
   var ADMIN = [
-    ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'sun', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'user', 'Add security groups for easy user management'], ['labels', 'Labels', 'file', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],
+    ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'palette', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'users', 'Add security groups for easy user management'], ['labels', 'Labels', 'tag', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],
     ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'IPAM', 'network', 'Configure IPAM default settings'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['portal', 'Client Portal', 'eye', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
     ['Apps & Services', [['integrations', 'Integrations', 'plug', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'sparkle', 'Configure the assistant with your preferred AI provider']]],
-    ['Account Administration', [['import', 'Import Data', 'file', 'Get data in'], ['export', 'Export Data', 'file', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'key', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'eye', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'mail', 'Manage your mailer settings']]]
+    ['Account Administration', [['import', 'Import Data', 'upload', 'Get data in'], ['export', 'Export Data', 'download', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'key', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'eye', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'mail', 'Manage your mailer settings']]]
   ];
   function adminSidebar(cur) {
     return '<aside class="sidebar" aria-label="Admin navigation"><nav>' + ADMIN.map(function (g, i) {
@@ -271,7 +271,7 @@
       '<button type="button" class="btn btn--icon" data-act="flag-add" ' + R + ' aria-label="Add flag">' + icon('flag', 'icon--sm') + '</button>' +
       A.menu('more', icon('more', 'icon--sm'), 'class="btn btn--icon" aria-label="More options"',
         '<button type="button" class="menu__item" data-act="fav" ' + R + '>' + icon('heart') + '<span class="grow">' + (fav ? 'Remove favorite' : 'Favorite') + '</span><span class="kbd">SHIFT</span><span class="kbd">F</span></button>' +
-        (A.remote ? '<button type="button" class="menu__item" data-act="label-pick" ' + R + '>' + icon('file') + 'Labels</button>' + A.recordMore(type, id) : '') +
+        (A.remote ? '<button type="button" class="menu__item" data-act="label-pick" ' + R + '>' + icon('tag') + 'Labels</button>' + A.recordMore(type, id) : '') +
         '<div class="menu__sep"></div>' +
         local('<button type="button" class="menu__item" data-act="demo" data-what="Changing permissions">' + icon('user') + 'Change permissions</button>' +
         W('<button type="button" class="menu__item" data-act="demo" data-what="Moving a record to another client">') + icon('store') + W('Change client</button>')) +
@@ -344,7 +344,7 @@
       '<section class="card" style="margin-bottom:16px"><div class="tabs" role="tablist" style="margin:0 16px">' + tab('notes', 'internal', 'Internal Quick Notes') + tab('notes', 'portal', 'Portal Overview') + '</div>' +
       '<div style="padding:16px">' + (nt === 'internal' ? (c.notes ? '<div class="rich">' + show(c.notes) + '</div>' : '<p class="muted">No quick notes yet</p>') : c.portalNotes ? '<div class="rich">' + show(c.portalNotes) + '</div>' : W('<p class="muted">Document information visible to portal users on this client</p>')) +
       serverBtn('Edit', 'client-text', 'data-id="' + esc(cid) + '" data-key="' + (nt === 'internal' ? 'notes' : 'portalNotes') + '"', 'edit') + '</div></section>' + (A.remote ? '<div style="margin-bottom:16px">' + A.filesGroup('company', cid) + '</div>' : '') +
-      '<div class="grid">' + A.block('clock', 'My Recents', A.rowList(rec, 'None')) + A.block('star', 'My Most Visited', A.rowList(visited.length ? visited : rec, 'None')) + A.block('eye', 'Activity Feed', A.rowList(act, 'None')) + '</div>';
+      '<div class="grid">' + A.block('clock', 'My Recents', A.rowList(rec, 'Nothing opened yet')) + A.block('star', 'My Most Visited', A.rowList(visited.length ? visited : rec, 'Nothing opened yet')) + A.block('eye', 'Activity Feed', A.rowList(act, 'Nothing has happened yet')) + '</div>';
     var body = t === 'overview' ? over : t === 'related' ? '<div class="card" style="padding:16px">' + A.relatedBody('company', cid) + '</div>' : V.museum(c);
     var main = crumbs([[W('Clients'), '#/c'], [c.name]]) +
       '<div class="titlebar"><div class="titlebar__name">' + logo(c) + '<h1>' + esc(c.name) + '</h1></div>' + recordButtons('company', cid) + '</div>' +
@@ -362,12 +362,13 @@
   function clientFilter(global) { return global ? [{ key: 'client', label: W('Client'), get: clientCol().get }] : []; }
 
   function passwordsTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(A.remote ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []).concat(labelFilter('password')), bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:password' }, { label: 'Archive', act: 'archive:password' }] : []).concat([{ label: 'Delete', act: 'del:password' }]),
+    var filed = A.remote && rows.some(function (p) { return p.folder; });
+    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(filed ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []).concat(labelFilter('password')), bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:password' }, { label: 'Archive', act: 'archive:password' }] : []).concat([{ label: 'Delete', act: 'del:password' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (p) { return link('#/passwords/' + p.id, p.name) + (p.synced ? ' <span class="muted" title="Synced with Bitwarden (' + esc(p.synced.name) + ')">' + icon('sync', 'icon--sm') + '<span class="sr-only">Synced with Bitwarden</span></span>' : ''); } },
         { key: 'username', label: 'Username', html: function (p) { return '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } },
         { key: 'parent', label: 'Parent', get: function (p) { var a = p.asset && A.asset(p.asset); return a ? a.name : ''; }, html: function (p) { var a = p.asset && A.asset(p.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
-        A.remote ? { key: 'folder', label: 'Folder' } : null,
+        filed ? { key: 'folder', label: 'Folder' } : null,
         A.remote && !A.db.settings.pwnedCheck ? null : { key: 'pwned', label: 'Pwned', get: function (p) { return A.remote ? (!p.hasPassword ? '' : p.pwned == null ? 'Not checked' : p.pwned) : 0; } },
         { key: 'notes', label: 'Notes', clip: true },
         flagCol('password')
@@ -469,14 +470,14 @@
       main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="tablist">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
         (nt === 'networks' ? networksTable('net-' + cid, nets) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : nt === 'zones' && zones.length ? zonesTable('zone-' + cid, zones) : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
-      main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id) + newRack + '</div></div>' + rackView(racks[0])
+      main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
         : listHead(base.concat([[title]]), 'rack', title, '', newRack) + racksTable('rack-' + cid, racks); }
     else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'globe', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid)); }
     else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
       title = l.name; cur = 'l:' + l.id;
-      main = listHead(base.concat([[title]]), l.icon, title, l.desc, demoBtn('Export', 'Exporting a list', 'file') + serverBtn('Export', 'exp-list', C + ' data-layout="' + l.id + '"', 'file') + (A.isAdmin() ? '<a class="btn" href="#/admin/asset-layouts">' + icon('gear', 'icon--sm') + 'Manage Asset Layout</a>' : '') + btn('New', 'new-asset', C + ' data-layout="' + l.id + '"', 'plus', 'btn--primary')) +
+      main = listHead(base.concat([[title]]), l.icon, title, l.desc, demoBtn('Export', 'Exporting a list', 'file') + serverBtn('Export', 'exp-list', C + ' data-layout="' + l.id + '"', 'download') + (A.isAdmin() ? '<a class="btn" href="#/admin/asset-layouts">' + icon('gear', 'icon--sm') + 'Manage Asset Layout</a>' : '') + btn('New', 'new-asset', C + ' data-layout="' + l.id + '"', 'plus', 'btn--primary')) +
         assetsTable('as-' + cid + '-' + l.id, l, db.assets.filter(function (a) { return a.company === cid && a.layout === l.id; }));
     } else return notFound('Page');
     return { nav: 'c', title: title + ' · ' + c.name, html: shell(clientSidebar(c, cur), main) };
@@ -617,11 +618,11 @@
       '<div class="tabs" role="tablist">' + tab('kb', 'active', 'Active') + tab('kb', 'archived', 'Archived') + '</div>' + articlesTable('kb-central-' + t, rows) + '</div>' };
   };
   V.vault = function () {
-    var db = A.db;
+    var db = A.db, filed = A.remote && db.vault.some(function (v) { return v.folder; });
     return { nav: 'vault', title: 'My Vault', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('lock') + '</span><h1>My Vault</h1></div><div class="btn-group">' +
-      demoBtn('New Folder', 'Vault folders', 'folder') + demoBtn('Export', 'Exporting the vault', 'file') + demoBtn('Bulk Import', 'Bulk import', 'file') + serverBtn('New Folder', 'folder-new', 'data-kind="vault"', 'folder') + serverBtn('Export', 'vault-export', '', 'file') + serverBtn('Bulk Import', 'vault-import', '', 'file') + btn('New', 'new-vault', '', 'plus', 'btn--primary') + '</div></div>' +
-      (A.remote ? A.folders.bar('vault', db.vault) : '') + A.table({ id: 'vault', rows: db.vault, rowId: function (v) { return v.id; }, filters: A.remote ? [{ key: 'folder', label: 'Folder', get: function (v) { return v.folder || ''; } }] : [], bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:vault' }] : []).concat([{ label: 'Delete', act: 'del-vault' }]), empty: 'No results found',
-        columns: [{ key: 'name', label: 'Name' }, { key: 'username', label: 'Username', html: function (v) { return '<span class="secret"><span class="mono">' + esc(v.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(v.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } }, { key: 'notes', label: 'Notes', clip: true }].concat(A.remote ? [{ key: 'folder', label: 'Folder' }, { key: 'actions', label: '', sort: false, hide: false, html: function (v) {
+      demoBtn('New Folder', 'Vault folders', 'folder') + demoBtn('Export', 'Exporting the vault', 'file') + demoBtn('Bulk Import', 'Bulk import', 'file') + serverBtn('New Folder', 'folder-new', 'data-kind="vault"', 'folder') + serverBtn('Export', 'vault-export', '', 'download') + serverBtn('Bulk Import', 'vault-import', '', 'upload') + btn('New', 'new-vault', '', 'plus', 'btn--primary') + '</div></div>' +
+      (A.remote ? A.folders.bar('vault', db.vault) : '') + A.table({ id: 'vault', rows: db.vault, rowId: function (v) { return v.id; }, filters: filed ? [{ key: 'folder', label: 'Folder', get: function (v) { return v.folder || ''; } }] : [], bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:vault' }] : []).concat([{ label: 'Delete', act: 'del-vault' }]), empty: 'Nothing in your vault yet',
+        columns: [{ key: 'name', label: 'Name' }, { key: 'username', label: 'Username', html: function (v) { return '<span class="secret"><span class="mono">' + esc(v.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(v.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } }, { key: 'notes', label: 'Notes', clip: true }].concat(filed ? [{ key: 'folder', label: 'Folder' }] : []).concat(A.remote ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (v) {
           var R = 'data-kind="vault" data-id="' + esc(v.id) + '"';
           return '<span class="btn-group">' + (v.hasPassword ? serverBtn('Copy password', 'copy-secret', R, 'copy') : '') + serverBtn('Edit', 'mut-edit', R, 'edit') + '</span>';
         } }] : []) }) + '</div>' };
@@ -638,7 +639,7 @@
       title = item[1]; var head = listHead([['Admin', '#/admin'], [title]], item[2], title, item[3]);
       if (key === 'users') main = head + A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.name; }, columns: [{ key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } }, { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' }, { key: 'last', label: 'Last login' }] });
       else if (key === 'flags') main = head + A.table({ id: 'ad-flags', rows: db.flagTypes, rowId: function (f) { return f.id; }, search: false,
-        columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'color', label: 'Colour' }, { key: 'used', label: 'In use', get: function (f) { return db.flags.filter(function (x) { return x.flag === f.id; }).length; } }] });
+        columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'color', label: 'Color' }, { key: 'used', label: 'In use', get: function (f) { return db.flags.filter(function (x) { return x.flag === f.id; }).length; } }] });
       else if (key === 'asset-layouts') main = head + A.table({ id: 'ad-layouts', rows: db.layouts, rowId: function (l) { return l.id; },
         columns: [{ key: 'name', label: 'Name', html: function (l) { return '<a href="#/global/l/' + l.id + '" style="display:inline-flex;align-items:center;gap:8px">' + icon(l.icon, 'icon--sm') + esc(l.name) + '</a>'; } }, { key: 'desc', label: 'Description', clip: true }, { key: 'fields', label: 'List columns', get: function (l) { return (l.cols || []).join(', '); }, clip: true }, { key: 'count', label: 'Assets', get: function (l) { return db.assets.filter(function (a) { return a.layout === l.id; }).length; } }] });
       else if (key === 'activity-logs') main = head + A.table({ id: 'ad-logs', rows: db.activity, rowId: function (e) { return e.at + e.title; },

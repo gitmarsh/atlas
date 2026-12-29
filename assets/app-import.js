@@ -23,7 +23,7 @@
     return '<section class="card" id="hudu"><h2>Hudu</h2>' + (!S ? '<p class="muted">Loading…</p>' : S.running ?
       '<p role="status"><strong>Importing: ' + esc(A.words(S.step || 'Starting')) + '</strong></p><p class="muted">You can close this page, it goes on. It asks Hudu for one thing at a time so that Hudu stays fast.</p>' + counts(S.counts) + notes(S.notes) + '<div class="btn-group" style="margin-top:16px">' + btn('Stop', 'hudu-stop') + '</div>' :
       '<p>Copies clients, layouts, assets, passwords, articles, websites, processes, networks, racks, relations, flags, labels, photos and files, archived ones too. Nothing changes in Hudu, and nothing that is already in Atlas is overwritten. You can run it again later to fetch what is new.</p>' +
-      '<div class="btn-group" style="margin:16px 0">' + btn(r ? 'Import again' : 'Import from Hudu', 'hudu-open', '', 'plus', 'btn--primary') + '</div>' +
+      '<div class="btn-group" style="margin:16px 0">' + btn(r ? 'Import again' : 'Import from Hudu', 'hudu-open', '', 'upload', 'btn--primary') + '</div>' +
       (r ? '<h3>Last import</h3><p><span class="pill ' + st[1] + '">' + st[0] + '</span> ' + esc(r.source) + ', ' + A.date(r.finished || r.at, true) + '</p>' + (r.error ? '<p class="note">' + esc(r.error) + '</p>' : '') + (Object.keys(r.counts).length ? counts(r.counts) : '<p class="muted">Nothing new.</p>') + notes(r.notes) : '')) + '</section>';
   };
   function open() {
