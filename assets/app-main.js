@@ -459,7 +459,7 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);
-    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; A.leaveToast(); if (!A.modalDirty()) A.closeModal(); A.render(); }); /* a dialog belongs to its page; one with something entered stays */
+    window.addEventListener('hashchange', function () { if (A.loadUpdate()) return; navigated = true; UI.sideOpen = false; A.leaveToast(); if (!A.modalDirty()) A.closeModal(); A.render(); }); /* a dialog belongs to its page; one with something entered stays */
     A.render();
   });
 })();

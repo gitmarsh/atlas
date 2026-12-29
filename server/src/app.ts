@@ -4,7 +4,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
-import { readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,7 +56,17 @@ export interface BuildOptions {
 }
 
 const WEEK_MINUTES = 7 * 24 * 60;
+const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
+
+/** Changes whenever the page or one of its scripts and styles does, so an open tab can tell that it is out of date. */
+let version = '';
+function pageVersion(web: string): string {
+  if (version) return version;
+  const sum = createHash('sha256').update(readFileSync(join(web, 'index.html')));
+  for (const f of readdirSync(join(web, 'assets')).filter((n) => /\.(js|css)$/.test(n)).sort()) sum.update(f).update(readFileSync(join(web, 'assets', f)));
+  return (version = sum.digest('hex').slice(0, 12));
+}
 
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
@@ -68,7 +79,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   await app.register(cookie);
   if (opts.serveStatic !== false) {
     // Only the page and its assets: the repository root also holds the database and the server's source.
-    const web = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const web = WEB;
     await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
     app.get('/', (_req, reply) => reply.sendFile('index.html', web));
     app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
@@ -86,6 +97,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     reply.header('X-Content-Type-Options', 'nosniff');
     if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');
     // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
+    if (opts.serveStatic !== false && req.url.startsWith('/api/')) reply.header('X-Atlas-Version', pageVersion(WEB));
     if (!PAGES.has(req.url.split('?')[0]!)) return;
     const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);
