@@ -262,7 +262,7 @@
   function securityPage() {
     var s = A.db.settings, chk = function (k, l) { return '<label class="check"><input type="checkbox" data-act="csp" data-key="' + k + '"' + (s.csp[k] ? ' checked' : '') + '>' + l + '</label>'; };
     return adminHead('security') + intro(['Customize Security Settings', A.remote ? 'Decide from where Atlas can be used, and what its pages may load.' : 'Customize security settings such as 2FA, IP access and password generator defaults.']) + '<div class="settings">' +
-      H.local('<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>') +
+      (A.remote ? A.authCards() : '') + H.local('<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>') +
       '<section class="card"><h2>IP Access Control</h2><p class="muted" style="margin-bottom:12px">Turning on IP Access Control will only allow specified IP addresses access. These rules do not apply to password share links.</p>' +
       '<div class="seg" role="group" aria-label="IP access control"><button type="button" data-act="ip-set" data-key="off" aria-pressed="' + !s.ipControl + '">Off</button><button type="button" data-act="ip-set" data-key="on" aria-pressed="' + !!s.ipControl + '">On</button></div>' +
       '<div style="margin-top:12px">' + (s.ips.length ? s.ips.map(function (x, i) { return '<div class="line"><span><span class="mono">' + esc(x.ip) + '</span> <span class="muted">' + esc(x.desc) + '</span></span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-del" data-key="' + i + '" aria-label="Remove ' + esc(x.ip) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') : '<p class="muted">None. Add at least one IP address to enable this feature.</p>') +
@@ -320,8 +320,8 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
   }
-  function download(name, text) {
-    var url = URL.createObjectURL(new Blob([text], { type: 'text/csv' })), a = document.createElement('a');
+  var download = A.download = function (name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: /\.csv$/.test(name) ? 'text/csv' : 'text/plain' })), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000); A.toast('Downloaded ' + name);
   }

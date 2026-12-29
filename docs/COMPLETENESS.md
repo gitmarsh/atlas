@@ -3,11 +3,11 @@
 Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a browser and has tests.
 
 ## 1. Accounts and sign-in
-- [ ] Two-factor sign-in, recovery codes, "required for everyone", reset by an administrator
-- [ ] Single sign-on (OpenID Connect)
-- [ ] Slowing down password guessing
-- [ ] Profile page: name, email, password, time zone, avatar
-- [ ] Password generator defaults
+- [x] Two-factor sign-in, recovery codes, "required for everyone", reset by an administrator
+- [x] Single sign-on (OpenID Connect)
+- [x] Slowing down password guessing
+- [x] Profile page: name, email, password, time zone, avatar
+- [x] Password generator defaults
 
 ## 2. Lists, labels, flags, IPAM, racks
 - [ ] Lists with items, and a drop-down field type for layouts

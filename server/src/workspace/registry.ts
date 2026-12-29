@@ -9,7 +9,7 @@ import type { SessionUser } from '../auth.js';
 import { nextRun, type IntegrationRow } from '../integrations/runner.js';
 import type { DB } from '../db.js';
 import { passwordAccess, recordFilter } from '../identity/access.js';
-import { all } from '../db.js';
+import { all, one } from '../db.js';
 
 export type Collections = Record<string, unknown>;
 export type Collector = (db: DB, user: SessionUser) => Collections | Promise<Collections>;
@@ -33,7 +33,7 @@ const shared: Collector = (db, user) => {
   const name = user.name;
   const words = name.split(/\s+/).filter(Boolean);
   return {
-    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', role: user.role, email: user.email },
+    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', role: user.role, email: user.email, timezone: one<{ timezone: string }>(db, 'SELECT timezone FROM users WHERE id = ?', userId)?.timezone ?? '' },
     passwordAccess: passwordAccess(db, user).clients,
     instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },

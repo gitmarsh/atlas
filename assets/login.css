@@ -32,6 +32,15 @@
 .auth .btn--primary:hover { filter: brightness(1.08); }
 .auth .btn--primary:focus-visible { outline: 2px solid #9be6fb; outline-offset: 3px; }
 
+.auth .field input.auth__code { padding: 0 14px; background-image: none; text-align: center; font-size: 22px; letter-spacing: .22em; }
+.auth .btn:not(.btn--primary) { background: rgba(16,21,29,.7); border: 1px solid #6496b0; color: #f1f5fa; }
+.auth .btn:not(.btn--primary):hover { border-color: #9be6fb; color: #fff; text-decoration: none; }
+.auth__sso { height: 49px; border-radius: 10px; font-size: 16px; font-weight: 600; }
+.auth__or { display: flex; align-items: center; gap: 12px; margin: 16px 0; color: #b3bac6; }
+.auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: rgba(124,156,190,.4); }
+.auth__alert { margin-bottom: 16px; padding: 10px 14px; border: 1px solid #d98a6a; border-radius: 9px; background: rgba(120,40,16,.45); color: #ffe6da; }
+.auth .codes { border-color: #6496b0; background: #10151d; }
+.auth .codes__tools { justify-content: center; margin-bottom: 8px; }
 .auth__links a { color: #bfd5ec; }
 .auth__links a:hover { color: #dcebfb; text-underline-offset: 3px; }
 .auth .note { padding: 0; border: 0; background: none; text-align: center; color: #b3bac6; }

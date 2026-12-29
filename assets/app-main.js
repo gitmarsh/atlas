@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A = window.App, V = A.views, UI = A.ui, esc = A.esc;
-  var root, wanted = '', CUR = null, navigated = true;
+  var root, CUR = null, navigated = true;
 
   /* ---------- routing ---------- */
   function route() {
@@ -11,6 +11,10 @@
     return h.split('/').filter(Boolean).map(decodeURIComponent);
   }
   function go(hash) { if (location.hash === hash) A.render(); else location.hash = hash; }
+  A.go = go;
+  /* Where to go after signing in. Single sign-on leaves the page, so a variable would not last. */
+  function remember(hash) { try { hash ? sessionStorage.setItem('atlas-wanted', hash) : sessionStorage.removeItem('atlas-wanted'); } catch (e) {} }
+  function remembered() { try { return sessionStorage.getItem('atlas-wanted'); } catch (e) { return ''; } }
   function recordOf(p) {
     if (p[0] === 'a' && p[1]) return { type: 'asset', id: p[1] };
     if (p[0] === 'passwords' && p[1]) return { type: 'password', id: p[1] };
@@ -39,6 +43,7 @@
       case 'admin':
         if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
         return V.admin(p[1]);
+      case 'profile': return A.remote ? V.profile() : V.dashboard();
       case 'search': return V.search();
       default: return V.dashboard();
     }
@@ -46,8 +51,8 @@
   A.render = function () {
     var p = route();
     /* Remembers the address a new tab was opened with until it is known whether there is a session. */
-    if (!A.signedIn() && p[0] !== 'login') { wanted = location.hash; location.hash = '#/login'; return; }
-    if (A.signedIn() && p[0] === 'login') { location.hash = wanted || '#/dashboard'; wanted = ''; return; }
+    if (!A.signedIn() && p[0] !== 'login') { remember(location.hash); location.hash = '#/login'; return; }
+    if (A.signedIn() && p[0] === 'login') { var to = remembered(); remember(''); location.hash = to || '#/dashboard'; return; }
     if (navigated) {
       var r = recordOf(p);
       if (r && A.info(r.type, r.id)) A.visit(r.type, r.id);
@@ -244,7 +249,7 @@
       case 'modal-close': A.closeModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
       case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
-      case 'signout': wanted = ''; A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
+      case 'signout': remember(''); A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
       case 'shortcuts': closeMenus(); shortcuts(); break;
       case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
@@ -337,15 +342,12 @@
     else if (f.id === 'login-pass') {
       var pass = document.getElementById('login-password');
       if (A.remote) {
-        // Real sign-in: the server checks the password, then the workspace loads for that user.
-        Api.post('/api/auth/login', { email: A.loginEmail || '', password: pass ? pass.value : '' }).then(function (r) {
-          A.setSignedIn(true); A.onIdleStart();
-          A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; A.render(); });
-        }, function (e) { A.toast(e.message || 'Sign in failed'); });
+        navigated = true; A.submitLogin(pass ? pass.value : ''); /* app-account.js */
         return;
       }
       A.setSignedIn(true); A.log('signed in', A.db.user.name); navigated = true; location.hash = '#/dashboard';
     }
+    else if (A.extraSubmit) A.extraSubmit(f);
   }
   function onKey(e) {
     var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName), modal = document.getElementById('modal-form');
@@ -382,6 +384,7 @@
       A.remote = remote;
       /* The server knows whether this browser has a session; a new tab does not have to ask again. */
       if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); }); else A.render();
+      if (remote) A.loadMeta().then(function () { if (!A.signedIn()) A.render(); });
     });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);

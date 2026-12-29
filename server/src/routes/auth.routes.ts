@@ -1,5 +1,5 @@
-/* Slice A — sign in / out, current user, password change, public instance meta, API-key auth. */
-import type { FastifyInstance } from 'fastify';
+/* Slice A — sign in / out, two-factor, current user and profile, password change, public instance meta, API-key auth. */
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext, RoutePlugin } from '../app.js';
 import { clearSessionCookie, createSession, deleteSession, setSessionCookie, tokenHash, userById } from '../auth.js';
@@ -7,14 +7,35 @@ import { nowIso, one, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { hashPassword, sha256, verifyPassword } from '../identity/crypto.js';
-import { getSettings, publicUser, requestToken, type UserRow } from '../identity/shared.js';
+import { assertEmailFree, emailSchema, getSettings, publicUser, requestToken, type UserRow } from '../identity/shared.js';
+import { ssoSettings } from '../identity/oidc.js';
+import { Throttle } from '../identity/throttle.js';
+import * as twoFactor from '../identity/two-factor.js';
 
-const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200) });
+const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200), code: z.string().trim().max(40).optional() });
 const passwordSchema = z.object({
   current: z.string().min(1, 'Enter your current password').max(200),
   next: z.string().min(8, 'Use at least 8 characters').max(200),
 });
-const profileSchema = z.object({ name: z.string().trim().min(1, 'Enter a name').max(120) });
+const isZone = (z: string) => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+const profileSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(120),
+  email: emailSchema.optional(),
+  timezone: z.string().max(60).refine((z) => z === '' || isZone(z), 'Unknown time zone').optional(),
+  /** Needed to change the email address, which is what a person signs in with. */
+  password: z.string().max(200).optional(),
+});
+const confirmSchema = z.object({ password: z.string().min(1, 'Enter your password').max(200) });
+const codeSchema = z.object({ code: z.string().trim().min(1, 'Enter the code').max(40) });
+const avatarSchema = z.object({ image: z.string().max(400_000, 'The picture is too large') });
+
+/** What the bytes are, whatever the browser called them. SVG is left out: it can carry scripts. */
+export function imageType(b: Buffer): string | null {
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
 
 interface GeneralSettings {
   instance: string;
@@ -22,14 +43,34 @@ interface GeneralSettings {
   plural: string;
 }
 
+let decoy: Promise<string> | null = null;
 async function authenticate(db: RequestContext['db'], email: string, password: string): Promise<UserRow | null> {
   const row = one<UserRow & { password_hash: string }>(db, 'SELECT id, email, name, role, password_hash FROM users WHERE lower(email) = lower(?)', email);
-  if (!row || !(await verifyPassword(password, row.password_hash))) return null;
-  return row;
+  // An unknown address takes as long as a wrong password, so the answer time does not tell which accounts exist.
+  const usable = row && row.password_hash.startsWith('scrypt$') ? row.password_hash : null;
+  const ok = await verifyPassword(password, usable ?? (await (decoy ??= hashPassword('nobody'))));
+  return row && usable && ok ? row : null;
 }
 
 const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
   ctx.publicPaths.add('/api/meta');
+  const { db } = ctx, throttle = new Throttle();
+
+  /** The signed-in person's own password, before anything that could lock them out or let somebody else in. */
+  const confirm = async (req: FastifyRequest, password: string | undefined, field = 'password') => {
+    const user = req.user!, key = `user:${user.id}`;
+    throttle.check(key, req.ip);
+    const row = one<{ password_hash: string }>(db, 'SELECT password_hash FROM users WHERE id = ?', user.id);
+    if (!row || !(await verifyPassword(password ?? '', row.password_hash))) {
+      throttle.fail(key, req.ip);
+      throw ApiError.badRequest('Wrong current password', { [field]: 'Wrong current password' });
+    }
+    throttle.clear(key, req.ip);
+  };
+  const me = (id: string) => {
+    const u = one<UserRow & { password_hash: string; timezone: string; oidc_subject: string | null; avatar_type: string; updated_at: string }>(db, 'SELECT * FROM users WHERE id = ?', id)!;
+    return { ...publicUser(u), timezone: u.timezone, hasPassword: u.password_hash !== '!', sso: u.oidc_subject !== null, twoFactor: twoFactor.twoFactorOn(db, id), recoveryLeft: twoFactor.recoveryLeft(db, id), avatar: u.avatar_type ? `/api/users/${u.id}/avatar?v=${Date.parse(u.updated_at)}` : null };
+  };
 
   /* X-API-Key: maps to the user who created the key. Installed before `ready`, read by the hook in app.ts. */
   ctx.apiKeyAuth = async (req) => {
@@ -52,32 +93,106 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
 
   app.get('/api/meta', async () => {
     const general = getSettings<GeneralSettings>(ctx.db, 'general') ?? { instance: 'Atlas', singular: 'Client', plural: 'Clients' };
-    return { instance: general.instance, singular: general.singular, plural: general.plural };
+    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: ssoSettings(db).enabled ? ssoSettings(db).label : null };
   });
 
   app.post('/api/auth/login', async (req, reply) => {
-    const body = parse(loginSchema, req.body);
-    const user = await authenticate(ctx.db, body.email, body.password);
-    if (!user) throw new ApiError(401, 'invalid_credentials', 'Wrong email or password');
-    const token = createSession(ctx.db, user.id);
-    tx(ctx.db, () => {
-      ctx.db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), user.id);
-      logActivity(ctx.db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
+    const body = parse(loginSchema, req.body), account = `login:${body.email}`;
+    throttle.check(account, req.ip);
+    const user = await authenticate(db, body.email, body.password);
+    if (!user) {
+      throttle.fail(account, req.ip);
+      throw new ApiError(401, 'invalid_credentials', 'Wrong email or password');
+    }
+    const sso = ssoSettings(db);
+    if (sso.enabled && sso.only && user.role !== 'admin') throw new ApiError(403, 'sso_only', `Use ${sso.label} to sign in`);
+    if (twoFactor.twoFactorOn(db, user.id)) {
+      if (!body.code) throw new ApiError(401, 'otp_required', 'Enter the code from your authenticator app');
+      const used = twoFactor.verify(db, user.id, body.code);
+      if (!used) {
+        throttle.fail(account, req.ip);
+        throw new ApiError(401, 'otp_wrong', 'That code is wrong or was already used');
+      }
+      if (used === 'recovery') logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'used a recovery code', title: user.name });
+    }
+    throttle.clear(account, req.ip);
+    const token = createSession(db, user.id);
+    tx(db, () => {
+      db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), user.id);
+      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
     });
-    setSessionCookie(reply, token);
-    return { user: publicUser(user), token };
+    setSessionCookie(reply, token, req.protocol === 'https');
+    return { user: publicUser(user), token, setUpTwoFactor: twoFactor.mustSetUp(db, tokenHash(token)) };
   });
 
-  app.get('/api/auth/me', async (req) => ({ user: req.user }));
+  app.get('/api/auth/me', async (req) => ({ user: me(req.user!.id) }));
 
   app.put('/api/auth/profile', async (req) => {
     const body = parse(profileSchema, req.body);
     const user = req.user!;
-    tx(ctx.db, () => {
-      ctx.db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?').run(body.name, nowIso(), user.id);
-      logActivity(ctx.db, { actorUserId: user.id, actorName: body.name, action: 'updated profile', title: body.name });
+    if (body.email && body.email !== user.email.toLowerCase()) {
+      if (!me(user.id).hasPassword) throw ApiError.badRequest('Your address comes from single sign-on', { email: 'Your address comes from single sign-on' });
+      await confirm(req, body.password);
+      assertEmailFree(db, body.email, user.id);
+    }
+    tx(db, () => {
+      db.prepare('UPDATE users SET name = ?, email = COALESCE(?, email), timezone = COALESCE(?, timezone), updated_at = ? WHERE id = ?').run(body.name, body.email ?? null, body.timezone ?? null, nowIso(), user.id);
+      logActivity(db, { actorUserId: user.id, actorName: body.name, action: 'updated profile', title: body.name });
     });
-    return { user: publicUser({ ...user, name: body.name }) };
+    return { user: me(user.id) };
+  });
+
+  /* ---------- picture ---------- */
+
+  app.put('/api/auth/avatar', async (req) => {
+    const { image } = parse(avatarSchema, req.body), bytes = Buffer.from(image.replace(/^data:[^,]*,/, ''), 'base64'), type = image ? imageType(bytes) : '';
+    if (type === null) throw ApiError.badRequest('Use a PNG, JPEG or WebP picture', { image: 'Use a PNG, JPEG or WebP picture' });
+    db.prepare('UPDATE users SET avatar = ?, avatar_type = ?, updated_at = ? WHERE id = ?').run(type ? bytes : null, type, nowIso(), req.user!.id);
+    return { user: me(req.user!.id) };
+  });
+
+  app.get('/api/users/:id/avatar', async (req, reply) => {
+    const row = one<{ avatar: Uint8Array | null; avatar_type: string }>(db, 'SELECT avatar, avatar_type FROM users WHERE id = ?', (req.params as { id: string }).id);
+    if (!row?.avatar) throw ApiError.notFound('Picture');
+    return reply.header('Cache-Control', 'private, max-age=31536000, immutable').type(row.avatar_type).send(Buffer.from(row.avatar));
+  });
+
+  /* ---------- two-factor ---------- */
+
+  app.post('/api/auth/2fa/setup', async (req) => {
+    const { password } = parse(confirmSchema, req.body), user = req.user!;
+    if (!me(user.id).hasPassword) throw ApiError.badRequest('You sign in with single sign-on, which asks for the second factor itself');
+    await confirm(req, password);
+    if (twoFactor.twoFactorOn(db, user.id)) throw new ApiError(409, 'conflict', 'Two-factor sign-in is already on');
+    return twoFactor.setup(db, user.id, user.email, getSettings<GeneralSettings>(db, 'general')?.instance ?? 'Atlas');
+  });
+
+  app.post('/api/auth/2fa/enable', async (req) => {
+    const { code } = parse(codeSchema, req.body), user = req.user!;
+    if (twoFactor.twoFactorOn(db, user.id)) throw new ApiError(409, 'conflict', 'Two-factor sign-in is already on');
+    const recoveryCodes = twoFactor.enable(db, user.id, code);
+    if (!recoveryCodes) throw ApiError.badRequest('That code is wrong', { code: 'That code is wrong. Check that the clock of your phone is right' });
+    // Whoever else is signed in as this person got in without a second factor.
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(user.id, tokenHash(requestToken(req) ?? ''));
+    logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'turned on two-factor for', title: user.name });
+    return { recoveryCodes };
+  });
+
+  app.post('/api/auth/2fa/recovery-codes', async (req) => {
+    const { password } = parse(confirmSchema, req.body), user = req.user!;
+    await confirm(req, password);
+    if (!twoFactor.twoFactorOn(db, user.id)) throw ApiError.badRequest('Two-factor sign-in is off');
+    logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'made new recovery codes for', title: user.name });
+    return { recoveryCodes: twoFactor.newRecoveryCodes(db, user.id) };
+  });
+
+  app.post('/api/auth/2fa/disable', async (req) => {
+    const { password } = parse(confirmSchema, req.body), user = req.user!;
+    if (twoFactor.twoFactorRequired(db)) throw ApiError.forbidden('Your administrator requires two-factor sign-in');
+    await confirm(req, password);
+    twoFactor.turnOff(db, user.id);
+    logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'turned off two-factor for', title: user.name });
+    return { ok: true };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
@@ -96,10 +211,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
   app.post('/api/auth/password', async (req) => {
     const body = parse(passwordSchema, req.body);
     const user = req.user!;
-    const row = one<{ password_hash: string }>(ctx.db, 'SELECT password_hash FROM users WHERE id = ?', user.id);
-    if (!row || !(await verifyPassword(body.current, row.password_hash))) {
-      throw ApiError.badRequest('Wrong current password', { current: 'Wrong current password' });
-    }
+    await confirm(req, body.current, 'current');
     const hash = await hashPassword(body.next);
     tx(ctx.db, () => {
       ctx.db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, nowIso(), user.id);

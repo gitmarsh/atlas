@@ -11,6 +11,9 @@
   function pick(n) { var a = new Uint32Array(1), top = Math.floor(4294967296 / n) * n; do { crypto.getRandomValues(a); } while (a[0] >= top); return a[0] % n; }
   function from(s) { return s.charAt(pick(s.length)); }
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = pick(i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  P.SEPARATORS = [['-', 'Hyphen'], ['.', 'Dot'], ['_', 'Underscore'], [' ', 'Space']];
+  /* What the generator starts with: Admin > Security. */
+  P.defaults = function () { return Object.assign({ mode: 'all', length: 20, words: 6, sep: '-', caps: false, number: true }, A.db.settings && A.db.settings.generator); };
   P.generate = function (o) {
     if (o.mode === 'words') {
       var words = []; for (var i = 0; i < o.words; i++) { var w = window.WORDS[pick(window.WORDS.length)]; words.push(o.caps && i % 2 ? w.toUpperCase() : w); }
@@ -25,12 +28,13 @@
   };
   /* The password input with its tools. The panel's controls have no name, so the form does not submit them. */
   P.generator = function (placeholder, value) {
+    var g = P.defaults(), on = function (x) { return x ? ' checked' : ''; };
     return '<div class="field"><span>Password</span><div class="pw-input"><input type="password" name="password" aria-label="Password" autocomplete="new-password" placeholder="' + esc(placeholder) + '" value="' + esc(value || '') + '">' +
       '<button type="button" class="btn btn--icon" data-act="pg-show" aria-label="Show password">' + icon('eye', 'icon--sm') + '</button><button type="button" class="btn" data-act="pg-open">' + icon('redo', 'icon--sm') + 'Generate</button></div>' +
-      '<div class="pw-gen card" id="pw-gen" hidden><label class="field"><span>Kind</span><select id="pg-mode">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field" data-for="chars"><span>Length: <output id="pg-len-out">20</output></span><input type="range" id="pg-length" min="8" max="64" value="20"></label>' +
-      '<div data-for="words" hidden><label class="field"><span>Words: <output id="pg-words-out">6</output></span><input type="range" id="pg-words" min="4" max="10" value="6"></label><label class="field"><span>Between words</span><select id="pg-sep"><option value="-">Hyphen</option><option value=".">Dot</option><option value="_">Underscore</option><option value=" ">Space</option></select></label>' +
-      '<label class="check"><input type="checkbox" id="pg-caps">Alternate capitals</label><label class="check"><input type="checkbox" id="pg-number" checked>Include a number</label></div></div></div>';
+      '<div class="pw-gen card" id="pw-gen" hidden><label class="field"><span>Kind</span><select id="pg-mode">' + MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === g.mode ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field" data-for="chars"><span>Length: <output id="pg-len-out">' + g.length + '</output></span><input type="range" id="pg-length" min="8" max="64" value="' + g.length + '"></label>' +
+      '<div data-for="words" hidden><label class="field"><span>Words: <output id="pg-words-out">' + g.words + '</output></span><input type="range" id="pg-words" min="4" max="10" value="' + g.words + '"></label><label class="field"><span>Between words</span><select id="pg-sep">' + P.SEPARATORS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === g.sep ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="check"><input type="checkbox" id="pg-caps"' + on(g.caps) + '>Alternate capitals</label><label class="check"><input type="checkbox" id="pg-number"' + on(g.number) + '>Include a number</label></div></div></div>';
   };
   function el(id) { return document.getElementById(id); }
   function regenerate() {

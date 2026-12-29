@@ -44,11 +44,22 @@
   App.now = function () { return new Date().toISOString(); };
   /* "2026-05-30" means that day here, not midnight UTC, which west of London is still the 29th. */
   function when(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso); return m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(iso); }
+  /* The same moment as a wall clock shows it in the time zone the person chose (Profile); without one, here. */
+  var ZONES = {};
+  function wall(d) {
+    var z = App.db && App.db.user && App.db.user.timezone; if (!z || isNaN(d)) return d;
+    try {
+      var f = ZONES[z] || (ZONES[z] = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })), p = {};
+      f.formatToParts(d).forEach(function (x) { p[x.type] = +x.value; });
+      return new Date(p.year, p.month - 1, p.day, p.hour, p.minute);
+    } catch (e) { return d; }
+  }
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   App.date = function (iso, withTime) {
     if (!iso) return '—';
     var d = when(iso);
     if (isNaN(d)) return esc(iso);
+    if (String(iso).length > 10) d = wall(d);
     var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
     if (withTime) {
       var h = d.getHours(), m = d.getMinutes();

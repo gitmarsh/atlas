@@ -334,3 +334,17 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   nothing in the standalone prototype. Each change reloads the workspace.
 - `assets/app-api-admin.js`: Admin > Integrations (connect, edit, test, sync, runs, pulled objects, pause, delete)
   and the full activity log.
+
+## Accounts
+
+- **Two-factor** (`identity/two-factor.ts`): RFC 6238 codes, one step of tolerance, each code once; ten recovery codes kept as
+  hashes. `POST /api/auth/2fa/{setup,enable,disable,recovery-codes}`; an administrator resets with `DELETE /api/admin/users/:id/2fa`.
+  Login answers 401 `otp_required` / `otp_wrong`. With `security.require2fa`, a password session of someone without it gets 403
+  `two_factor_required` everywhere except `/api/auth/*`.
+- **Single sign-on** (`identity/oidc.ts`, `routes/sso.routes.ts`): OpenID Connect code flow with PKCE, state bound to the browser by a
+  cookie, nonce, and an ID token checked against the provider's keys (RS/PS/ES only). People are matched by issuer and subject, then once
+  by verified email. SSO sessions (`sessions.via`) are exempt from two-factor: the provider does that. Checked against Dex.
+- **Guessing** (`identity/throttle.ts`): five failures per account and address, or thirty per account, then a wait of 1 to 15 minutes.
+  In memory. Behind a proxy, set `ATLAS_TRUST_PROXY`, or everybody shares one address.
+- **Pictures** are square JPEGs made in the browser; the server accepts PNG, JPEG and WebP by their bytes, never SVG.
+- `assets/qr.js` draws QR codes in the browser, so that a key never travels to a QR service.

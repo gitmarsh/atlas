@@ -9,7 +9,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
-import { SESSION_COOKIE, userForToken, type SessionUser } from './auth.js';
+import { SESSION_COOKIE, tokenHash, userForToken, type SessionUser } from './auth.js';
+import { mustSetUp } from './identity/two-factor.js';
 import { requireAllowedIp } from './identity/ip.js';
 import { getSettings } from './identity/shared.js';
 import { seedDatabase } from './seed/seed-database.js';
@@ -89,6 +90,9 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
     if (token) req.user = userForToken(db, token, getSettings<{ idleMinutes?: number }>(db, 'security')?.idleMinutes ?? WEEK_MINUTES);
+    if (token && req.user && !path.startsWith('/api/auth/') && !ctx.publicPaths.has(path) && mustSetUp(db, tokenHash(token))) {
+      throw new ApiError(403, 'two_factor_required', 'Your administrator requires two-factor sign-in. Sign in again to set it up');
+    }
     if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);
     if (!req.user && !ctx.publicPaths.has(path)) {
       throw new ApiError(401, 'unauthorized', 'Sign in to continue');

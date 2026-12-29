@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z, type ZodObject, type ZodRawShape, type ZodType } from 'zod';
 import type { RoutePlugin } from '../app.js';
-import { tx } from '../db.js';
+import { one, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { checkIpSettings } from '../identity/ip.js';
 import { logActivity } from '../records.js';
@@ -31,6 +31,10 @@ export const securitySchema = z.object({
   sharing: z.boolean().default(true),
   /** Signed out after this long without using Atlas. */
   idleMinutes: z.number().int().min(5, 'At least 5 minutes').max(10080, 'At most a week').default(10080),
+  /** Everyone who signs in with a password needs a second factor. */
+  require2fa: z.boolean().default(false),
+  /** What the password generator starts with. */
+  generator: z.object({ mode: z.enum(['all', 'say', 'read', 'words']), length: z.number().int().min(8).max(64), words: z.number().int().min(4).max(10), sep: z.enum(['-', '.', '_', ' ']), caps: z.boolean(), number: z.boolean() }).optional(),
   frames: z.array(z.string().trim().regex(frameText, 'Enter a source starting with https://')).max(200),
 });
 
@@ -93,6 +97,10 @@ const settings: RoutePlugin = (app, ctx) => {
     const patch = parse(def.patchSchema as unknown as Loose, req.body);
     const next = parse(def.schema as unknown as Loose, def.merge(settingsWithDefaults<Record<string, unknown>>(db, section), patch));
     def.validate?.(next);
+    if (section === 'security' && next.require2fa && !settingsWithDefaults<{ require2fa?: boolean }>(db, section).require2fa) {
+      const you = one<{ totp_enabled: number; password_hash: string }>(db, 'SELECT totp_enabled, password_hash FROM users WHERE id = ?', req.user!.id)!;
+      if (!you.totp_enabled && you.password_hash !== '!') throw ApiError.badRequest('Validation failed', { require2fa: 'Turn on two-factor for your own account first (Profile)' });
+    }
     if (section === 'security') checkIpSettings(req, next as { ipControl: boolean; ips: { ip: string }[] });
     tx(db, () => {
       saveSettings(db, section, next, req.user!.id);

@@ -6,6 +6,7 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { hashPassword } from '../identity/crypto.js';
+import { turnOff } from '../identity/two-factor.js';
 import { assertEmailFree, emailSchema, getUser, groupClients, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupClients, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
 
 const userSchema = z.object({
@@ -94,6 +95,17 @@ const users: RoutePlugin = (app, ctx) => {
       db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, nowIso(), id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       logActivity(db, { actorUserId: req.user!.id, action: 'set password', title: getUser(db, id).name });
+    });
+    return { ok: true };
+  });
+
+  /** For someone who lost their phone and their recovery codes. */
+  app.delete('/api/admin/users/:id/2fa', async (req) => {
+    const user = getUser(db, (req.params as { id: string }).id);
+    tx(db, () => {
+      turnOff(db, user.id);
+      run(db, 'DELETE FROM sessions WHERE user_id = ? AND user_id <> ?', user.id, req.user!.id);
+      logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'reset two-factor for', title: user.name });
     });
     return { ok: true };
   });

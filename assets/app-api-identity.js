@@ -36,8 +36,9 @@
         columns: [
           { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
           { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' },
+          { key: 'signin', label: 'Sign-in', get: function (u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : 'Password only'; }, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">Password only</span>'; } },
           { key: 'last', label: 'Last login', html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
-          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
+          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
         ] });
     return { nav: 'admin', title: 'Users', html: H.shell(H.adminSidebar('users'), main) };
   }
@@ -120,17 +121,6 @@
       } });
   }
 
-  /* ================= profile ================= */
-  function profileForm() {
-    var u = A.db.user;
-    A.modal({ title: 'Edit profile', body: A.field('Full name', 'name', u.name, { required: true }) + '<p class="note">The avatar shows your initials.</p>',
-      onSubmit: function (d) {
-        var n = d.name.trim().replace(/\s+/g, ' '); if (!n) return false;
-        Api.try(Api.put('/api/auth/profile', { name: n }), 'Profile updated').then(saved);
-        return false;
-      } });
-  }
-
   /* ================= views: users and API keys ================= */
   var admin0 = V.admin;
   V.admin = function (key) {
@@ -166,7 +156,7 @@
           Api.try(Api.del('/api/admin/api-keys/' + k.id), 'Revoked ' + k.name).then(saved);
         });
         break;
-      case 'profile': profileForm(); break;
+      case 'profile': location.hash = '#/profile'; break;
       case 'settings-save': {
         var val = function (k2) { var x = document.getElementById('set-' + k2); return x ? x.value.trim() : ''; };
         if (!val('business')) { A.toast('Business name cannot be empty'); break; }

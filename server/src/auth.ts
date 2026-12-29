@@ -29,11 +29,11 @@ export function tokenHash(token: string): string {
 }
 
 /** Creates a session for `userId` and returns the raw token (show once, store hashed). */
-export function createSession(db: DBLike, userId: string): string {
+export function createSession(db: DBLike, userId: string, via: 'password' | 'sso' = 'password'): string {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
-    .run(tokenHash(token), userId, new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString(), new Date(now).toISOString());
+  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, via) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(tokenHash(token), userId, new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString(), new Date(now).toISOString(), via);
   return token;
 }
 
@@ -56,8 +56,8 @@ export function userById(db: DBLike, id: string): SessionUser | null {
   return (db.prepare('SELECT id, name, role, email FROM users WHERE id = ?').get(id) as SessionUser | undefined) ?? null;
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string): void {
-  reply.setCookie(SESSION_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL_MS / 1000 });
+export function setSessionCookie(reply: FastifyReply, token: string, secure = false): void {
+  reply.setCookie(SESSION_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: SESSION_TTL_MS / 1000 });
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {

@@ -23,6 +23,7 @@
       return r.text().then(function (text) {
         var data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
         if (r.status === 401 && !/\/api\/auth\/login/.test(url) && !opts.noRedirect) { location.hash = '#/login'; throw fail(r.status, data); }
+        if (r.status === 403 && data && data.error && data.error.code === 'two_factor_required') { App.setSignedIn(false); location.hash = '#/login'; }
         if (r.status >= 400) throw fail(r.status, data);
         return data;
       });
