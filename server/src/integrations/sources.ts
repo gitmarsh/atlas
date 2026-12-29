@@ -27,13 +27,15 @@ export function refreshSources(db: DB, integrationId: string, now: SourceInput[]
   return clients;
 }
 
-/** For the mapping dialog. An unmapped source named like a client ("Clients/Acme") carries that as a suggestion. */
-export function sourcesJson(db: DB, integrationId: string) {
+/** For the mapping dialog. `perThing`: the sources are devices, not customers, so a client's name anywhere in theirs counts.
+    An unmapped source named like a client ("Clients/Acme") carries that as a suggestion. */
+export function sourcesJson(db: DB, integrationId: string, perThing = false) {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
   const companies = all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => ({ id: c.id, key: norm(c.name) }));
+  const spaced = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `, inside = perThing ? all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies WHERE archived = 0').filter((c) => spaced(c.name).trim().length > 3).sort((a, b) => b.name.length - a.name.length) : [];
   return sources(db, integrationId).map((s) => {
     const parts = s.kind === 'organization' ? [norm(s.name)] : s.name.split('/').map(norm);
-    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, ...(s.kind === 'organization' ? {} : { home: s.is_home === 1 }), suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? null };
+    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, ...(s.kind === 'organization' ? {} : { home: s.is_home === 1 }), suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? inside.find((c) => spaced(s.name).includes(spaced(c.name)))?.id ?? null };
   });
 }
 

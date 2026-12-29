@@ -23,7 +23,7 @@ export interface Sync {
 export interface Provider {
   code: string;
   name: string;
-  category: 'backup' | 'networking' | 'identity' | 'rmm' | 'distribution' | 'secrets';
+  category: 'backup' | 'networking' | 'identity' | 'rmm' | 'distribution' | 'secrets' | 'monitoring';
   blurb: string;
   /** Default API base; `config.baseUrl` overrides it for regional / self-hosted tenants. '' when everybody has their own. */
   baseUrl: string;
@@ -133,6 +133,15 @@ export const PROVIDERS: Provider[] = [
     syncs: [{ key: 'assets', label: 'Subscriptions', kinds: [], mapsTo: ['asset'] }],
     layoutId: 'licenses',
     docs: 'https://devx.pax8.com/',
+  },
+  {
+    code: 'tempstick', name: 'Temp Stick', category: 'monitoring',
+    blurb: 'Document temperature and humidity sensors: what they measure now, battery, limits, recent alerts and calibration.',
+    baseUrl: 'https://tempstickapi.com/api/v1',
+    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'API key', secret: true }] },
+    syncs: [{ key: 'assets', label: 'Sensors', kinds: [], mapsTo: ['asset'] }],
+    layoutId: 'environment-sensors',
+    docs: 'https://tempstickapi.com/docs/',
   },
   {
     code: 'bitwarden', name: 'Bitwarden', category: 'secrets',

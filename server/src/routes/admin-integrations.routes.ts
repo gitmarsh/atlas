@@ -146,14 +146,15 @@ const integrations: RoutePlugin = (app, ctx) => {
   });
 
   /* Bitwarden collections and folders or NinjaOne organizations, and the client each belongs to. */
-  app.get('/api/admin/integrations/:id/sources', async (req) => ({ items: sourcesJson(db, getRow(db, (req.params as { id: string }).id).id) }));
+  const listSources = (row: IntegrationRow) => ({ items: sourcesJson(db, row.id, row.provider === 'tempstick') });
+  app.get('/api/admin/integrations/:id/sources', async (req) => listSources(getRow(db, (req.params as { id: string }).id)));
 
   app.put('/api/admin/integrations/:id/sources', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
     const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder', 'organization']), id: z.string(), companyId: z.string().min(1).nullable(), create: z.boolean().optional(), home: z.boolean().optional() })).max(5000) }), req.body);
     mapSources(db, row.id, body.items, req.user!);
     logActivity(db, { actorUserId: req.user!.id, action: 'changed the client mapping of', title: row.name });
-    return { items: sourcesJson(db, row.id) };
+    return listSources(row);
   });
 
   /* What the next sync of a Bitwarden connection would do, with these settings instead of the saved ones. */

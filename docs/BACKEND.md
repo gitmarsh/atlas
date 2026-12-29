@@ -179,7 +179,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 ## Integrations
 
 The integrations are `datto-bcdr`, `slide-bcdr`, `meraki`, `cipp`,
-`microsoft-365`, `azure`, `ninjaone`, `pax8`, `bitwarden`. They are defined in
+`microsoft-365`, `azure`, `ninjaone`, `pax8`, `tempstick`, `bitwarden`. They are defined in
 `server/src/integrations/providers.ts` (auth fields, syncs, what each sync maps to, docs link) and
 implemented by adapters in `server/src/integrations/adapters/`. The page
 lists only these; their logos are in `assets/brand/logos/` (trademarks of their owners).
@@ -282,6 +282,20 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   (*Cloud Accounts*: domains, administrators, shared mailboxes, Secure Score, links to the admin centers). Private phones, guests,
   free products and devices silent for 90 days are not imported.
 - **Trouble with one tenant** stays there: its assets are left as they are and the run names it.
+
+### Temp Stick
+
+`adapters/tempstick.ts` documents temperature and humidity sensors in the layout *Sensors*. It only reads.
+
+- **Setup**: an API key (Account, Developers), read only, with the areas Sensors, Alerts and Account. Without the last two the
+  sensors still arrive; the run says what is missing, and temperatures show in both units.
+- **Mapping**: an account is a list of sensors, so each sensor is mapped to a client. One whose name contains the name of a client is
+  suggested for it. A connection scoped to one client takes all of them.
+- **State** compares the last reading with the account's alert rules. An offline sensor only says since when. Readings, battery and
+  signal change without touching "last updated".
+- Their errors come with HTTP 200, temperatures are Celsius (shown in the unit of the account), times UTC (shown in the time zone of
+  Atlas, else of the account). One request per mapped sensor and run for the last 24 hours; a key may ask each address 60 times in
+  six minutes.
 
 ### Assets several connections know
 
