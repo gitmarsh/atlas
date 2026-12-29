@@ -6,12 +6,12 @@ import { passwordAccess } from '../identity/access.js';
 import type { Collections } from './registry.js';
 import { templateJson, type TemplateRow } from '../routes/process-templates.routes.js';
 import { pwnedCheckOn } from '../slices/pwned.js';
-import { linkJson, passwordTargets } from '../integrations/password-sync.js';
+import { linkJson, passwordTargets, sendingClients } from '../integrations/password-sync.js';
 import { creatorName } from '../slices/shared.js';
 import { byAddress, networkJson, type NetworkRow } from '../slices/networks.js';
 import { rackDetails, rackFigures, type RackRow } from '../routes/racks.routes.js';
 
-interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; otp: string; folder: string; pwned_count: number | null; password_changed_at: string | null; created_at: string; updated_at: string; created_by: string | null }
+interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; otp: string; folder: string; pwned_count: number | null; password_changed_at: string | null; created_at: string; updated_at: string; created_by: string | null; atlas_only: number }
 interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; folder: string; created_at: string; updated_at: string; created_by: string | null }
 interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; share_token: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
@@ -70,6 +70,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
       passwordChanged: p.password_changed_at,
       received: received.has(p.id),
       synced: linkJson(db, p.id),
+      ...(p.atlas_only ? { atlasOnly: true } : {}),
       created: p.created_at,
       updated: p.updated_at,
       createdBy: creator(p.created_by),
@@ -138,5 +139,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, ...rackDetails(k), units: map, utilization: `${utilization}%`, power: power === null ? '—' : `${power}%`, draw: `${draw} W` };
   });
 
-  return { templates, passwords, passwordTargets: passwordTargets(db).filter((t) => access.has(t.company)), vault, articles, processes, runs, websites, networks, vlans, vlanZones, racks };
+  /* Clients whose passwords go to Bitwarden by themselves, with the connection they go to. */
+  const passwordsGoTo = Object.fromEntries([...sendingClients(db)].filter(([c]) => access.has(c)));
+  return { templates, passwords, passwordsGoTo, passwordTargets: passwordTargets(db).filter((t) => access.has(t.company)), vault, articles, processes, runs, websites, networks, vlans, vlanZones, racks };
 }

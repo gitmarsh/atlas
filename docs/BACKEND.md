@@ -225,12 +225,22 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   dedicated account that sees only the collections Atlas needs. For a private CA, set `NODE_EXTRA_CA_CERTS`.
 - **Mapping**: `GET/PUT /api/admin/integrations/:id/sources` gives each collection or folder a client. Unmapped ones
   import nothing. A connection scoped to one client imports everything into it.
-- **Bitwarden wins**: a sync adds, updates and removes copies. An empty answer from Bitwarden fails the run instead of
-  removing copies. Items with master password re-prompt are skipped, as are non-login items. TOTP seeds, custom
-  fields and attachments are not copied.
-- **Write-back** (`config.push`, off by default): `PUT` / `DELETE /api/passwords/:id` and `POST` with a `target` from
-  `GET /api/password-targets` change Bitwarden first and Atlas only if that worked. Without it, synced records answer
-  409 to everything but a new parent asset. An item that changed in Bitwarden since the last sync also answers 409.
+- **One way** (the default): Bitwarden is right. A sync adds, updates and removes copies, and synced records answer 409 to
+  everything but a new parent asset or folder. An empty answer from Bitwarden fails the run instead of removing copies.
+  Items with master password re-prompt are skipped, as are non-login items. Custom fields and attachments are not copied.
+- **Both ways** (`config.push`): `password-merge.ts` compares both sides with what they last agreed on (`password_links.base`,
+  encrypted), field by field: name, username, password, address, notes and the one-time key. Changed on one side: the other
+  follows. Changed on both: the record says so and `POST /api/passwords/:id/clash {keep: 'atlas' | 'bitwarden'}` settles it. A
+  one-time key of a kind Atlas does not know (Steam) is left alone.
+- **When it is sent**: an edit or delete goes to Bitwarden at once (a command gets 20 seconds). When it refuses, nothing changes and
+  the answer is 502. When it cannot be reached, or a sync has the vault, the change is kept in Atlas (`waiting`,
+  `password_deletes`) and sent by the scheduler within five minutes, by the next sync, or by `POST /api/passwords/:id/send`. A
+  login that changed in Bitwarden after it was deleted here comes back.
+- **New ones** (`config.sendNew`): passwords that only Atlas has are created in Bitwarden, up to 40 per run, in the client's
+  collection (`integration_sources.is_home` where it has several). Records with `atlasOnly` never leave Atlas. Records that both
+  sides already have are joined by name and username; where they differ, somebody decides.
+- **Preview**: `POST /api/admin/integrations/:id/preview` works out the next sync for real and takes it back. It answers with names
+  only. The page shows it before a connection starts to work both ways.
 - **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
 
@@ -260,7 +270,7 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
 ### Password features
 
 - **One-time codes** (`slices/totp.ts`): the key is stored encrypted and never returned; `GET /api/passwords/:id/otp` gives
-  the current code. The key, the folder and the parent asset are Atlas's own and are not written to Bitwarden.
+  the current code. The folder and the parent asset are Atlas's own and are not written to Bitwarden.
 - **Links** (`password-links.routes.ts`, `share.html`): a share shows chosen fields, a request collects them. The token sits
   in the address after `#`, so it reaches no log; only its hash is stored. Opening the page does not use a link up,
   pressing the button does. A received login waits, encrypted, until someone with access saves it. Unknown, used and

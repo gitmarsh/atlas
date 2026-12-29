@@ -19,7 +19,7 @@ export interface IntegrationRow {
   created_at: string;
 }
 
-export const SCHEDULES = ['hourly', 'daily', 'manual'] as const;
+export const SCHEDULES = ['quarter', 'hourly', 'daily', 'manual'] as const;
 
 export function configOf(row: IntegrationRow): Record<string, unknown> {
   try { return JSON.parse(row.config || '{}') as Record<string, unknown>; } catch { return {}; }
@@ -66,7 +66,7 @@ export function missingCredentials(code: string, have: Record<string, string>): 
 export function nextRun(row: IntegrationRow): string | null {
   if (row.status === 'paused' || row.schedule === 'manual' || missingCredentials(row.provider, credentialsOf(row)).length) return null;
   if (!row.last_run_at) return new Date().toISOString();
-  return new Date(Date.parse(row.last_run_at) + (row.schedule === 'hourly' ? 3600e3 : 86400e3)).toISOString();
+  return new Date(Date.parse(row.last_run_at) + ({ quarter: 900e3, hourly: 3600e3 }[row.schedule] ?? 86400e3)).toISOString();
 }
 
 export function integrationJson(db: DB, row: IntegrationRow): Record<string, unknown> {

@@ -26,9 +26,9 @@ export function forgetVault(id: string): void {
   rmSync(stateDir(id), { recursive: true, force: true });
 }
 
-function exec<T>(args: string[], env: Record<string, string>, input?: unknown): Promise<T> {
+function exec<T>(args: string[], env: Record<string, string>, input?: unknown, timeout = TIMEOUT_MS): Promise<T> {
   return new Promise((done, fail) => {
-    const child = spawn(process.env.ATLAS_BW_PATH ?? 'bw', ['--response', '--nointeraction', ...args], { env, timeout: TIMEOUT_MS, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(process.env.ATLAS_BW_PATH ?? 'bw', ['--response', '--nointeraction', ...args], { env, timeout, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'] });
     const out: Buffer[] = [];
     child.stdout.on('data', (d: Buffer) => out.push(d));
     child.stdin.on('error', () => {}); // the command may exit without reading its input
@@ -46,16 +46,18 @@ function exec<T>(args: string[], env: Record<string, string>, input?: unknown): 
 }
 
 const queues = new Map<string, Promise<unknown>>();
+export const vaultBusy = (id: string): boolean => queues.has(id);
 
-/** Logs in when needed, unlocks, and runs `fn` while no other call touches this connection's vault. */
-export function withVault<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>): Promise<T> {
-  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(() => open(ctx, fn));
+/** Logs in when needed, unlocks, and runs `fn` while no other call touches this connection's vault. `patience` is how
+    long one command may take; somebody who presses Save waits for less than a sync does. */
+export function withVault<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience = TIMEOUT_MS): Promise<T> {
+  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(() => open(ctx, fn, patience));
   queues.set(ctx.id, next);
   void next.catch(() => {}).then(() => { if (queues.get(ctx.id) === next) queues.delete(ctx.id); });
   return next;
 }
 
-async function open<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>): Promise<T> {
+async function open<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience: number): Promise<T> {
   const { clientId = '', clientSecret = '', masterPassword = '' } = ctx.credentials;
   if (!/^user\./.test(clientId)) throw new ConnectError('Use the personal API key of a Bitwarden user (its client ID starts with "user."); an organization key cannot read passwords');
   const dir = stateDir(ctx.id), marker = join(dir, 'atlas-login');
@@ -69,17 +71,17 @@ async function open<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>): Promise
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o700);
     await exec(['config', 'server', ctx.baseUrl], env);
-    await exec(['login', '--apikey'], { ...env, BW_CLIENTID: clientId, BW_CLIENTSECRET: clientSecret });
+    await exec(['login', '--apikey'], { ...env, BW_CLIENTID: clientId, BW_CLIENTSECRET: clientSecret }, undefined, patience);
     writeFileSync(marker, login, { mode: 0o600 });
   }
-  const unlocked = await exec<{ raw?: string }>(['unlock', '--passwordenv', 'BW_PASSWORD'], { ...env, BW_PASSWORD: masterPassword }).catch((e: Error) => {
+  const unlocked = await exec<{ raw?: string }>(['unlock', '--passwordenv', 'BW_PASSWORD'], { ...env, BW_PASSWORD: masterPassword }, undefined, patience).catch((e: Error) => {
     if (/not logged in/i.test(e.message)) { rmSync(marker, { force: true }); throw new ConnectError('Bitwarden ended this login; run it again to sign in anew'); }
     if (/crypto|decrypt|master password/i.test(e.message)) throw new ConnectError('Bitwarden did not accept the master password');
     throw e;
   });
   if (!unlocked?.raw) throw new ConnectError('Bitwarden did not unlock the vault');
   const session = { ...env, BW_SESSION: unlocked.raw };
-  const bw: Bw = (args, input) => exec(args, session, input);
+  const bw: Bw = (args, input) => exec(args, session, input, patience);
   await bw(['sync']); // the CLI otherwise answers from its local copy
   return fn(bw);
 }
