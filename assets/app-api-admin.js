@@ -7,12 +7,14 @@
   var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn;
   var remote = function () { return !!A.remote; };
   var S = { items: null, providers: [], error: null, busy: {}, expanded: null };
-  var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets' };
+  var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets', monitoring: 'Monitoring' };
   var SCHEDULE = [['quarter', 'Every 15 minutes'], ['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
   var STATUS = { active: 'Active', paused: 'Paused', error: 'Error' };
   /* Providers whose collections or organizations are mapped to clients. */
   var MAPPED = { bitwarden: { from: 'In Bitwarden', none: 'No collections found yet.', item: 'login', note: W('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.') },
     ninjaone: { from: 'In NinjaOne', none: 'No organizations found yet.', item: 'device', note: W('Devices already documented here are matched by serial number or name. Taking a client away stops the updates; the assets stay.') } };
+  /* A sensor is not a customer: no client is made from one. */
+  MAPPED.tempstick = { from: 'Sensor in Temp Stick', none: 'No sensors found yet.', item: 'sensor', single: true, note: W('Every sensor belongs to one client. What you typed into a field stays; Temp Stick fills the empty ones.') };
   /* The others offer what they call an organization, a customer or a subscription. */
   [['meraki', 'Meraki', 'network or organization', 'device'], ['datto-bcdr', 'Datto', 'organization', 'appliance'], ['slide-bcdr', 'Slide', 'client', 'Slide Box'], ['pax8', 'Pax8', 'company', 'subscription'], ['microsoft-365', 'Microsoft 365', 'tenant', 'person or license'], ['cipp', 'CIPP', 'tenant', 'record'], ['azure', 'Azure', 'subscription', 'resource']].forEach(function (x) {
     MAPPED[x[0]] = { from: 'In ' + x[1], none: 'No ' + x[2] + ' found yet.', item: x[3], items: { 'person or license': 'people and licenses' }[x[3]] || (x[3] === 'Slide Box' ? 'Slide Boxes' : x[3] + 's'), note: 'What you typed into a field stays; ' + x[1] + ' fills the empty ones. What is gone from ' + x[1] + ' is marked, not deleted.' };
@@ -80,7 +82,7 @@
   }
   function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
   /* Logos of the providers: file, and whether it fills its tile or needs a dark one. */
-  var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], cipp: ['cipp.png'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
+  var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], cipp: ['cipp.png'], tempstick: ['tempstick.png', 'full'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
   A.providerLogo = function (code, small) {
     var l = LOGO[code]; if (!l) return icon('plug', 'icon--sm');
     return '<span class="logo' + (small ? ' logo--sm' : '') + (l[1] ? ' logo--' + l[1] : '') + '"><img src="assets/brand/logos/' + l[0] + '" alt=""></span>';
@@ -121,7 +123,7 @@
   function connectForm(existing, code) {
     var p = existing ? provider(existing.provider) : provider(code), n = !existing;
     if (!p) { A.toast('Unknown provider'); return; }
-    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: p.code === 'bitwarden' ? 'quarter' : 'daily' };
+    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: p.code === 'bitwarden' ? 'quarter' : p.code === 'tempstick' ? 'hourly' : 'daily' };
     var scope = [['', 'Whole workspace']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
     var auth = p.auth.fields.map(function (f) {
       var saved = !n && !existing.missingCredentials.includes(f.key);
@@ -133,10 +135,10 @@
         field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : W('Choose a client only if everything in this connection belongs to it') }) +
         field(p.code === 'cipp' ? 'API address of CIPP' : p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl || p.address, required: !p.baseUrl, hint: p.baseUrl ? 'Leave empty for ' + p.baseUrl : 'Required', list: p.regions ? 'regions' : '' }) +
         (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and only the “Monitoring” scope.</p>' : '') +
-        (p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
+        (p.code === 'tempstick' ? note('In Temp Stick, open Account › Developers and create a key. Make it “Read only” and give it Sensors, Alerts and Account. Atlas only reads.') : p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
         (p.code === 'ninjaone' ? field('Custom fields to copy', 'customFields', (n ? {} : existing.config || {}).customFields || '', { placeholder: 'Asset tag, Purchase date', hint: 'Names, separated by commas. Encrypted fields are never copied' }) : '') +
         (p.code === 'bitwarden' ? field('Direction', 'push', !n && (existing.config || {}).push ? 'both' : '', { type: 'select', options: [['', 'From Bitwarden to Atlas'], ['both', 'Both ways']], hint: 'Both ways: edits, new passwords and deletes in Atlas also happen in Bitwarden' }) : '') +
-        field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden'; }) }) +
+        field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden' || p.code === 'tempstick'; }) }) +
         (p.code === 'bitwarden' ? note(W('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.')) : '') +
         (n ? '' : '<label class="check"><input type="checkbox" name="clearCredentials"> Remove the saved credentials</label>') +
         note(n ? 'Credentials are encrypted on the server and never shown again. Use “Test” to check them.' : 'Leave a field empty to keep its stored value.'),
@@ -195,10 +197,10 @@
       var alone = function (s) { return !!clientOf(s) && items.filter(function (x) { return clientOf(x) === clientOf(s); }).length === 1; }; /* a client's only collection is where its new passwords go */
       var row = function (s, n) {
         var cur = clientOf(s);
-        return '<tr><td>' + icon(orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.items + ' ' + (s.items === 1 || !m.items ? m.item + (s.items === 1 ? '' : 's') : m.items) + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
+        return '<tr><td>' + icon(m.single ? 'signal' : orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + (m.single ? '' : '<p class="small muted">' + s.items + ' ' + (s.items === 1 || !m.items ? m.item + (s.items === 1 ? '' : 's') : m.items) + (s.kind === 'folder' ? ' · folder' : '') + '</p>') + '</td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !m.single && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
           clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td>' + (homes ? '<td><label class="check"><input type="checkbox" name="home' + n + '"' + (s.home || alone(s) ? ' checked' : '') + '><span class="sr-only">New passwords go to ' + esc(s.name) + '</span></label></td>' : '') + '</tr>';
       };
-      A.modal({ title: W('Clients · ') + i.name, submit: 'Save and sync', body: (orgs && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + W('</th><th>Client in Atlas</th>') + (homes ? '<th>New ones go here</th>' : '') + '</tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
+      A.modal({ title: W('Clients · ') + i.name, submit: 'Save and sync', wide: !!m.single, body: (orgs && !m.single && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + W('</th><th>Client in Atlas</th>') + (homes ? '<th>New ones go here</th>' : '') + '</tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
           note(m.note + (homes ? W(' New passwords made in Atlas go to the client’s collection. Tick one where a client has several.') : '')),
         onSubmit: function (v) {
           var taken = {}, twice = homes && items.some(function (s, n) { var c = v['src' + n]; if (!c || !v['home' + n]) return false; if (taken[c]) return true; taken[c] = 1; return false; });

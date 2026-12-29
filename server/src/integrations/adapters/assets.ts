@@ -18,6 +18,7 @@ export const LAYOUTS = {
   license: layout('licenses', 'Licenses', 'Track software licenses, seats and renewals', ['Software / Product', 'Seats Purchased', 'Renewal Date']),
   person: layout('people', 'People', 'Document staff, roles and contact details', ['Title', 'Email Address', 'Office Phone number (DID)']),
   vm: layout('virtual-machines', 'Virtual Machines', 'Track virtual machines and their hosts', ['Host Server', 'Operating System', 'vCPUs']),
+  sensor: layout('environment-sensors', 'Sensors', 'Document temperature and humidity sensors, their limits and calibration', ['State', 'Temperature', 'Humidity', 'Battery']),
   cloud: layout('cloud-accounts', 'Cloud Accounts', 'Document cloud tenants, subscriptions and hosting accounts', ['Provider', 'Account / Tenant ID', 'Account Name']),
 };
 

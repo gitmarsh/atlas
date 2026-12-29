@@ -25,7 +25,7 @@ describe('integration adapters', () => {
   it('sends credentials to the vendors own hosts only', () => {
     expect(Object.fromEntries(PROVIDERS.map((p) => [p.code, p.baseUrl && new URL(p.baseUrl).host]))).toEqual({
       'datto-bcdr': 'api.datto.com', 'slide-bcdr': 'api.slide.tech', meraki: 'api.meraki.com', 'microsoft-365': 'graph.microsoft.com',
-      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'vault.bitwarden.com', cipp: '', // everybody runs their own
+      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'vault.bitwarden.com', tempstick: 'tempstickapi.com', cipp: '', // everybody runs their own
     });
   });
 

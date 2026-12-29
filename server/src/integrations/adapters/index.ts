@@ -8,6 +8,7 @@ import azure from './azure.js';
 import ninja from './ninjaone.js';
 import pax8 from './pax8.js';
 import slide from './slide-bcdr.js';
+import tempstick from './tempstick.js';
 
 export const ADAPTERS: Record<string, Adapter> = {
   'bitwarden': bitwarden,
@@ -19,6 +20,7 @@ export const ADAPTERS: Record<string, Adapter> = {
   'ninjaone': ninja,
   'pax8': pax8,
   'slide-bcdr': slide,
+  'tempstick': tempstick,
 };
 
 export function adapterFor(code: string): Adapter {

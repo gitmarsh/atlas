@@ -9,6 +9,7 @@
    - Nothing is deleted. A device that is gone from the provider is marked in its status field. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { coerceFieldValue, parseDateValue, templateRows, type FieldType, type LayoutField } from '../lib/asset-fields.js';
+import { LAYOUT_GROUPS } from '../lib/layout-groups.js';
 import { logActivity } from '../records.js';
 import { leaveClient } from '../slices/moving.js';
 import type { IntegrationRow } from './runner.js';
@@ -170,7 +171,7 @@ class LayoutBook {
   ensure(spec: LayoutSpec): string {
     if (!one(this.db, 'SELECT id FROM asset_layouts WHERE id = ?', spec.id)) {
       const now = nowIso(), position = one<{ p: number }>(this.db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts')!.p;
-      run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)", spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), now, now);
+      run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)", spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), LAYOUT_GROUPS[spec.id] ?? '', now, now);
     }
     return spec.id;
   }
