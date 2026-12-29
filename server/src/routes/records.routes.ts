@@ -68,7 +68,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
         run(db, 'UPDATE networks SET parent_id = NULL WHERE id = ?', r.id);
       } else move(RECORD_TABLES[r.type], r.id);
       leaveClient(db, r.type, r.id);
-      log(req, `moved to ${to?.name ?? 'the Central KB'}`, r, companyId);
+      log(req, `moved to ${to?.name ?? 'the Knowledge Base'}`, r, companyId);
     });
     return { ok: true };
   });

@@ -88,7 +88,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 - Activity `GET /api/activity?action=&type=&companyId=&q=` -> `{items}` newest first.
 - Implemented additions: `PUT /api/auth/profile {name}`; `POST /api/admin/users/:id/password {password}` (sets an
   invited user's password); `PUT /api/admin/groups/:id`; `POST /api/admin/lists/bulk-delete {ids}` and
-  `PUT /api/admin/lists/:id`; `GET /api/admin/integrations` returns `{items, catalog}`. The API-key hook is
+  `PUT /api/admin/lists/:id`; `GET /api/admin/integrations` returns `{items, providers}`. The API-key hook is
   installed as `ctx.apiKeyAuth` (shared context) rather than on the Fastify instance, because a child scope
   cannot write a property the root hook would see. API keys with a non-empty `ips` list only work from those
   IPs (exact match on `req.ip`).
@@ -119,7 +119,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `runImport` in `app-more.js`), `GET /api/companies/:cid/assets/:layoutId/export.csv`.
 - Record meta (generic over `RECORD_TYPES`):
   - Flags `GET /api/flags?type=&recordId=`, `POST /api/flags {type, recordId, flagTypeId,
-    description}`, `DELETE /api/flags/:id`, `GET /api/flags/review` (all flags with record name,
+    description}`, `DELETE /api/flags/:id`, `POST /api/flags/:id/restore` (undo, for ten minutes), `GET /api/flags/review` (all flags with record name,
     company, user). Flag types `/api/admin/flag-types` CRUD.
   - Favorites `GET /api/favorites`, `POST /api/favorites/:type/:id` (toggle -> `{on}`).
   - Recents `GET /api/recents` (own user, max 10) and `POST /api/recents {type, id}` (visit).
@@ -181,8 +181,8 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 The eight integrations the product needs first are `datto-bcdr`, `slide-bcdr`, `meraki`,
 `microsoft-365`, `azure`, `ninjaone`, `pax8`, `bitwarden`. They are defined in
 `server/src/integrations/providers.ts` (auth fields, syncs, what each sync maps to, docs link) and
-implemented by adapters in `server/src/integrations/adapters/`. Other catalogue entries from the
-prototype stay listed as *planned*.
+implemented by adapters in `server/src/integrations/adapters/`. The page
+lists only these; their logos are in `assets/brand/logos/` (trademarks of their owners).
 
 Model (`011_integrations.sql`):
 

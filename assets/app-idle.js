@@ -16,6 +16,7 @@
   function forget() {
     A.db = Object.assign(A.db, { companies: [], assets: [], passwords: [], articles: [], vault: [], processes: [], networks: [], racks: [], websites: [], activity: [], flags: [], recents: [], favorites: [] });
   }
+  A.forget = forget;
   /* The session is over, here or because it was ended elsewhere. Nothing of the workspace stays on the screen or in
      memory; only a form somebody was filling in waits behind a cover until they are back. */
   A.sessionEnded = function (why) {

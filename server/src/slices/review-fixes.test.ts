@@ -189,3 +189,11 @@ it('remembers how each person likes the pages', async () => {
   expect((await ws()).layouts.find((l: Row) => l.id === 'firewalls')).toMatchObject({ category: 'Network' });
   expect((await ws()).layouts.filter((l: Row) => !l.category).map((l: Row) => l.name)).toEqual([]);
 });
+
+it('brings a removed flag back as it was', async () => {
+  const f = row('SELECT * FROM flags LIMIT 1');
+  expect((await t.asAdmin({ method: 'DELETE', url: `/api/flags/${f.id}` })).statusCode).toBe(204);
+  expect((await post(t, `/api/flags/${f.id}/restore`, {})).statusCode).toBe(200);
+  expect(row('SELECT * FROM flags WHERE id = ?', f.id)).toEqual(f);
+  expect((await post(t, `/api/flags/${f.id}/restore`, {})).statusCode).toBe(404);
+});

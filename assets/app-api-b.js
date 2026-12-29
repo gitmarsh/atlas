@@ -64,7 +64,7 @@
     });
   };
   function undoFlag(f) {
-    A.toast('Flag removed', { undo: function () { Api.try(Api.post('/api/flags', { type: f.type, recordId: f.record, flagTypeId: f.flag, description: f.desc || '' }), 'The flag is back').then(function (x) { if (x) reload(); }); } });
+    A.toast('Flag removed', { undo: function () { Api.try(Api.post('/api/flags/' + f.id + '/restore'), 'The flag is back').then(function (x) { if (x) reload(); }); } });
   }
 
   /* ---------- assets ---------- */

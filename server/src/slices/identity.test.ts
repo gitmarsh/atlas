@@ -22,7 +22,7 @@ describe('slice A — identity & admin', () => {
     const integ = await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' });
     expect(integ.json().items[0]).toMatchObject({ id: 'int-1', name: 'Ninja', provider: 'ninjaone', missingCredentials: ['clientId', 'clientSecret'] });
     expect(integ.json().providers.map((p: { code: string }) => p.code)).toEqual(['datto-bcdr', 'slide-bcdr', 'meraki', 'microsoft-365', 'azure', 'ninjaone', 'pax8', 'bitwarden']);
-    expect(integ.json().catalog.length).toBeGreaterThan(30);
+    expect(integ.json().catalog).toBeUndefined();
     const acts = await t.asAdmin({ method: 'GET', url: '/api/activity' });
     expect(acts.json().items.length).toBe(4);
     expect(acts.json().items[0]).toMatchObject({ who: 'Marshall Hearn', action: 'signed in', type: null, id: null });
@@ -291,7 +291,7 @@ describe('slice A — identity & admin', () => {
 
   /* ---------- integrations & lists ---------- */
 
-  it('lists integrations with the catalogue and deletes one (404 after)', async () => {
+  it('lists integrations and deletes one (404 after)', async () => {
     const r = await t.asAdmin({ method: 'DELETE', url: '/api/admin/integrations/int-1' });
     expect(r.statusCode).toBe(200);
     expect((await t.asAdmin({ method: 'DELETE', url: '/api/admin/integrations/int-1' })).statusCode).toBe(404);

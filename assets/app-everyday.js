@@ -47,14 +47,15 @@
   /* Archived records that match a search. */
   A.searchMuseum = function (q) {
     q = q.trim().toLowerCase(); if (!q) return [];
-    return A.db.companies.reduce(function (out, c) { return out.concat(kept(c)); }, []).filter(function (m) { return m.name.toLowerCase().indexOf(q) >= 0; }).map(function (m) { var c = A.company(m.company); return { icon: 'folder', name: m.name, companyName: KIND[m.type] + (c ? ' · ' + c.name : ''), href: '#/c/' + m.company + '?museum' }; });
+    var words = q.split(/\s+/), all = function (s) { s = s.toLowerCase(); return words.every(function (w) { return s.indexOf(w) >= 0; }); };
+    return A.db.companies.filter(function (c) { return c.archived && all(c.name); }).map(function (c) { return { icon: 'store', name: c.name, companyName: W('Archived client'), href: '#/c/' + c.id }; }).concat(A.db.companies.reduce(function (out, c) { return out.concat(kept(c)); }, []).filter(function (m) { return all(m.name); }).map(function (m) { var c = A.company(m.company); return { icon: 'folder', name: m.name, companyName: KIND[m.type] + (c ? ' · ' + c.name : ''), href: '#/c/' + m.company + '?museum' }; }));
   };
 
   /* ================= another client ================= */
   function moveForm(type, id) {
     var r = rec(type, id); if (!r) return;
     var list = A.db.companies.filter(function (c) { return !c.archived && c.id !== r.company; }).map(function (c) { return [c.id, c.name]; });
-    if (type === 'article' && r.company) list.unshift(['', 'Central KB (every client)']);
+    if (type === 'article' && r.company) list.unshift(['', W('Knowledge Base (every client)')]);
     var says = { asset: 'Its passwords, addresses and rack place stay with the old client and no longer point to it.', network: 'Its subnets and addresses go along.', password: 'It loses its link to an asset.' }[type];
     if (!list.length) { A.toast(W('There is no other client')); return; }
     A.modal({ title: 'Move ' + r.name, submit: 'Move', body: select(W('To which client'), 'to', list[0][0], list) + (says ? '<p class="note">' + W(says) + '</p>' : ''),
@@ -82,7 +83,10 @@
   /* What a client has of what is expected: 0 to 1 for each rule, and what is missing in words. */
   A.quality = function (c) {
     var rules = (A.db.standards && A.db.standards.rules || []).filter(function (r) { return r.kind !== 'layout' || A.layout(r.layoutId); }); if (!rules.length) return null;
-    var missing = [], sum = 0;
+    /* What somebody may not see is not missing: it is left out of their figure, and said. */
+    var shut = !A.canUsePasswords(c.id), hidden = shut && rules.some(function (r) { return r.kind === 'passwords'; }), missing = hidden ? ['Passwords are hidden from you and not counted'] : [], sum = 0;
+    if (hidden) rules = rules.filter(function (r) { return r.kind !== 'passwords'; });
+    if (!rules.length) return { score: 1, stars: 5, missing: missing };
     rules.forEach(function (r) {
       var have = r.kind === 'layout' ? A.db.assets.filter(function (a) { return a.company === c.id && a.layout === r.layoutId; }) : A.db[r.kind].filter(function (x) { return x.company === c.id && !x.archived; }), part = Math.min(1, have.length / r.min);
       if (have.length < r.min) missing.push(ruleName({ kind: r.kind, layoutId: r.layoutId, min: 1 }) + ' (' + have.length + ' of ' + r.min + ')');
@@ -155,9 +159,13 @@
 
   /* ================= one after the other ================= */
   /* "Create and add another" on a form for a new record: after saving, the same empty form opens again. */
-  A.againButton = '<button type="submit" class="btn" data-again>Create and add another</button>';
+  A.againButton = '<button type="button" class="btn" data-again>Create and add another</button>';
   var again = false;
-  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#modal-form button[type=submit]'); if (b) again = b.hasAttribute('data-again'); }, true);
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#modal-form [data-again]'); if (b) { again = true; b.closest('form').requestSubmit(); } }, true);
+  /* Enter and the main button create one; what was pressed last does not linger. */
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('#modal-form button[type=submit]') && e.detail) again = false; }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.closest && e.target.closest('#modal-form') && !e.target.closest('[data-again]')) again = false; }, true);
+  A.wantsMore = function () { return again; };
   A.oneMore = function (open) { if (!again) return false; again = false; reload().then(open); return true; };
 
   /* ================= Admin > Client Portal ================= */

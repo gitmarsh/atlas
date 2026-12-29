@@ -87,7 +87,7 @@
     var db = A.db;
     var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', '', '<a class="btn" href="#/admin/api-docs">' + icon('book', 'icon--sm') + 'Reference</a>' + btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
       '<p class="page-desc">Use the REST API to automate your documentation processes and to customize assets, articles, and more. Send the key as an <span class="mono">X-API-Key</span> header.</p>' +
-      A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'No API keys yet',
+      A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'A key lets a script or another program read and write Atlas. It can be limited to one client, to addresses and in time.', add: btn('New API Key', 'key-new', '', 'plus'),
         columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },
           { key: 'created', label: 'Date Created', html: function (k) { return A.date(k.created, true); } }, { key: 'used', label: 'Last Used', html: function (k) { return k.used ? A.date(k.used, true) : '<span class="muted">Never</span>'; } },
           { key: 'expires', label: 'Expires', html: function (k) { return k.expires ? A.date(k.expires) : '<span class="muted">Never</span>'; } },

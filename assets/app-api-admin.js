@@ -6,7 +6,7 @@
   'use strict';
   var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn;
   var remote = function () { return !!A.remote; };
-  var S = { items: null, providers: [], catalog: [], error: null, busy: {}, expanded: null };
+  var S = { items: null, providers: [], error: null, busy: {}, expanded: null };
   var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets' };
   var SCHEDULE = [['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
   var STATUS = { active: 'Active', paused: 'Paused', error: 'Error' };
@@ -36,7 +36,7 @@
   }
   function refresh() {
     return Api.get(I).then(function (r) {
-      S.items = r.items || []; S.providers = r.providers || []; S.catalog = r.catalog || []; S.error = null;
+      S.items = r.items || []; S.providers = r.providers || []; S.error = null;
     }, function (e) { S.items = S.items || []; S.error = e; }).then(function () { A.render(); });
   }
 
@@ -54,10 +54,10 @@
   function objectsText(o) { var k = Object.keys(o || {}); return k.length ? k.map(function (x) { return x + ' ' + o[x]; }).join(', ') : 'None'; }
   function integrationsPage() {
     if (S.error && !S.items) return errorCard();
-    var q = (UI_integQ() || '').toLowerCase(), items = S.items || [];
+    var items = S.items || [];
     var table = A.table({ id: 'ad-integrations', rows: items, rowId: function (i) { return i.id; }, empty: 'No connections yet. Pick a provider below and connect it.',
       columns: [
-        { key: 'name', label: 'Name', html: function (i) { return '<strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p>'; } },
+        { key: 'name', label: 'Name', html: function (i) { return '<span class="with-logo">' + A.providerLogo(i.provider, true) + '<span><strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p></span></span>'; } },
         { key: 'company', label: 'Scope', low: 2, html: function (i) { return i.companyId ? esc(companyName(i.companyId) || W('Removed client')) : '<span class="muted">Whole workspace</span>'; } },
         { key: 'status', label: 'Status', html: statusPill },
         { key: 'schedule', label: 'Schedule', low: 1, get: function (i) { return label(SCHEDULE, i.schedule); } },
@@ -71,29 +71,28 @@
             one('edit', 'Edit', 'int-edit') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
         } }
       ] });
-    var core = S.providers, planned = S.catalog;
-    if (q) { core = core.filter(function (p) { return (p.name + ' ' + p.blurb).toLowerCase().indexOf(q) >= 0; }); planned = planned.filter(function (p) { return (p.name + ' ' + p.desc).toLowerCase().indexOf(q) >= 0; }); }
-    var groups = {};
-    core.forEach(function (p) { (groups[p.category] = groups[p.category] || []).push(coreCard(p)); });
-    planned.forEach(function (p) { (groups['Planned: ' + p.cat] = groups['Planned: ' + p.cat] || []).push(plannedCard(p)); });
     var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
       btn('Connect a provider', 'int-new', '', 'plus', 'btn--primary')) +
       '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
-      '<label class="toolbar__search" style="margin:12px 0">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI_integQ() || '') + '" data-act="integ-q"></label>' +
-      Object.keys(groups).map(function (g) { return '<h2 class="section-title">' + esc(CATEGORY[g] || g) + ' (' + groups[g].length + ')</h2><div class="linkcards">' + groups[g].join('') + '</div>'; }).join('') +
-      (Object.keys(groups).length ? '' : '<div class="card"><div class="empty"><p>No results found</p></div></div>') +
+      '<h2 class="section-title">Available (' + S.providers.length + ')</h2><div class="providers">' + S.providers.map(providerCard).join('') + '</div>' +
       (S.error ? note(esc(S.error.message || 'Could not load connections')) : '');
     return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), main) };
   }
   function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
-  function coreCard(p) {
-    return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(p.name) + '</strong><p>' + esc(p.blurb) + '</p><p class="small muted">Syncs: ' + p.syncs.map(function (s) { return esc(s.label); }).join(', ') + ' · ' + '<a href="' + esc(p.docs) + '" target="_blank" rel="noopener noreferrer">API docs</a></p><p>' + btn('Connect', 'int-new', 'data-provider="' + esc(p.code) + '"', 'plus') + '</p></span></div>';
-  }
-  function plannedCard(p) {
-    return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(p.name) + '</strong><p>' + esc(p.desc) + '</p><p>' + H.demoBtn('Configure', 'Connecting ' + p.name) + ' ' + pill('Planned') + '</p></span></div>';
+  /* Logos of the providers: file, and whether it fills its tile or needs a dark one. */
+  var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
+  A.providerLogo = function (code, small) {
+    var l = LOGO[code]; if (!l) return icon('plug', 'icon--sm');
+    return '<span class="logo' + (small ? ' logo--sm' : '') + (l[1] ? ' logo--' + l[1] : '') + '"><img src="assets/brand/logos/' + l[0] + '" alt=""></span>';
+  };
+  function providerCard(p) {
+    var mine = (S.items || []).filter(function (i) { return i.provider === p.code; }), have = mine.length;
+    return '<article class="provider">' + A.providerLogo(p.code) + '<div class="provider__text"><div class="provider__head"><h3>' + esc(p.name) + '</h3><span class="small muted">' + esc(CATEGORY[p.category] || '') + '</span></div>' +
+      '<p>' + esc(p.blurb) + '</p><p>Brings in: ' + p.syncs.map(function (s) { return esc(s.label); }).join(', ') + '</p>' +
+      '<div class="provider__foot">' + btn(have ? 'Add another' : 'Connect', 'int-new', 'data-provider="' + esc(p.code) + '" aria-label="' + (have ? 'Add another connection to ' : 'Connect ') + esc(p.name) + '"', 'plus', have ? '' : 'btn--primary') +
+      '<a href="' + esc(p.docs) + '" target="_blank" rel="noopener noreferrer">API docs</a>' + (have === 1 ? statusPill(mine[0]) : have ? pill(have + ' connections') : '') + '</div></div></article>';
   }
   function label(opts, v) { for (var i = 0; i < opts.length; i++) if (opts[i][0] === v) return opts[i][1]; return v || ''; }
-  function UI_integQ() { return A.ui.integQ || ''; }
 
   var admin0 = V.admin;
   V.admin = function (key) {
