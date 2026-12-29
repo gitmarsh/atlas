@@ -11,12 +11,19 @@ describe('static files', () => {
   const status = async (url: string) => (await app.inject({ url })).statusCode;
 
   it('serves the page and its assets', async () => {
-    for (const url of ['/', '/index.html', '/share.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
+    for (const url of ['/', '/index.html', '/share.html', '/article.html', '/portal.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
   });
   it('loads every script there is', async () => {
-    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body;
+    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body + (await app.inject({ url: '/article.html' })).body + (await app.inject({ url: '/portal.html' })).body;
     const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
     expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual([]);
+  });
+  it('has a file for every colour icon', async () => {
+    const core = (await app.inject({ url: '/assets/app-core.js' })).body;
+    const names = /colorIcons = '([^']+)'/.exec(core)![1]!.split(' ');
+    const files = readdirSync(new URL('../../assets/brand/icons', import.meta.url)).map((f) => f.replace('.svg', ''));
+    expect(names.toSorted()).toEqual(files.toSorted());
+    expect(names.filter((n) => core.includes(`\n    ${n}: '`))).toEqual([]);
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);

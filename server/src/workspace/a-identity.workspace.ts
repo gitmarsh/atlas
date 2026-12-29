@@ -5,11 +5,11 @@ import type { DB } from '../db.js';
 import { all } from '../db.js';
 import type { SessionUser } from '../auth.js';
 import { groupClients } from '../identity/shared.js';
+import { allLists } from '../routes/admin-lists.routes.js';
 import type { Collections } from './registry.js';
 
-type UserRow = { id: string; email: string; name: string; role: string; last_login_at: string | null };
+type UserRow = { id: string; email: string; name: string; role: string; last_login_at: string | null; totp_enabled: number; oidc_subject: string | null; password_hash: string; portal_company_id: string | null };
 type GroupRow = { id: string; name: string; type: string; all_clients: number; created_at: string };
-type ListRow = { id: string; name: string; items: number; created_at: string };
 type KeyRow = { id: string; name: string; scope: string; ips: string; created_by: string | null; created_at: string; last_used_at: string | null; expires_at: string | null };
 
 /** `role` is the label the prototype shows; `roleId` is the API value (`admin` | `user`). */
@@ -21,9 +21,13 @@ function userOut(db: DB, u: UserRow) {
     email: u.email,
     groups: groups.map((g) => g.name).join(', '),
     groupIds: groups.map((g) => g.id),
-    role: u.role === 'admin' ? 'Super admin' : 'User',
+    role: u.role === 'admin' ? 'Super admin' : u.role === 'portal' ? 'Client portal' : 'User',
+    portalCompany: u.portal_company_id,
     roleId: u.role,
     last: u.last_login_at,
+    twoFactor: u.totp_enabled === 1,
+    sso: u.oidc_subject !== null,
+    invited: u.password_hash === '!' && u.oidc_subject === null,
   };
 }
 
@@ -41,7 +45,6 @@ function groupOut(db: DB, g: GroupRow) {
   };
 }
 
-const listOut = (l: ListRow) => ({ id: l.id, name: l.name, items: l.items, created: l.created_at.slice(0, 10) });
 
 function keyOut(db: DB, k: KeyRow) {
   const scope = k.scope === 'all' ? 'All clients' : (db.prepare('SELECT name FROM companies WHERE id = ?').get(k.scope) as { name: string } | undefined)?.name ?? k.scope;
@@ -49,13 +52,16 @@ function keyOut(db: DB, k: KeyRow) {
   return { id: k.id, name: k.name, scope, scopeId: k.scope, ips: JSON.parse(k.ips) as string[], by, created: k.created_at, used: k.last_used_at, expires: k.expires_at ? k.expires_at.slice(0, 10) : null };
 }
 
-export default (db: DB, user: SessionUser): Collections => (user.role === 'admin' && !user.scope ? adminCollections(db) : { users: [], groups: [], lists: lists(db), apiKeys: [] });
+export default (db: DB, user: SessionUser): Collections => ({
+  ...(user.role === 'admin' && !user.scope ? adminCollections(db) : { users: [], groups: [], lists: allLists(db), apiKeys: [] }),
+  /* Pictures by name, because that is what the activity log and the records keep. */
+  avatars: Object.fromEntries(all<{ id: string; name: string; updated_at: string }>(db, "SELECT id, name, updated_at FROM users WHERE avatar_type <> ''").map((u) => [u.name, `/api/users/${u.id}/avatar?v=${Date.parse(u.updated_at)}`])),
+});
 
-const lists = (db: DB) => all<ListRow>(db, 'SELECT id, name, items, created_at FROM lists ORDER BY name').map(listOut);
 /** Accounts, groups and keys are the administrators' business. */
 const adminCollections = (db: DB): Collections => ({
-  users: all<UserRow>(db, 'SELECT id, email, name, role, last_login_at FROM users ORDER BY name').map((u) => userOut(db, u)),
+  users: all<UserRow>(db, 'SELECT id, email, name, role, last_login_at, totp_enabled, oidc_subject, password_hash, portal_company_id FROM users ORDER BY name').map((u) => userOut(db, u)),
   groups: all<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups ORDER BY name').map((g) => groupOut(db, g)),
-  lists: lists(db),
+  lists: allLists(db),
   apiKeys: all<KeyRow>(db, 'SELECT id, name, scope, ips, created_by, created_at, last_used_at, expires_at FROM api_keys ORDER BY created_at DESC').map((k) => keyOut(db, k)),
 });

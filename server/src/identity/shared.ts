@@ -32,7 +32,7 @@ export interface UserRow {
 
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const nameSchema = z.string().trim().min(1, 'Enter a name').max(120);
-export const roleSchema = z.enum(['admin', 'user']);
+export const roleSchema = z.enum(['admin', 'user', 'portal']);
 
 export function userOut(db: DB, row: UserRow): Record<string, unknown> {
   const groups = all<{ name: string }>(db, `SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.name`, row.id);
@@ -105,6 +105,10 @@ export function defaultSettings(section: string, frameSources: string[] = []): R
       return { instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' };
     case 'security':
       return { ipControl: false, ips: [], pwnedCheck: false, sharing: true, idleMinutes: 10080, csp: { frame: true, media: true, style: true, script: true }, frames: frameSources };
+    case 'portal':
+      return { layouts: [] };
+    case 'standards':
+      return { rules: [] };
     case 'design':
       return { accentLight: '', accentDark: '' };
     default:

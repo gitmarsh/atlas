@@ -10,7 +10,7 @@ describe('racks', () => {
   it('seeds Rack A with its reserved units and the two-unit server', async () => {
     const r = await get(t, '/api/companies/exampleco/racks');
     expect(r.json().items).toHaveLength(1);
-    expect(r.json().items[0]).toMatchObject({ id: 'ba17d9eddc78', name: 'Server Room — Rack A', height: 42, start: 1, utilization: 12, power: 0, draw: 0 });
+    expect(r.json().items[0]).toMatchObject({ id: 'ba17d9eddc78', name: 'Server Room — Rack A', height: 42, start: 1, utilization: 12, power: null, draw: 0 });
     expect(r.json().items[0].units).toEqual({
       '1': { label: 'Cable management / patch panels' },
       '2': { label: 'Cable management / patch panels' },

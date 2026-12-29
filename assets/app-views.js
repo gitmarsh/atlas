@@ -1,7 +1,7 @@
 /* Screens: sign-in, dashboard, clients, client workspace, records, global, knowledge base, vault, admin, search. */
 (function () {
   'use strict';
-  var A = window.App, esc = A.esc, icon = A.icon;
+  var W = window.App.words, A = window.App, esc = A.esc, icon = A.icon;
   var V = A.views = {};
   var UI = A.ui = { search: { q: '', scope: '', comp: false, museum: false, idx: -1 }, adv: { q: '', tab: 'asset', comp: false, layout: '', ctype: '' }, tabs: {}, reveal: {} };
 
@@ -15,7 +15,9 @@
   /* A button for something only the server can do; the standalone prototype does not show it. */
   function serverBtn(label, act, attrs, ic, cls) { return A.remote ? btn(label, act, attrs, ic, cls) : ''; }
   /* Edit and delete for the record kinds app-api-d.js handles (website, network, vlan, rack, process). */
-  function editButtons(kind, id) { var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"'; return serverBtn('Edit', 'mut-edit', R, 'edit') + serverBtn('Delete', 'mut-del', R, 'trash', 'btn--danger'); }
+  function editButtons(kind, id) {
+    if (A.remote && /^(website|network|rack|process)$/.test(kind)) return A.kindButtons(kind, id);
+    var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"'; return serverBtn('Edit', 'mut-edit', R, 'edit') + serverBtn('Delete', 'mut-del', R, 'trash', 'btn--danger'); }
   /* Things the server version does not do are not drawn there at all. */
   function local(html) { return A.remote ? '' : html; }
   function demoBtn(label, what, ic) { return local(btn(label, 'demo', 'data-what="' + esc(what) + '"', ic)); }
@@ -26,7 +28,14 @@
     return '<button type="button" role="tab" data-act="tab" data-group="' + group + '" data-key="' + key + '" aria-selected="' + (cur === key) + '">' + esc(label) + (n == null ? '' : count(n)) + '</button>';
   }
   function tabState(group, def) { if (!UI.tabs[group]) UI.tabs[group] = def; return UI.tabs[group]; }
-  function flagIcons(type, id) { var f = A.flagsFor(type, id); return f.length ? A.flagPills(f) : ''; }
+  function logo(c, cls) { return A.remote ? A.logoTile(c, cls) : '<span class="logo-tile ' + (cls || '') + '">' + esc(c.name.charAt(0)) + '</span>'; }
+  function show(html) { return A.remote ? A.show(html) : html; }
+  /* Core tools an administrator switched off in Admin > General. */
+  function off(key) { return !!(A.remote && A.db.settings && (A.db.settings.hidden || []).indexOf(key) >= 0); }
+  function flagIcons(type, id) { var f = A.flagsFor(type, id); return (f.length ? A.flagPills(f) + ' ' : '') + (A.remote ? A.labelChips(type, id) : ''); }
+  /* The column for both, and the filter for labels once there are any. */
+  function flagCol(type) { return { key: 'flags', label: A.remote && (A.db.labels || []).length ? 'Flags and labels' : 'Flags', sort: false, html: function (r) { return flagIcons(type, r.id); } }; }
+  function labelFilter(type) { return A.remote && (A.db.labels || []).length ? [{ key: 'label', label: 'Label', get: function (r) { return A.labelNames(type, r.id); } }] : []; }
   function notFound(what) { return { nav: '', title: 'Not found', html: '<div class="page"><div class="card"><div class="empty"><h2>' + esc(what) + ' not found</h2><p>' + link('#/dashboard', 'Back to the dashboard') + '</p></div></div></div>' }; }
 
   /* ================= header ================= */
@@ -38,22 +47,25 @@
       return '<a class="menu__item" href="' + i.href + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + (i.companyName ? '<span class="sub">' + esc(i.companyName) + '</span>' : '') + '</span></a>';
     }).join('');
   }
+  /* What a date belongs to: an asset, or a website (its domain or certificate). */
+  function expOf(e) { return e.website ? A.find(A.db.websites, e.website) : A.asset(e.asset); }
+  function expHref(e) { return e.website ? '#/websites/' + e.website : '#/a/' + e.asset; }
   function expiringSoon() { return A.db.expirations.filter(function (e) { var d = A.daysUntil(e.date); return d >= 0 && d <= 30; }); }
   V.header = function (nav) {
     var db = A.db, s = UI.search, sc = A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0] || A.SCOPES[0];
-    var navLinks = function () { return NAV.filter(function (n) { return n[0] !== 'admin' || A.isAdmin(); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>'; }).join(''); };
+    var navLinks = function () { return NAV.filter(function (n) { return (n[0] !== 'admin' || A.isAdmin()) && !off(n[0]); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(W(n[1])) + '</a>'; }).join(''); };
     var dark = db.prefs.theme === 'dark';
-    var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? '<a class="menu__item" href="#/a/' + a.id + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
+    var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? '<a class="menu__item" href="' + expHref(e) + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
       '<button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
-      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard"><img src="assets/brand/atlas-logo-dark.png" alt="Atlas" width="245" height="86"></a>' +
+      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + (A.branding && A.branding.header ? '<img src="' + esc(A.branding.header) + '" alt="' + esc(db.instance) + '">' : '<img src="assets/brand/atlas-logo-dark.png" alt="Atlas" width="245" height="86">') + '</a>' +
       '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
-          A.menu('scope', icon(sc[2], 'icon--sm') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(sc[1]) + '"',
-            A.SCOPES.map(function (x) { return '<button type="button" class="menu__item" data-act="scope" data-key="' + x[0] + '">' + icon(x[2]) + esc(x[1]) + '</button>'; }).join(''), true) +
+          A.menu('scope', icon(sc[2], 'icon--sm') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(W(sc[1])) + '"',
+            A.SCOPES.map(function (x) { return '<button type="button" class="menu__item" data-act="scope" data-key="' + x[0] + '">' + icon(x[2]) + esc(W(x[1])) + '</button>'; }).join(''), true) +
           icon('search', 'icon--sm') +
-          '<input type="search" id="hq" autocomplete="off" aria-label="Search" placeholder="Search ' + esc(sc[1].toLowerCase()) + '" value="' + esc(s.q) + '">' +
+          '<input type="search" id="hq" autocomplete="off" aria-label="Search" placeholder="Search ' + esc(W(sc[1]).toLowerCase()) + '" value="' + esc(s.q) + '">' +
           '<span class="kbd" aria-hidden="true">/</span>' +
         '</div>' +
         '<div class="search-panel" id="hpanel" hidden></div>' +
@@ -64,11 +76,13 @@
         A.menu('exp', icon('calendar'), 'class="tool-btn tool-btn--opt" aria-label="Expiring soon"', '<h3>Expiring soon</h3>' + (exp || '<p class="menu__empty">Nothing expires in the next 30 days</p>')) +
         A.menu('integ', icon('plug'), 'class="tool-btn tool-btn--opt" aria-label="Active Integrations"', '<h3>Active Integrations</h3>' +
           db.integrations.map(function (i) { return '<div class="menu__item"><span class="grow">' + link('#/admin/integrations', i.name) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="demo" data-what="Refreshing an integration" aria-label="Refresh ' + esc(i.name) + '">' + icon('redo', 'icon--sm') + '</button></div>'; }).join('')) +
+        (A.remote && db.assistant ? '<a class="tool-btn" href="#/assistant" aria-label="Assistant">' + icon('sparkle') + '</a>' : '') +
+        (A.remote && db.settings.sharing !== false ? '<button type="button" class="tool-btn tool-btn--opt" data-act="note-new" aria-label="New secure note">' + icon('send') + '</button>' : '') +
         local('<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="Secure notes" aria-label="New secure note">' + icon('send') + '</button>' +
         '<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="The AI assistant" aria-label="AI assistant">' + icon('sparkle') + 'AI</button>') +
         A.menu('account', A.avatar(db.user.name), 'class="tool-btn" aria-label="Account menu"',
           '<h3>Account</h3>' +
-          '<button type="button" class="menu__item" data-act="profile">' + icon('edit') + 'Edit profile</button>' +
+          '<button type="button" class="menu__item" data-act="profile">' + icon('edit') + 'Edit profile</button>' + (A.remote ? '<a class="menu__item" href="#/tasks">' + icon('check') + 'My tasks</a>' : '') +
           '<button type="button" class="menu__item" data-act="theme">' + icon(dark ? 'sun' : 'moon') + (dark ? 'Enable light mode' : 'Enable dark mode') + '</button>' +
           '<div class="menu__sep"></div><h3>Support</h3>' +
           '<button type="button" class="menu__item" data-act="shortcuts">' + icon('keyboard') + '<span class="grow">Shortcuts</span><span class="kbd">CTRL</span><span class="kbd">/</span></button>' +
@@ -87,15 +101,17 @@
       var list = res[sc[0]]; total += list.length;
       if (s.scope && s.scope !== sc[0]) return;
       if (!s.q.trim()) return;
-      body += '<section class="search-group"><h3>' + icon(sc[2], 'icon--sm') + esc(sc[1]) + ' (' + list.length + ')</h3>' + list.slice(0, 6).map(function (i) {
+      body += '<section class="search-group"><h3>' + icon(sc[2], 'icon--sm') + esc(W(sc[1])) + ' (' + list.length + ')</h3>' + list.slice(0, 6).map(function (i) {
         return '<a class="menu__item" href="' + i.href + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + (i.companyName ? '<span class="sub">' + esc(i.companyName) + '</span>' : '') + '</span></a>';
       }).join('') + '</section>';
     });
+    var old = A.remote && s.museum ? A.searchMuseum(s.q) : []; total += old.length;
+    if (old.length) body += '<section class="search-group"><h3>' + icon('folder', 'icon--sm') + 'Museum' + count(old.length) + '</h3>' + old.slice(0, 6).map(function (i) { return '<a class="menu__item" href="' + esc(i.href) + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + '<span class="sub">' + esc(i.companyName) + '</span></span></a>'; }).join('') + '</section>';
     var blank = !s.q.trim() ? '<div class="search-panel__blank"><p>Search results will load here</p></div>'
       : total ? body : '<div class="search-panel__blank"><p>No results found</p></div>';
     return '<div class="search-panel__top"><div class="chips">' +
       '<button type="button" class="chip" data-act="s-chip" data-key="comp" aria-pressed="' + s.comp + '">Comprehensive</button>' +
-      local('<button type="button" class="chip" data-act="s-chip" data-key="museum" aria-pressed="' + s.museum + '">Museum</button>') + '</div>' +
+      '<button type="button" class="chip" data-act="s-chip" data-key="museum" aria-pressed="' + s.museum + '">Museum</button>' + '</div>' +
       '<span class="small">' + (s.q.trim() ? total + ' results · ' : '') + '<a href="#/search" data-act="s-adv">Advanced search</a></span></div>' +
       '<div class="search-panel__body">' + blank + '</div>' +
       '<div class="search-panel__foot"><span><span class="kbd">↑↓</span> Navigate</span><span><span class="kbd">↵</span> Select</span><span><span class="kbd">Esc</span> Close</span></div>';
@@ -107,13 +123,13 @@
     if (pass) {
       body = '<form id="login-pass"><label class="field"><span>Password</span><input type="password" id="login-password" autocomplete="current-password" autofocus></label>' +
         '<button type="submit" class="btn btn--primary btn--block">Sign In</button><div class="auth__links"><a href="#/login">← Back</a></div>' +
-        '<p class="note">' + (A.remote ? 'Forgot your password? Ask an administrator to set a new one.' : '<strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.') + '</p></form>';
+        '<p class="note">' + (A.remote ? A.forgot ? '<a href="#/login/forgot">Forgot your password?</a>' : 'Forgot your password? Ask an administrator to set a new one.' : '<strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.') + '</p></form>';
     } else {
       body = '<form id="login-email"><label class="field"><span>Email</span><input type="email" id="login-mail" autocomplete="username" required autofocus></label>' +
         '<button type="submit" class="btn btn--primary btn--block">Next</button>' +
         (A.remote ? '' : '<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p>') + '</form>';
     }
-    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand"><img src="assets/brand/atlas-login-logo.webp" width="640" height="280" alt="Atlas by Ariat Systems"></div><h1>Welcome Back</h1><p class="auth__sub">' + esc(sub) + '</p>' + body +
+    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand">' + (A.branding && A.branding.signin ? '<img src="' + esc(A.branding.signin) + '" alt="' + esc(db.instance) + '">' : '<img src="assets/brand/atlas-login-logo.webp" width="640" height="280" alt="Atlas by Ariat Systems">') + '</div><h1>Welcome Back</h1><p class="auth__sub">' + esc(sub) + '</p>' + body +
       '<p class="auth__foot">© ' + new Date().getFullYear() + ' ' + esc(db.instance) + '</p></div></main>' };
   };
 
@@ -139,8 +155,8 @@
       return (n ? '<rect class="bar" x="' + (x0 + i * bw + 12) + '" y="' + (base - h) + '" width="' + (bw - 24) + '" height="' + h + '"/>' : '') +
         '<text x="' + (x0 + i * bw + bw / 2) + '" y="260" text-anchor="middle">' + (i + 1) + ' star</text>';
     }).join('');
-    return '<svg class="chart" viewBox="0 0 560 280" role="img" aria-label="Number of clients per documentation rating: ' + counts.map(function (n, i) { return (i + 1) + ' star ' + n; }).join(', ') + '">' +
-      '<rect x="212" y="8" width="40" height="12" class="bar"/><text x="258" y="19">Number of clients</text>' +
+    return W('<svg class="chart" viewBox="0 0 560 280" role="img" aria-label="Number of clients per documentation rating: ') + counts.map(function (n, i) { return (i + 1) + ' star ' + n; }).join(', ') + '">' +
+      W('<rect x="212" y="8" width="40" height="12" class="bar"/><text x="258" y="19">Number of clients</text>') +
       '<line class="grid-line" x1="40" y1="40" x2="550" y2="40"/><line class="grid-line" x1="40" y1="240" x2="550" y2="240"/>' +
       '<text x="32" y="44" text-anchor="end">' + max + '</text><text x="32" y="244" text-anchor="end">0</text>' + bars + '</svg>';
   }
@@ -151,21 +167,21 @@
       var i = A.info(f.type, f.record), t = A.flagType(f.flag); if (!i) return null;
       return { lead: '<span class="flag-dot flag-dot--' + t.color + '">' + icon('flag', 'icon--sm') + '</span>', title: i.name, sub: (i.companyName || i.name) + ' · ' + t.name, href: i.href };
     }).filter(Boolean);
-    var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? { icon: 'calendar', title: a.name, sub: e.type + ' · ' + A.daysLabel(e.date), href: '#/a/' + a.id } : null; }).filter(Boolean);
+    var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? { icon: 'calendar', title: a.name, sub: e.type + ' · ' + A.daysLabel(e.date), href: expHref(e) } : null; }).filter(Boolean);
     var active = db.companies.filter(function (c) { return !c.archived; });
     var stat = function (n, l) { return '<section><span class="n">' + n + '</span><span class="l">' + l + '</span></section>'; };
-    var html = '<div class="page">' +
+    var html = '<div class="page' + (A.branding && A.branding.dashboard ? ' page--photo' : '') + '"' + (A.branding && A.branding.dashboard ? ' style="--photo:url(' + esc(A.branding.dashboard) + ')"' : '') + '>' +
       '<div class="hello"><div class="hello__who">' + A.avatar(db.user.name) + '<h1>Hi, ' + esc(db.user.first) + '</h1></div>' +
       '<div class="btn-group">' + btn('Edit Profile', 'profile', '', 'edit') + btn('Customize Dashboard', 'dash-custom', '', 'gear') + '</div></div>' +
       '<div class="grid">' +
-      A.block('heart', 'My Favorites', A.rowList(favs, 'Favorite clients, passwords, and other items for quick access to them here.')) +
-      (A.remote ? '' : A.block('check', 'My Tasks', A.rowList([], 'You’re all caught up - great job!'), '', 'block--two')) +
+      A.block('heart', 'My Favorites', A.rowList(favs, W('Favorite clients, passwords, and other items for quick access to them here.'))) +
+      A.block('check', 'My Tasks', A.rowList(A.remote ? A.myTasks().slice(0, 8) : [], 'You’re all caught up - great job!'), A.remote ? link('#/tasks', 'View all') : '', 'block--two') +
       A.block('flag', 'Recently Flagged', A.rowList(flagged, 'None'), link('#/global/flag-review', 'View all')) +
       A.block('eye', 'Activity Feed', A.rowList(activityItems(db.activity.slice(0, 8)), 'None'), link('#/admin/activity-logs', 'View all')) +
       A.block('calendar', 'Expiring Soon', A.rowList(exp, 'None'), link('#/global/expirations', 'View all')) +
-      A.block('chart', 'Stats', '<div class="stats">' + stat(active.length, 'Active Clients') + stat(db.articles.filter(function (a) { return !a.archived; }).length, 'Active Articles') +
+      A.block('chart', 'Stats', '<div class="stats">' + stat(active.length, W('Active Clients')) + stat(db.articles.filter(function (a) { return !a.archived; }).length, 'Active Articles') +
         stat(db.assets.length, 'Active Assets') + stat(db.websites.length, 'Active Websites') + (A.remote ? '' : stat(0, 'Active Portal Members')) + '</div>') +
-      (A.remote ? '' : A.block('star', 'Documentation Quality', qualityChart([0, 0, 0, 0, active.length]))) +
+      (A.remote ? A.db.standards && A.db.standards.rules.length ? A.block('star', 'Documentation Quality', qualityChart(active.reduce(function (n, c) { n[A.quality(c).stars - 1]++; return n; }, [0, 0, 0, 0, 0])), link('#/global/documentation-quality', 'View all')) : '' : A.block('star', 'Documentation Quality', qualityChart([0, 0, 0, 0, active.length]))) +
       A.block('sync', 'Integrations', A.rowList(db.integrations.map(function (i) { return { icon: i.error ? 'alert' : 'check', title: i.name, sub: i.error ? 'Last run failed' : i.status === 'paused' ? 'Paused' : i.next ? 'Next run ' + (A.remote ? A.date(i.next, true) : i.next) : A.remote ? 'Runs by hand or not set up yet' : '' }; }), 'None'), link('#/admin/integrations', 'View all')) +
       (A.remote && !A.db.settings.pwnedCheck ? '' : A.block('alert', 'Pwned Passwords', A.rowList(db.passwords.filter(function (p) { return p.pwned > 0; }).map(function (p) { return { icon: 'alert', title: p.name, sub: 'Seen in leaks ' + p.pwned.toLocaleString() + ' times', href: '#/passwords/' + p.id }; }), 'None'), link('#/global/passwords', 'View all'))) +
       A.block('play', 'In Progress Runs', A.rowList(openRuns(), 'None')) +
@@ -196,13 +212,13 @@
       { key: 'home', name: 'Home', icon: 'home', href: base },
       { key: 'passwords', name: 'Passwords', icon: 'key', href: base + '/passwords', count: n(db.passwords), quick: A.canUsePasswords(cid) ? 'data-act="new-password" data-company="' + cid + '"' : '' },
       { key: 'processes', name: 'Processes', icon: 'check', href: base + '/processes', count: n(db.processes) },
-      { key: 'kb', name: 'KB', icon: 'book', href: base + '/kb', count: n(db.articles), quick: 'data-act="new-article" data-company="' + cid + '"' },
-      A.remote ? null : { key: 'photos', name: 'Photos', icon: 'camera', href: base + '/photos', count: n(db.photos) },
+      { key: 'kb', name: 'KB', icon: 'book', href: base + '/kb', count: n(db.articles.filter(function (a) { return !a.archived; })), quick: 'data-act="new-article" data-company="' + cid + '"' },
+      { key: 'photos', name: 'Photos', icon: 'camera', href: base + '/photos', count: n(db.photos) },
       { key: 'networks', name: 'IPAM', icon: 'network', href: base + '/networks', count: n(db.networks) },
       { key: 'racks', name: 'Racks', icon: 'rack', href: base + '/racks', count: n(db.racks) },
       { key: 'websites', name: 'Websites', icon: 'globe', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
       { key: 'expirations', name: 'Expirations', icon: 'calendar', href: base + '/expirations' }
-    ].filter(Boolean);
+    ].filter(function (x) { return !off(x.key); });
     var other = db.layouts.map(function (l) {
       var k = db.assets.filter(function (a) { return a.company === cid && a.layout === l.id; }).length;
       return { key: 'l:' + l.id, name: l.name, icon: l.icon, href: base + '/l/' + l.id, count: k, quick: 'data-act="new-asset" data-company="' + cid + '" data-layout="' + l.id + '"' };
@@ -210,25 +226,27 @@
     var show = function (o) { return !(hide && o.count === 0); };
     var render = function (o) { o.current = o.key === cur; return sideItem(o); };
     return '<aside class="sidebar" aria-label="Client navigation">' +
-      A.menu('switch', '<span>' + esc(c.name) + '</span>' + icon('chev', 'icon--sm'), 'class="sidebar__switch" aria-label="Switch client, current: ' + esc(c.name) + '"',
-        db.companies.filter(function (x) { return !x.archived; }).map(function (x) { return '<a class="menu__item" href="#/c/' + x.id + '"><span class="logo-tile logo-tile--sm">' + esc(x.name.charAt(0)) + '</span>' + esc(x.name) + '</a>'; }).join(''), true) +
+      A.menu('switch', '<span>' + esc(c.name) + '</span>' + icon('chev', 'icon--sm'), W('class="sidebar__switch" aria-label="Switch client, current: ') + esc(c.name) + '"',
+        db.companies.filter(function (x) { return !x.archived; }).map(function (x) { return '<a class="menu__item" href="#/c/' + x.id + '">' + logo(x, 'logo-tile--sm') + esc(x.name) + '</a>'; }).join(''), true) +
       '<nav>' + sideGroup('c-core', 'Core', core.filter(show).map(render)) + sideGroup('c-other', 'Other', other.filter(show).map(render)) + '</nav>' +
       '<div class="sidebar__foot"><button type="button" class="btn btn--ghost btn--block" data-act="hide-empty" aria-pressed="' + hide + '">' + icon(hide ? 'eye' : 'eyeoff', 'icon--sm') + (hide ? 'Show Empty Items' : 'Hide Empty Items') + '</button></div></aside>';
   }
   var GLOBAL_CORE = [['passwords', 'Passwords', 'key', 'View all passwords across all clients'], ['networks', 'Networks', 'network', 'View all networks across all clients'], ['racks', 'Racks', 'rack', 'View all racks across all clients'], ['websites', 'Websites', 'globe', 'View all websites across all clients'], ['expirations', 'Expirations', 'calendar', 'View and sort all expirations across all clients']];
   var GLOBAL_TOOLS = [['flag-review', 'Flag Review', 'flag', 'Review flags across the account to improve documentation'], ['process-completion', 'Process Completion', 'check', 'View all processes and their overall completion'], ['documentation-quality', 'Documentation Quality', 'star', 'See how much is documented for each client'], ['gold-standards', 'Gold Standards', 'star', 'View all examples of high-quality documentation'], ['leaderboard', 'Leaderboard', 'chart', 'Track user engagement with documentation scores']];
+  /* The fixed pages, in the words of this installation and without the tools that are switched off. */
+  function said(list) { return list.filter(function (x) { return !off(x[0]); }).map(function (x) { return [x[0], W(x[1]), x[2], W(x[3])]; }); }
   function globalSidebar(cur) {
     var db = A.db, cnt = { passwords: db.passwords.length, networks: db.networks.length, racks: db.racks.length, websites: db.websites.length };
     var mk = function (x) { return sideItem({ name: x[1], icon: x[2], href: '#/global/' + x[0], count: cnt[x[0]], current: cur === x[0] }); };
-    return '<aside class="sidebar" aria-label="Global navigation"><nav>' + sideGroup('g-core', 'Core', GLOBAL_CORE.map(mk)) + sideGroup('g-tools', 'Documentation Tools', built(GLOBAL_TOOLS).map(mk)) +
+    return '<aside class="sidebar" aria-label="Global navigation"><nav>' + sideGroup('g-core', 'Core', said(GLOBAL_CORE).map(mk)) + sideGroup('g-tools', 'Documentation Tools', said(built(GLOBAL_TOOLS)).map(mk)) +
       sideGroup('g-other', 'Other', db.layouts.map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: db.assets.filter(function (a) { return a.layout === l.id; }).length, current: cur === 'l:' + l.id }); })) + '</nav></aside>';
   }
   /* Pages without anything behind them on the server. */
-  var NOT_BUILT = { labels: 1, lists: 1, alerts: 1, workflows: 1, 'password-folders': 1, ipam: 1, racks: 1, 'external-apps': 1, bridge: 1, ai: 1, license: 1, email: 1, 'gold-standards': 1, leaderboard: 1 };
-  function built(items) { return A.remote ? items.filter(function (x) { return !NOT_BUILT[x[0]]; }) : items; }
+  var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
+  function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
   var ADMIN = [
     ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'sun', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'user', 'Add security groups for easy user management'], ['labels', 'Labels', 'file', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],
-    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'IPAM', 'network', 'Configure IPAM default settings'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
+    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'IPAM', 'network', 'Configure IPAM default settings'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['portal', 'Client Portal', 'eye', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
     ['Apps & Services', [['integrations', 'Integrations', 'plug', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'sparkle', 'Configure the assistant with your preferred AI provider']]],
     ['Account Administration', [['import', 'Import Data', 'file', 'Get data in'], ['export', 'Export Data', 'file', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'key', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'eye', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'mail', 'Manage your mailer settings']]]
   ];
@@ -253,18 +271,20 @@
       '<button type="button" class="btn btn--icon" data-act="flag-add" ' + R + ' aria-label="Add flag">' + icon('flag', 'icon--sm') + '</button>' +
       A.menu('more', icon('more', 'icon--sm'), 'class="btn btn--icon" aria-label="More options"',
         '<button type="button" class="menu__item" data-act="fav" ' + R + '>' + icon('heart') + '<span class="grow">' + (fav ? 'Remove favorite' : 'Favorite') + '</span><span class="kbd">SHIFT</span><span class="kbd">F</span></button>' +
+        (A.remote ? '<button type="button" class="menu__item" data-act="label-pick" ' + R + '>' + icon('file') + 'Labels</button>' + A.recordMore(type, id) : '') +
         '<div class="menu__sep"></div>' +
         local('<button type="button" class="menu__item" data-act="demo" data-what="Changing permissions">' + icon('user') + 'Change permissions</button>' +
-        '<button type="button" class="menu__item" data-act="demo" data-what="Moving a record to another client">' + icon('store') + 'Change client</button>') +
+        W('<button type="button" class="menu__item" data-act="demo" data-what="Moving a record to another client">') + icon('store') + W('Change client</button>')) +
         '<div class="menu__sep"></div>' +
         '<button type="button" class="menu__item menu__item--danger" data-act="rec-del" ' + R + '>' + icon('trash') + 'Permanent delete</button>') +
       '</div>';
   }
   function flagBanners(type, id) {
-    return A.flagsFor(type, id).map(function (f) {
+    var chips = A.remote ? A.labelChips(type, id) : '';
+    return (chips ? '<p class="labels">' + chips + '</p>' : '') + (A.remote ? A.goldBanner(type, id) : '') + A.flagsFor(type, id).map(function (f) {
       var t = A.flagType(f.flag);
       return '<div class="banner"><span class="flag-dot flag-dot--' + t.color + '">' + icon('flag', 'icon--sm') + '</span><div class="grow"><strong>' + esc(t.name) + '</strong> on ' + A.date(f.date) + ' by ' + esc(f.by) +
-        (f.desc ? '<p class="small muted">' + esc(f.desc) + '</p>' : '') + '</div><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="flag-del" data-id="' + f.id + '" aria-label="Remove flag ' + esc(t.name) + '">' + icon('trash', 'icon--sm') + '</button></div>';
+        (f.desc ? '<p class="small muted">' + esc(f.desc) + '</p>' : '') + '</div>' + (A.remote ? '<button type="button" class="btn btn--ghost btn--icon" data-act="flag-edit" data-id="' + f.id + '" aria-label="Edit flag ' + esc(t.name) + '">' + icon('edit', 'icon--sm') + '</button>' : '') + '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="flag-del" data-id="' + f.id + '" aria-label="Remove flag ' + esc(t.name) + '">' + icon('trash', 'icon--sm') + '</button></div>';
     }).join('');
   }
   function group(key, title, n, body, extra) {
@@ -272,8 +292,9 @@
     return '<section class="group"><header class="group__head"><button type="button" class="group__toggle" data-act="side-group" data-key="grp-' + key + '" aria-expanded="' + open + '">' + icon('chev', 'icon--sm') +
       '<span>' + esc(title) + (n == null ? '' : ' (' + n + ')') + '</span></button>' + (extra || '') + '</header>' + (open ? '<div class="group__body">' + body + '</div>' : '') + '</section>';
   }
-  function fieldValue(f) {
-    if (f.html) return '<div class="rich">' + f.html + '</div>';
+  function fieldValue(f, id) {
+    var special = A.remote && f.t ? A.fieldHtml(f, id) : null; if (special) return special;
+    if (f.html) return '<div class="rich">' + show(f.html) + '</div>';
     if (!f.v) return '<span class="muted">—</span>';
     if (f.href) return '<a href="' + esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + esc(f.v) + ' ' + icon('external', 'icon--sm') + '</a>';
     return esc(f.v).replace(/\n/g, '<br>');
@@ -288,21 +309,21 @@
     var db = A.db, t = tabState('clients', 'active');
     var rows = db.companies.filter(function (c) { return t === 'archived' ? c.archived : !c.archived; });
     var recents = db.recents.filter(function (r) { return r.type === 'company'; }).map(function (r) { return A.company(r.id); }).filter(Boolean);
-    var html = '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('store') + '</span><h1>Clients</h1></div>' +
-      '<div class="btn-group">' + btn('New Client', 'new-client', '', 'plus', 'btn--primary') + '</div></div>' +
-      (recents.length ? '<h2 class="section-title">Recents</h2><div class="btn-group">' + recents.map(function (c) { return '<a class="btn" href="#/c/' + c.id + '"><span class="logo-tile logo-tile--sm">' + esc(c.name.charAt(0)) + '</span>' + esc(c.name) + '</a>'; }).join('') + '</div>' : '') +
+    var html = '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('store') + W('</span><h1>Clients</h1></div>') +
+      '<div class="btn-group">' + btn(W('New Client'), 'new-client', '', 'plus', 'btn--primary') + '</div></div>' +
+      (recents.length ? '<h2 class="section-title">Recents</h2><div class="btn-group">' + recents.map(function (c) { return '<a class="btn" href="#/c/' + c.id + '">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; }).join('') + '</div>' : '') +
       '<div class="tabs" role="tablist">' + tab('clients', 'active', 'Active') + tab('clients', 'archived', 'Archived') + '</div>' +
       A.table({
-        id: 'clients-' + t, rows: rows, alpha: true, rowId: function (c) { return c.id; },
+        id: 'clients-' + t, rows: rows, alpha: true, filters: labelFilter('company'), rowId: function (c) { return c.id; },
         columns: [
-          { key: 'name', label: 'Name', html: function (c) { return '<a href="#/c/' + c.id + '" style="display:inline-flex;align-items:center;gap:8px"><span class="logo-tile logo-tile--sm">' + esc(c.name.charAt(0)) + '</span>' + esc(c.name) + '</a>'; } },
+          { key: 'name', label: 'Name', html: function (c) { return '<a href="#/c/' + c.id + '" style="display:inline-flex;align-items:center;gap:8px">' + logo(c, 'logo-tile--sm') + esc(c.name) + '</a>'; } },
           { key: 'idNumber', label: 'ID Number' }, { key: 'type', label: 'Type' }, { key: 'city', label: 'City' }, { key: 'state', label: 'State/Province' },
-          { key: 'flags', label: 'Flags', sort: false, html: function (c) { return flagIcons('company', c.id); } }
+          flagCol('company')
         ],
         filters: [{ key: 'type', label: 'Type', get: function (c) { return c.type; } }],
         bulk: [{ label: t === 'archived' ? 'Unarchive' : 'Archive', act: 'archive-clients' }]
       }) + '</div>';
-    return { nav: 'c', title: 'Clients', html: html };
+    return { nav: 'c', title: W('Clients'), html: html };
   };
 
   V.clientHome = function (c) {
@@ -312,17 +333,19 @@
     var visited = Object.keys(db.prefs.visits).map(function (k) { var p = k.split(':'); var i = mine({ type: p[0], id: p.slice(1).join(':') }); return i ? { n: db.prefs.visits[k], i: i } : null; })
       .filter(Boolean).sort(function (a, b) { return b.n - a.n; }).slice(0, 6).map(function (x) { return { icon: x.i.icon, title: x.i.name, sub: x.i.companyName, href: x.i.href }; });
     var act = activityItems(db.activity.filter(function (e) { return e.company === cid; }).slice(0, 8));
-    var addr = [c.address, [c.city, c.state].filter(Boolean).join(', '), c.zip].filter(Boolean).join('\n');
+    var addr = [c.address, c.address2, [c.city, c.state].filter(Boolean).join(', '), c.zip, c.country].filter(Boolean).join('\n');
+    var up = c.parent && A.company(c.parent), kids = db.companies.filter(function (x) { return A.remote && x.parent === cid; }), cl = function (x) { return link('#/c/' + x.id, x.name); };
     var dl = function (l, v) { return '<div><dt>' + l + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
     var over = flagBanners('company', cid) +
-      '<dl class="card summary">' + dl('Type', esc(c.type)) + dl('Client ID Number', esc(c.idNumber)) + dl('Address', esc(addr)) + dl('Phone', esc(c.phone)) + dl('Fax', esc(c.fax)) +
+      '<dl class="card summary">' + (c.nickname ? dl('Nickname', esc(c.nickname)) : '') + (up ? dl('Belongs to', cl(up)) : '') + (kids.length ? dl('Has', kids.map(cl).join(', ')) : '') + dl('Type', esc(c.type)) + dl(W('Client ID Number'), esc(c.idNumber)) + dl('Address', esc(addr) + (A.remote && addr ? '<br><a class="small" href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(addr.replace(/\n/g, ', ')) + '" target="_blank" rel="noopener noreferrer">Open map ' + icon('external', 'icon--sm') + '</a>' : '')) + dl('Phone', esc(c.phone)) + dl('Fax', esc(c.fax)) +
       dl('Website', c.website ? '<a href="https://' + esc(c.website) + '" target="_blank" rel="noopener noreferrer">' + esc(c.website) + ' ' + icon('external', 'icon--sm') + '</a>' : '') + '</dl>' +
       '<section class="card" style="margin-bottom:16px"><div class="tabs" role="tablist" style="margin:0 16px">' + tab('notes', 'internal', 'Internal Quick Notes') + tab('notes', 'portal', 'Portal Overview') + '</div>' +
-      '<div style="padding:16px">' + (nt === 'internal' ? (c.notes ? '<div class="rich">' + c.notes + '</div>' : '<p class="muted">No quick notes yet</p>') : '<p class="muted">Document information visible to portal users on this client</p>') + '</div></section>' +
+      '<div style="padding:16px">' + (nt === 'internal' ? (c.notes ? '<div class="rich">' + show(c.notes) + '</div>' : '<p class="muted">No quick notes yet</p>') : c.portalNotes ? '<div class="rich">' + show(c.portalNotes) + '</div>' : W('<p class="muted">Document information visible to portal users on this client</p>')) +
+      serverBtn('Edit', 'client-text', 'data-id="' + esc(cid) + '" data-key="' + (nt === 'internal' ? 'notes' : 'portalNotes') + '"', 'edit') + '</div></section>' + (A.remote ? '<div style="margin-bottom:16px">' + A.filesGroup('company', cid) + '</div>' : '') +
       '<div class="grid">' + A.block('clock', 'My Recents', A.rowList(rec, 'None')) + A.block('star', 'My Most Visited', A.rowList(visited.length ? visited : rec, 'None')) + A.block('eye', 'Activity Feed', A.rowList(act, 'None')) + '</div>';
     var body = t === 'overview' ? over : t === 'related' ? '<div class="card" style="padding:16px">' + A.relatedBody('company', cid) + '</div>' : V.museum(c);
-    var main = crumbs([['Clients', '#/c'], [c.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="logo-tile">' + esc(c.name.charAt(0)) + '</span><h1>' + esc(c.name) + '</h1></div>' + recordButtons('company', cid) + '</div>' +
+    var main = crumbs([[W('Clients'), '#/c'], [c.name]]) +
+      '<div class="titlebar"><div class="titlebar__name">' + logo(c) + '<h1>' + esc(c.name) + '</h1></div>' + recordButtons('company', cid) + '</div>' +
       '<div class="tabs" role="tablist">' + tab('client-' + cid, 'overview', 'Overview') + tab('client-' + cid, 'related', 'Related Items', A.relCount('company', cid)) + tab('client-' + cid, 'museum', 'Museum', A.museumCount(c)) + '</div>' + body;
     return { nav: 'c', title: c.name, html: shell(clientSidebar(c, 'home'), main), cur: { type: 'company', id: cid } };
   };
@@ -332,12 +355,12 @@
     return crumbs(crumbList) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(ic) + '</span><h1>' + esc(title) + '</h1></div><div class="btn-group">' + (buttons || '') + '</div></div>' +
       (desc ? '<p class="page-desc">' + esc(desc) + '</p>' : '');
   }
-  function clientCol() { return { key: 'client', label: 'Client', get: function (r) { var c = A.company(r.company); return c ? c.name : ''; }, html: function (r) { var c = A.company(r.company); return c ? link('#/c/' + c.id, c.name) : ''; } }; }
+  function clientCol() { return { key: 'client', label: W('Client'), get: function (r) { var c = A.company(r.company); return c ? c.name : ''; }, html: function (r) { var c = A.company(r.company); return c ? link('#/c/' + c.id, c.name) : ''; } }; }
   function withClient(cols, global) { if (global) cols.splice(1, 0, clientCol()); return cols; }
-  function clientFilter(global) { return global ? [{ key: 'client', label: 'Client', get: clientCol().get }] : []; }
+  function clientFilter(global) { return global ? [{ key: 'client', label: W('Client'), get: clientCol().get }] : []; }
 
   function passwordsTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(A.remote ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []), bulk: [{ label: 'Delete', act: 'del:password' }],
+    return A.table({ id: id, rows: rows, rowId: function (p) { return p.id; }, filters: clientFilter(global).concat(A.remote ? [{ key: 'folder', label: 'Folder', get: function (p) { return p.folder || ''; } }] : []).concat(labelFilter('password')), bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:password' }, { label: 'Archive', act: 'archive:password' }] : []).concat([{ label: 'Delete', act: 'del:password' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (p) { return link('#/passwords/' + p.id, p.name) + (p.synced ? ' <span class="muted" title="Synced with Bitwarden (' + esc(p.synced.name) + ')">' + icon('sync', 'icon--sm') + '<span class="sr-only">Synced with Bitwarden</span></span>' : ''); } },
         { key: 'username', label: 'Username', html: function (p) { return '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } },
@@ -345,60 +368,69 @@
         A.remote ? { key: 'folder', label: 'Folder' } : null,
         A.remote && !A.db.settings.pwnedCheck ? null : { key: 'pwned', label: 'Pwned', get: function (p) { return A.remote ? (!p.hasPassword ? '' : p.pwned == null ? 'Not checked' : p.pwned) : 0; } },
         { key: 'notes', label: 'Notes', clip: true },
-        { key: 'flags', label: 'Flags', sort: false, html: function (p) { return flagIcons('password', p.id); } }
+        flagCol('password')
       ].filter(Boolean), global) });
   }
   function assetsTable(id, layout, rows, global) {
-    var fv = function (a, label) { for (var i = 0; i < a.fields.length; i++) if (a.fields[i].l === label) return a.fields[i].v; return ''; };
+    var fv = function (a, label) { for (var i = 0; i < a.fields.length; i++) if (a.fields[i].l === label) return a.fields[i]; return null; }, text = function (a, label, sort) { var r = fv(a, label); return r ? (A.remote ? A.fieldText(r, sort) : r.v) : ''; };
     var cols = [{ key: 'name', label: 'Name', html: function (a) { return link('#/a/' + a.id, a.name); } }];
-    (layout.cols || []).forEach(function (label, i) { cols.push({ key: 'f' + i, label: label, clip: true, get: function (a) { return fv(a, label); } }); });
-    cols.push({ key: 'flags', label: 'Flags', sort: false, html: function (a) { return flagIcons('asset', a.id); } },
+    (layout.cols || []).forEach(function (label, i) { cols.push({ key: 'f' + i, label: label, clip: true, get: function (a) { return text(a, label, true); }, html: function (a) { return esc(text(a, label)) || '<span class="muted">—</span>'; } }); });
+    cols.push(flagCol('asset'),
       { key: 'created', label: 'Created', get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
       { key: 'updated', label: 'Last Updated', get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
-    return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: [{ label: 'Delete', act: 'del:asset' }],
-      filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return fv(a, label); } }; })) });
+    return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: (A.remote ? [{ label: 'QR labels', act: 'labels' }, { label: 'Archive', act: 'archive:asset' }] : []).concat([{ label: 'Delete', act: 'del:asset' }]),
+      filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return text(a, label); } }; }), labelFilter('asset')) });
   }
   function articlesTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, bulk: [{ label: 'Archive', act: 'archive-articles' }, { label: 'Delete', act: 'del:article' }],
+    return A.table({ id: id, rows: rows, rowId: function (a) { return a.id; }, filters: clientFilter(global).concat(labelFilter('article')), bulk: [{ label: 'Archive', act: 'archive-articles' }, { label: 'Delete', act: 'del:article' }],
       columns: withClient([
         { key: 'name', label: 'Name', html: function (a) { return link('#/kba/' + a.id, a.name); } },
         { key: 'folder', label: 'Folder' },
         { key: 'created', label: 'Created', html: function (a) { return A.date(a.created, true); } },
         { key: 'updated', label: 'Last Updated', html: function (a) { return A.date(a.updated, true); } },
-        { key: 'flags', label: 'Flags', sort: false, html: function (a) { return flagIcons('article', a.id); } },
+        flagCol('article'),
         { key: 'public', label: 'Public', get: function (a) { return a.public ? 'Yes' : 'No'; } }
       ], global) });
   }
   function websitesTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: [{ label: 'Delete', act: 'del:website' }],
+    return A.table({ id: id, rows: rows, rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: (A.remote ? [{ label: 'Archive', act: 'archive:website' }] : []).concat([{ label: 'Delete', act: 'del:website' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (w) { return link('#/websites/' + w.id, w.name); } },
         { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">Not monitored</span>'; } },
-        { key: 'status', label: 'Status' }, { key: 'notes', label: 'Notes', clip: true },
-        { key: 'flags', label: 'Flags', sort: false, html: function (w) { return flagIcons('website', w.id); } }
+        { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }, { key: 'notes', label: 'Notes', clip: true },
+        flagCol('website')
       ], global) });
   }
   function networksTable(id, rows, global) {
-    return A.table({ id: id, rows: rows, rowId: function (n) { return n.id; }, filters: clientFilter(global),
-      columns: withClient([{ key: 'cidr', label: 'CIDR Range', html: function (n) { return '<a href="#/networks/' + n.id + '"><strong class="mono">' + esc(n.cidr) + '</strong> ' + esc(n.name) + '</a>'; } }, { key: 'subnets', label: 'Subnets' }, { key: 'description', label: 'Description' }, { key: 'utilization', label: 'Utilization' }, { key: 'vlan', label: 'VLAN' }], global) });
+    /* Rows come in the order of their addresses, so a subnet follows its parent; it is set in by its depth. */
+    var depth = function (n) { var d = 0; while (n && n.parent && d < 12) { n = A.find(A.db.networks, n.parent); if (n && rows.indexOf(n) >= 0) d++; } return d; };
+    var one = function (k, l) { return { key: k, label: l, get: function (n) { return n[k]; } }; };
+    return A.table({ id: id, rows: rows, rowId: function (n) { return n.id; }, filters: clientFilter(global).concat(A.remote ? [one('status', 'Status'), one('role', 'Role')] : []),
+      columns: withClient([{ key: 'cidr', label: 'CIDR Range', get: function (n) { return n.cidr + ' ' + n.name; }, html: function (n) { return '<a href="#/networks/' + n.id + '" style="padding-left:' + depth(n) * 20 + 'px"><strong class="mono">' + esc(n.cidr) + '</strong> ' + esc(n.name) + '</a>'; } }].concat(A.remote ? [{ key: 'status', label: 'Status' }, { key: 'role', label: 'Role' }] : [], [{ key: 'subnets', label: 'Subnets' }, { key: 'description', label: 'Description' }, { key: 'utilization', label: 'Utilization' }, { key: 'vlan', label: 'VLAN' }]), global) });
   }
+  A.networksTable = networksTable;
   function vlansTable(id, rows) {
     return A.table({ id: id, rows: rows, rowId: function (v) { return v.id; },
-      columns: [{ key: 'tag', label: 'VLAN ID' }, { key: 'name', label: 'Name' }, { key: 'description', label: 'Description', clip: true }, { key: 'notes', label: 'Notes', clip: true },
+      columns: [{ key: 'tag', label: 'VLAN ID' }, { key: 'name', label: 'Name' }, { key: 'zone', label: 'Zone', get: function (v) { var z = A.find(A.db.vlanZones || [], v.zone); return z ? z.name : ''; } }, { key: 'description', label: 'Description', clip: true }, { key: 'notes', label: 'Notes', clip: true },
         { key: 'actions', label: '', sort: false, hide: false, html: function (v) { return '<span class="btn-group">' + editButtons('vlan', v.id) + '</span>'; } }] });
+  }
+  function zonesTable(id, rows) {
+    return A.table({ id: id, rows: rows, rowId: function (z) { return z.id; },
+      columns: [{ key: 'name', label: 'Name' }, { key: 'first', label: 'VLAN IDs', html: function (z) { return z.first + ' to ' + z.last; } }, { key: 'vlans', label: 'VLANs', get: function (z) { return A.db.vlans.filter(function (v) { return v.zone === z.id; }).length; } }, { key: 'description', label: 'Description', clip: true },
+        { key: 'actions', label: '', sort: false, hide: false, html: function (z) { return '<span class="btn-group">' + editButtons('zone', z.id) + '</span>'; } }] });
   }
   function racksTable(id, rows, global) {
     return A.table({ id: id, rows: rows, rowId: function (r) { return r.id; }, filters: clientFilter(global),
-      columns: withClient([{ key: 'name', label: 'Name', html: function (r) { return link('#/racks/' + r.id, r.name); } }, { key: 'height', label: 'Height', get: function (r) { return r.height; }, html: function (r) { return r.height + 'U'; } }, { key: 'utilization', label: 'Rack Utilization' }], global) });
+      columns: withClient([{ key: 'name', label: 'Name', html: function (r) { return link('#/racks/' + r.id, r.name); } }, { key: 'role', label: 'Role' }, { key: 'height', label: 'Height', get: function (r) { return r.height; }, html: function (r) { return r.height + 'U'; } }, { key: 'utilization', label: 'Rack Utilization' }, { key: 'power', label: 'Power Utilization' }], global) });
   }
   function expirationsTable(id, rows, global) {
     var cols = [
-      { key: 'name', label: 'Name', get: function (e) { var a = A.asset(e.asset); return a ? a.name : ''; }, html: function (e) { var a = A.asset(e.asset); return a ? link('#/a/' + a.id, a.name) : ''; } },
+      { key: 'name', label: 'Name', get: function (e) { var a = expOf(e); return a ? a.name : ''; }, html: function (e) { var a = expOf(e); return a ? link(expHref(e), a.name) : ''; } },
       { key: 'type', label: 'Type' },
       { key: 'date', label: 'Expiration Date', html: function (e) { return A.date(e.date) + ' <span class="muted">· ' + A.daysLabel(e.date) + '</span>'; } }
     ];
-    if (global) cols.splice(1, 0, { key: 'client', label: 'Client', get: function (e) { var a = A.asset(e.asset), c = a && A.company(a.company); return c ? c.name : ''; } });
-    return A.table({ id: id, rows: rows, rowId: function (e) { return e.asset + e.type; }, columns: cols, filters: (global ? [{ key: 'client', label: 'Client', get: cols[1].get }] : []).concat([{ key: 'type', label: 'Type', get: function (e) { return e.type; } }]) });
+    if (global) cols.splice(1, 0, { key: 'client', label: W('Client'), get: function (e) { var a = expOf(e), c = a && A.company(a.company); return c ? c.name : ''; } });
+    return A.table({ id: id, rows: rows, rowId: function (e) { return (e.website || e.asset) + e.type; }, columns: cols, filters: (global ? [{ key: 'client', label: W('Client'), get: cols[1].get }] : []).concat([{ key: 'type', label: 'Type', get: function (e) { return e.type; } }]) });
   }
   function processList(rows) {
     if (!rows.length) return '<div class="card"><div class="empty"><p>No processes yet</p></div></div>';
@@ -408,35 +440,37 @@
   }
   function rackView(r) {
     var rowsHtml = '';
-    for (var u = r.start; u < r.start + r.height; u++) {
-      var x = r.units[u], cell;
-      if (x && x.a) { var a = A.asset(x.a); cell = '<div class="is-device">' + (a ? link('#/a/' + a.id, a.name) : 'Device removed') + '</div>'; }
-      else if (x && x.r) cell = '<div class="is-reserved">Reserved for ' + esc(x.r) + '</div>';
+    /* As it stands: unit 1 at the bottom, unless the rack is numbered from the top. */
+    for (var i = 0; i < r.height; i++) {
+      var u = A.remote && !r.descending ? r.start + r.height - 1 - i : r.start + i, x = r.units[u], cell, watts = x && x.w ? '<span class="muted small" style="margin-left:auto">' + x.w + ' W</span>' : '';
+      if (x && x.a) { var a = A.asset(x.a); cell = '<div class="is-device">' + (a ? link('#/a/' + a.id, a.name) : 'Device removed') + watts + '</div>'; }
+      else if (x && x.r) cell = '<div class="is-reserved">Reserved for ' + esc(x.r) + watts + '</div>';
       else cell = '<div class="muted">No Device</div>';
       rowsHtml += '<div class="u">' + (A.remote ? '<button type="button" class="btn btn--ghost btn--icon" data-act="rack-unit" data-id="' + esc(r.id) + '" data-key="' + u + '" aria-label="Edit unit ' + u + '">' + u + '</button>' : u) + '</div>' + cell;
     }
     var dl = function (l, v) { return '<div><dt>' + l + '</dt><dd>' + esc(v) + '</dd></div>'; };
-    return '<h2 class="section-title">Details</h2><dl class="card summary">' + dl('Rack Utilization', r.utilization) + dl('Power Utilization', r.power) + dl('Power Draw', r.draw) + dl('Height', r.height + 'U (Ascending)') + dl('Starting Unit', r.start) + '</dl>' +
-      '<h2 class="section-title">Front</h2><div class="rack">' + rowsHtml + '</div>';
+    return '<h2 class="section-title">Details</h2><dl class="card summary">' + dl('Rack Utilization', r.utilization) + dl('Power Utilization', r.power) + dl('Power Draw', r.draw) + dl('Height', r.height + 'U (' + (r.descending ? 'Descending' : 'Ascending') + ')') + dl('Starting Unit', r.start) +
+      (A.remote ? dl('Role', r.role || '—') + dl('Width', r.width + ' in') + dl('Power available', r.maxWatts ? r.maxWatts + ' W' : '—') + dl('Serial number', r.serial || '—') + dl('Asset tag', r.assetTag || '—') : '') + '</dl>' + (r.description ? '<p class="page-desc">' + esc(r.description) + '</p>' : '') +
+      '<h2 class="section-title">Front</h2><div class="rack">' + rowsHtml + '</div>' + (A.remote ? '<div style="margin-top:16px;max-width:560px">' + A.filesGroup('rack', r.id) + '</div>' : '');
   }
 
   V.clientSection = function (c, key, sub) {
-    var db = A.db, cid = c.id, base = [['Clients', '#/c'], [c.name, '#/c/' + cid]], main, title, cur = key;
+    var db = A.db, cid = c.id, base = [[W('Clients'), '#/c'], [c.name, '#/c/' + cid]], main, title, cur = key;
     var C = 'data-company="' + cid + '"';
-    if (key === 'passwords' && !A.canUsePasswords(cid)) { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '') + '<div class="card"><div class="empty">' + icon('lock', 'icon--lg') + '<h2>No access</h2><p>You do not have access to this client’s passwords. An administrator can give it to you through a group.</p></div></div>'; }
-    else if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '', demoBtn('New Folder', 'Password folders', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + passwordsTable('pw-' + cid, byCompany(db.passwords, cid)); }
+    if (key === 'passwords' && !A.canUsePasswords(cid)) { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '') + '<div class="card"><div class="empty">' + icon('lock', 'icon--lg') + W('<h2>No access</h2><p>You do not have access to this client’s passwords. An administrator can give it to you through a group.</p></div></div>'); }
+    else if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '', demoBtn('New Folder', 'Password folders', 'folder') + serverBtn('New Folder', 'folder-new', C + ' data-kind="password"', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + (A.remote ? A.folders.bar('pw-' + cid, byCompany(db.passwords, cid)) : '') + passwordsTable('pw-' + cid, byCompany(db.passwords, cid)); }
     else if (key === 'processes') { title = 'Processes'; main = listHead(base.concat([[title]]), 'check', title, '', serverBtn('New Process', 'mut-new', C + ' data-kind="process"', 'plus', 'btn--primary')) + processList(byCompany(db.processes, cid)); }
     else if (key === 'kb') { title = 'Knowledge Base'; main = listHead(base.concat([[title]]), 'book', c.name + ' Knowledge Base', '', btn('New Article', 'new-article', C, 'plus', 'btn--primary')) + articlesTable('kb-' + cid, byCompany(db.articles, cid).filter(function (a) { return !a.archived; })); }
     else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'camera', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +
       (ph.length ? '<div class="linkcards">' + ph.map(function (p) { return '<div class="card"><div class="empty">' + icon('camera', 'icon--lg') + '<p>' + esc(p.name) + '</p><p class="small">Photo files were not copied into the prototype.</p></div></div>'; }).join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
-    else if (key === 'networks') { title = 'IPAM'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid);
-      main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'vlans' ? '' : 'btn--primary') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '')) + '<div class="tabs" role="tablist">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + local(tab('ipam', 'zones', 'VLAN Zones', 0)) + '</div>' +
-        (nt === 'networks' ? networksTable('net-' + cid, nets) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
+    else if (key === 'networks') { title = 'IPAM'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid), zones = byCompany(db.vlanZones || [], cid);
+      main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="tablist">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
+        (nt === 'networks' ? networksTable('net-' + cid, nets) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : nt === 'zones' && zones.length ? zonesTable('zone-' + cid, zones) : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
       main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id) + newRack + '</div></div>' + rackView(racks[0])
         : listHead(base.concat([[title]]), 'rack', title, '', newRack) + racksTable('rack-' + cid, racks); }
     else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'globe', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid)); }
-    else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = A.asset(e.asset); return a && a.company === cid; })); }
+    else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
       title = l.name; cur = 'l:' + l.id;
@@ -453,22 +487,29 @@
     var pws = db.passwords.filter(function (p) { return p.asset === id; }), at = tabState('activity', 'history');
     var fields = a.fields.map(function (f) {
       if (f.h) return '<h2 class="fields__heading">' + esc(f.h) + '</h2>';
-      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + fieldValue(f) + '</dd></div>';
+      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + fieldValue(f, id) + '</dd></div>';
     }).join('');
-    var rack = a.rack ? '<div class="banner"><span class="icon-tile">' + icon('rack') + '</span><div class="grow"><strong>' + esc(a.rack.name) + '</strong><p class="small muted">' + esc(a.rack.pos) + '</p></div>' + link('#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
+    var where = a.rack;
+    if (A.remote) db.racks.forEach(function (r) { var us = Object.keys(r.units).filter(function (u) { return r.units[u].a === id; }).map(Number); if (us.length) where = { name: r.name, id: r.id, pos: 'Unit ' + Math.min.apply(null, us) + (us.length > 1 ? ' to ' + Math.max.apply(null, us) : '') }; });
+    var rack = where ? '<div class="banner"><span class="icon-tile">' + icon('rack') + '</span><div class="grow"><strong>' + esc(where.name) + '</strong><p class="small muted">' + esc(where.pos) + '</p></div>' + link(where.id ? '#/racks/' + where.id : '#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
     var views = db.prefs.visits['asset:' + id] || 0;
     var aside =
       group('related', 'Related Items', A.relCount('asset', id), A.relatedBody('asset', id)) +
       group('pw', 'Passwords', pws.length, pws.length ? '<ul class="rows">' + pws.map(function (p) { return '<li><a href="#/passwords/' + p.id + '">' + icon('key', 'icon--sm') + '<span class="grow t">' + esc(p.name) + '</span></a></li>'; }).join('') + '</ul>' : '<p class="muted">None</p>') +
       local(group('photos', 'Photos', 0, '<p class="muted">None</p>') +
       group('files', 'Files', 0, '<p class="muted">File uploads are not part of the prototype.</p>')) +
+      (A.remote ? A.filesGroup('asset', id) : '') +
       group('comments', 'Comments', a.comments.length, (a.comments.length ? '<ul class="rows">' + a.comments.map(function (m) { return '<li><div>' + A.avatar(m.who, 'avatar--sm') + '<span class="grow"><span>' + esc(m.text) + '</span><span class="s">' + esc(m.who) + ' · ' + A.ago(m.at) + '</span></span>' + (A.remote && m.id ? '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="comment-del" data-id="' + esc(id) + '" data-key="' + esc(m.id) + '" aria-label="Delete comment by ' + esc(m.who) + '">' + icon('trash', 'icon--sm') + '</button>' : '') + '</div></li>'; }).join('') + '</ul>' : '<p class="muted">Add relevant notes for additional context</p>'),
         btn('New', 'comment-add', 'data-id="' + esc(id) + '"', 'plus', 'btn--ghost')) +
       group('activity', 'Activity', null, '<div class="tabs" role="tablist" style="margin-top:0">' + tab('activity', 'history', 'Version History') + tab('activity', 'views', 'Views') + '</div>' +
         (at === 'history' ? '<ul class="rows"><li><div>' + A.avatar(a.createdBy, 'avatar--sm') + '<span class="grow"><span>' + esc(a.createdBy) + ' created</span><span class="s">' + A.ago(a.created) + '</span></span></div></li>' +
           (a.updated !== a.created ? '<li><div>' + A.avatar(a.updatedBy || db.user.name, 'avatar--sm') + '<span class="grow"><span>' + esc(a.updatedBy || db.user.short) + ' updated</span><span class="s">' + A.ago(a.updated) + '</span></span></div></li>' : '') + '</ul>'
           : '<p class="muted">' + esc(db.user.short) + ' viewed ' + views + (views === 1 ? ' time' : ' times') + '</p>'));
-    var main = crumbs([['Clients', '#/c'], [c ? c.name : 'Client', '#/c/' + a.company], [l.name, '#/c/' + a.company + '/l/' + l.id], [a.name]]) +
+    if (A.remote) {
+      var ips = []; db.networks.forEach(function (n) { (n.addresses || []).forEach(function (x) { if (x.asset === id) ips.push('<li><a href="#/networks/' + n.id + '">' + icon('network', 'icon--sm') + '<span class="grow"><span class="t mono">' + esc(x.address) + '</span><span class="s">' + esc(n.name) + '</span></span></a></li>'); }); });
+      if (ips.length) aside = group('ips', 'IP addresses', ips.length, '<ul class="rows">' + ips.join('') + '</ul>') + aside;
+    }
+    var main = crumbs([[W('Clients'), '#/c'], [c ? c.name : 'Client', '#/c/' + a.company], [l.name, '#/c/' + a.company + '/l/' + l.id], [a.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(l.icon) + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('asset', id) + asideToggle() + '</div></div>' +
       '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + (a.synced ? '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + ' Kept up to date by ' + esc(a.synced) + '. What you type in a field stays; clear the field to let ' + esc(a.synced) + ' fill it again.</p>' : '') + '<dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'l:' + a.layout), main), cur: { type: 'asset', id: id } };
@@ -478,15 +519,15 @@
     var db = A.db, p = A.find(db.passwords, id); if (!p) return notFound('Password');
     var c = A.company(p.company), a = p.asset && A.asset(p.asset), shown = UI.reveal[id];
     var row = function (l, v) { return '<div class="fields__row fields__row--full" style="grid-template-columns:minmax(120px,30%) minmax(0,1fr)"><dt>' + l + '</dt><dd>' + v + '</dd></div>'; };
-    var main = crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Passwords', '#/c/' + c.id + '/passwords'], [p.name]]) +
+    var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Passwords', '#/c/' + c.id + '/passwords'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('key') + '</span><h1>' + esc(p.name) + '</h1></div>' + recordButtons('password', id) + '</div>' + flagBanners('password', id) +
-      '<dl class="card fields" style="margin:0;max-width:880px">' +
+      '<dl class="card fields measure" style="margin:0">' +
       row('Username', '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>') +
       row('Password', '<span class="secret"><span class="mono">' + (shown ? esc(db.passwordNote) : '••••••••••••') + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="reveal" data-id="' + esc(id) + '" aria-label="' + (shown ? 'Hide' : 'Show') + ' password" aria-pressed="' + !!shown + '">' + icon(shown ? 'eyeoff' : 'eye', 'icon--sm') + '</button>' +
         '<button type="button" class="btn btn--ghost btn--icon" ' + (A.remote ? 'data-act="copy-secret" data-kind="password" data-id="' + esc(id) + '"' : 'data-act="demo" data-what="Copying a real password"') + ' aria-label="Copy password">' + icon('copy', 'icon--sm') + '</button></span>' + (A.remote ? (p.synced ? '<p class="small muted">Synced with Bitwarden (' + esc(p.synced.name) + ')' + (p.synced.writable ? '' : ' · read-only here') + '</p>' : p.hasPassword ? '' : '<p class="small muted">No password is stored yet. Use Edit to set one.</p>') : '<p class="small muted">Real secrets are not included in this prototype.</p>')) +
       (A.remote ? A.pw.rows(p) : '') +
       (p.url ? row('URL', '<a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">' + esc(p.url) + ' ' + icon('external', 'icon--sm') + '</a>') : '') +
-      (p.folder ? row('Folder', esc(p.folder)) : '') + (p.pwned > 0 ? row('Leaked', '<strong style="color:var(--danger)">Seen ' + p.pwned.toLocaleString() + ' times in known leaks.</strong> Change it.') : '') + (a ? row('Parent', link('#/a/' + a.id, a.name)) : '') + row('Notes', esc(p.notes).replace(/\n/g, '<br>') || '<span class="muted">—</span>') + '</dl>' + (A.remote ? A.pw.panel(p) : '');
+      (p.folder ? row('Folder', esc(p.folder)) : '') + (p.pwned > 0 ? row('Leaked', '<strong style="color:var(--danger)">Seen ' + p.pwned.toLocaleString() + ' times in known leaks.</strong> Change it.') : '') + (a ? row('Parent', link('#/a/' + a.id, a.name)) : '') + row('Notes', esc(p.notes).replace(/\n/g, '<br>') || '<span class="muted">—</span>') + '</dl>' + (A.remote ? A.pw.panel(p) + '<div class="measure" style="margin-top:16px">' + A.filesGroup('password', id) + '</div>' : '');
     return { nav: 'c', title: p.name, html: shell(clientSidebar(c, 'passwords'), main), cur: { type: 'password', id: id } };
   };
 
@@ -494,12 +535,14 @@
     var db = A.db, a = A.find(db.articles, id); if (!a) return notFound('Article');
     var c = a.company && A.company(a.company);
     var words = String(a.html).replace(/<[^>]+>/g, ' ').split(/\s+/).length, mins = Math.max(1, Math.round(words / 220));
-    var cr = c ? [['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Knowledge Base', '#/c/' + c.id + '/kb'], [a.folder || 'Articles'], [a.name]] : [['Central KB', '#/kba'], [a.name]];
-    var aside = '<section class="group"><header class="group__head"><strong style="padding:8px">Public Share Link</strong>' + demoBtn('Create Public Share', 'Public sharing') + '</header></section>' +
-      group('art-related', 'Related Items', A.relCount('article', id), A.relatedBody('article', id)) +
-      group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar('HuduBot', 'avatar--sm') + '<span class="grow"><span>Created</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
+    var cr = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Knowledge Base', '#/c/' + c.id + '/kb'], [a.folder || 'Articles'], [a.name]] : [['Central KB', '#/kba'], [a.name]];
+    var aside = '<section class="group"><header class="group__head"><strong style="padding:8px">Public Share Link</strong>' + demoBtn('Create Public Share', 'Public sharing') + '</header></section>';
+    if (A.remote) aside = A.articleShare(a);
+    aside +=
+      group('art-related', 'Related Items', A.relCount('article', id), A.relatedBody('article', id)) + (A.remote ? A.filesGroup('article', id) : '') +
+      group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar(a.createdBy || 'HuduBot', 'avatar--sm') + '<span class="grow"><span>' + (A.remote && a.createdBy ? esc(a.createdBy) + ' created' : 'Created') + '</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
     var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('article', id) + asideToggle() + '</div></div>' +
-      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('article', id) + '<article class="card" style="padding:24px"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p><div class="rich">' + a.html + '</div></article></div>' +
+      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('article', id) + '<article class="card" style="padding:24px"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p><div class="rich">' + show(a.html) + '</div></article></div>' +
       '<aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return c ? { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'kb'), main), cur: { type: 'article', id: id } }
       : { nav: 'kba', title: a.name, html: '<div class="page">' + main + '</div>', cur: { type: 'article', id: id } };
@@ -513,16 +556,16 @@
       return '<section class="group"><header class="group__head"><strong style="padding:8px">' + (i + 1) + '. ' + esc(t.name) + '</strong></header><div class="group__body">' + (t.desc ? '<p class="muted" style="margin-bottom:8px">' + esc(t.desc) + '</p>' : '') +
         (t.subs || []).map(function (s, j) { var k = i + '.' + j; total++; if (done[k]) n++; return '<label class="check"><input type="checkbox" data-act="proc-task" data-id="' + esc(id) + '" data-key="' + k + '"' + (done[k] ? ' checked' : '') + '>' + esc(s) + '</label>'; }).join('') + '</div></section>';
     }).join('');
-    var main = crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
+    var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' + demoBtn('Start Run', 'Starting a tracked process run', 'play') + '</div></div>' +
-      '<p class="page-desc">' + p.runs + (p.runs === 1 ? ' run' : ' runs') + ' · ' + n + ' of ' + total + ' subtasks ticked in this browser</p><div style="max-width:880px">' + (tasks || '<div class="card"><div class="empty"><p>No tasks</p></div></div>') + '</div>';
+      '<p class="page-desc">' + p.runs + (p.runs === 1 ? ' run' : ' runs') + ' · ' + n + ' of ' + total + ' subtasks ticked in this browser</p><div class="measure">' + (tasks || '<div class="card"><div class="empty"><p>No tasks</p></div></div>') + '</div>';
     return { nav: 'c', title: p.name, html: shell(clientSidebar(c, 'processes'), main) };
   };
 
   V.rack = function (id) {
     var r = A.find(A.db.racks, id); if (!r) return notFound('Rack');
     var c = A.company(r.company);
-    var main = crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Racks', '#/c/' + c.id + '/racks'], [r.name]]) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(r.name) + '</h1></div><div class="btn-group">' + editButtons('rack', r.id) + '</div></div>' + rackView(r);
+    var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Racks', '#/c/' + c.id + '/racks'], [r.name]]) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(r.name) + '</h1></div><div class="btn-group">' + editButtons('rack', r.id) + '</div></div>' + rackView(r);
     return { nav: 'c', title: r.name, html: shell(clientSidebar(c, 'racks'), main) };
   };
 
@@ -531,13 +574,13 @@
     var db = A.db, main, title = 'Global', cur = key, base = [['Global', '#/global']];
     var find = function (list) { return list.filter(function (x) { return x[0] === key; })[0]; };
     if (!key) {
-      main = '<h1 style="margin-bottom:16px">Global</h1><h2 class="section-title">Core</h2>' + linkCards('#/global/', GLOBAL_CORE) + '<h2 class="section-title">Documentation Tools</h2>' + linkCards('#/global/', built(GLOBAL_TOOLS)) +
+      main = '<h1 style="margin-bottom:16px">Global</h1><h2 class="section-title">Core</h2>' + linkCards('#/global/', said(GLOBAL_CORE)) + '<h2 class="section-title">Documentation Tools</h2>' + linkCards('#/global/', said(built(GLOBAL_TOOLS))) +
         '<h2 class="section-title">Other</h2>' + linkCards('#/global/l/', db.layouts.map(function (l) { return [l.id, l.name, l.icon, l.desc]; }));
     } else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
       title = l.name; cur = 'l:' + l.id; main = listHead(base.concat([[title]]), l.icon, title, l.desc) + assetsTable('g-as-' + l.id, l, db.assets.filter(function (a) { return a.layout === l.id; }), true);
     } else {
-      var m = find(GLOBAL_CORE) || find(built(GLOBAL_TOOLS)); if (!m) return notFound('Page');
+      var m = find(said(GLOBAL_CORE)) || find(said(built(GLOBAL_TOOLS))); if (!m) return notFound('Page');
       title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3]);
       if (key === 'passwords') main = head + passwordsTable('g-pw', db.passwords, true);
       else if (key === 'networks') main = head + networksTable('g-net', db.networks, true);
@@ -547,7 +590,7 @@
       else if (key === 'flag-review') main = head + A.table({ id: 'g-flags', rows: db.flags.filter(function (f) { return A.info(f.type, f.record); }), rowId: function (f) { return f.id; }, bulk: [{ label: 'Remove flags', act: 'del-flags' }],
         columns: [
           { key: 'item', label: 'Flagged Item', get: function (f) { return A.info(f.type, f.record).name; }, html: function (f) { var i = A.info(f.type, f.record); return link(i.href, i.name); } },
-          { key: 'client', label: 'Client', get: function (f) { var i = A.info(f.type, f.record); return i.companyName || i.name; } },
+          { key: 'client', label: W('Client'), get: function (f) { var i = A.info(f.type, f.record); return i.companyName || i.name; } },
           { key: 'date', label: 'Date Flagged', html: function (f) { return A.date(f.date); } },
           { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } },
           { key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; }, html: function (f) { return A.flagPills([f]); } },
@@ -556,7 +599,7 @@
       else if (key === 'process-completion') main = head + A.table({ id: 'g-proc', rows: db.processes, rowId: function (p) { return p.id; },
         columns: [{ key: 'name', label: 'Process Name', html: function (p) { return link('#/processes/' + p.id, p.name); } }, clientCol(), { key: 'runs', label: 'Number of Runs' }, { key: 'complete', label: '% Run Completed', html: function (p) { return p.complete + '%'; } }, { key: 'created', label: 'Created', html: function (p) { return A.date(p.created); } }] });
       else if (key === 'documentation-quality') main = head + A.table({ id: 'g-quality', rows: db.companies.filter(function (c) { return !c.archived; }), rowId: function (c) { return c.id; }, search: false,
-        columns: [{ key: 'name', label: 'Client Name', html: function (c) { return link('#/c/' + c.id, c.name); } }, A.remote ? { key: 'filled', label: 'Layouts in use', get: function (c) { var used = {}; db.assets.forEach(function (a) { if (a.company === c.id) used[a.layout] = 1; }); return Object.keys(used).length; } } : { key: 'rating', label: 'Rating', get: function () { return 5; } }].concat(db.layouts.map(function (l) {
+        columns: [{ key: 'name', label: W('Client Name'), html: function (c) { return link('#/c/' + c.id, c.name); } }, A.remote ? { key: 'filled', label: 'Layouts in use', get: function (c) { var used = {}; db.assets.forEach(function (a) { if (a.company === c.id) used[a.layout] = 1; }); return Object.keys(used).length; } } : { key: 'rating', label: 'Rating', get: function () { return 5; } }].concat(db.layouts.map(function (l) {
           return { key: 'l-' + l.id, label: l.name, get: function (c) { return db.assets.filter(function (a) { return a.company === c.id && a.layout === l.id; }).length; } };
         })) });
       else main = head + '<div class="card"><div class="empty"><p>' + (key === 'leaderboard' ? 'Scores are calculated on the server and are not part of this prototype.' : 'None') + '</p></div></div>';
@@ -574,9 +617,9 @@
   V.vault = function () {
     var db = A.db;
     return { nav: 'vault', title: 'My Vault', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('lock') + '</span><h1>My Vault</h1></div><div class="btn-group">' +
-      demoBtn('New Folder', 'Vault folders', 'folder') + demoBtn('Export', 'Exporting the vault', 'file') + demoBtn('Bulk Import', 'Bulk import', 'file') + btn('New', 'new-vault', '', 'plus', 'btn--primary') + '</div></div>' +
-      A.table({ id: 'vault', rows: db.vault, rowId: function (v) { return v.id; }, bulk: [{ label: 'Delete', act: 'del-vault' }], empty: 'No results found',
-        columns: [{ key: 'name', label: 'Name' }, { key: 'username', label: 'Username', html: function (v) { return '<span class="secret"><span class="mono">' + esc(v.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(v.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } }, { key: 'notes', label: 'Notes', clip: true }].concat(A.remote ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (v) {
+      demoBtn('New Folder', 'Vault folders', 'folder') + demoBtn('Export', 'Exporting the vault', 'file') + demoBtn('Bulk Import', 'Bulk import', 'file') + serverBtn('New Folder', 'folder-new', 'data-kind="vault"', 'folder') + serverBtn('Export', 'vault-export', '', 'file') + serverBtn('Bulk Import', 'vault-import', '', 'file') + btn('New', 'new-vault', '', 'plus', 'btn--primary') + '</div></div>' +
+      (A.remote ? A.folders.bar('vault', db.vault) : '') + A.table({ id: 'vault', rows: db.vault, rowId: function (v) { return v.id; }, filters: A.remote ? [{ key: 'folder', label: 'Folder', get: function (v) { return v.folder || ''; } }] : [], bulk: (A.remote ? [{ label: 'Move to folder', act: 'folder:vault' }] : []).concat([{ label: 'Delete', act: 'del-vault' }]), empty: 'No results found',
+        columns: [{ key: 'name', label: 'Name' }, { key: 'username', label: 'Username', html: function (v) { return '<span class="secret"><span class="mono">' + esc(v.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(v.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>'; } }, { key: 'notes', label: 'Notes', clip: true }].concat(A.remote ? [{ key: 'folder', label: 'Folder' }, { key: 'actions', label: '', sort: false, hide: false, html: function (v) {
           var R = 'data-kind="vault" data-id="' + esc(v.id) + '"';
           return '<span class="btn-group">' + (v.hasPassword ? serverBtn('Copy password', 'copy-secret', R, 'copy') : '') + serverBtn('Edit', 'mut-edit', R, 'edit') + '</span>';
         } }] : []) }) + '</div>' };
@@ -597,7 +640,7 @@
       else if (key === 'asset-layouts') main = head + A.table({ id: 'ad-layouts', rows: db.layouts, rowId: function (l) { return l.id; },
         columns: [{ key: 'name', label: 'Name', html: function (l) { return '<a href="#/global/l/' + l.id + '" style="display:inline-flex;align-items:center;gap:8px">' + icon(l.icon, 'icon--sm') + esc(l.name) + '</a>'; } }, { key: 'desc', label: 'Description', clip: true }, { key: 'fields', label: 'List columns', get: function (l) { return (l.cols || []).join(', '); }, clip: true }, { key: 'count', label: 'Assets', get: function (l) { return db.assets.filter(function (a) { return a.layout === l.id; }).length; } }] });
       else if (key === 'activity-logs') main = head + A.table({ id: 'ad-logs', rows: db.activity, rowId: function (e) { return e.at + e.title; },
-        columns: [{ key: 'title', label: 'Record', html: function (e) { var i = e.type ? A.info(e.type, e.id) : null; return i ? link(i.href, e.title) : esc(e.title); } }, { key: 'client', label: 'Client', get: function (e) { var c = e.company && A.company(e.company); return c ? c.name : ''; } }, { key: 'action', label: 'Action' }, { key: 'who', label: 'Users' }, { key: 'at', label: 'When', html: function (e) { return A.date(e.at, true); } }],
+        columns: [{ key: 'title', label: 'Record', html: function (e) { var i = e.type ? A.info(e.type, e.id) : null; return i ? link(i.href, e.title) : esc(e.title); } }, { key: 'client', label: W('Client'), get: function (e) { var c = e.company && A.company(e.company); return c ? c.name : ''; } }, { key: 'action', label: 'Action' }, { key: 'who', label: 'Users' }, { key: 'at', label: 'When', html: function (e) { return A.date(e.at, true); } }],
         filters: [{ key: 'action', label: 'Action', get: function (e) { return e.action; } }] });
       else if (key === 'integrations') main = head + '<div class="linkcards">' + db.integrations.map(function (i) { return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>Active · next run at ' + esc(i.next) + '</p><p>' + demoBtn('Configure', 'Configuring an integration') + '</p></span></div>'; }).join('') + '</div>';
       else main = head + '<div class="card"><div class="empty">' + icon(item[2], 'icon--lg') + '<p>This settings page is a placeholder in the prototype.</p></div></div>';
@@ -610,7 +653,7 @@
     var s = UI.adv, db = A.db, res = A.search(s.q, { comprehensive: s.comp, layout: s.layout });
     if (s.ctype) res.company = res.company.filter(function (i) { return i.rec.type === s.ctype; });
     var list = res[s.tab] || [];
-    var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" role="tab" data-act="adv-tab" data-key="' + x[0] + '" aria-selected="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(x[1]) + count(res[x[0]].length) + '</button>'; }).join('');
+    var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" role="tab" data-act="adv-tab" data-key="' + x[0] + '" aria-selected="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
     var body = !s.q.trim() ? '<div class="empty"><h2>Search results will load here</h2><p>Start typing to begin searching</p></div>'
       : !list.length ? '<div class="empty"><h2>No results found</h2><p>Try adjusting your search parameters</p></div>'
       : '<ul class="rows" style="padding:8px">' + list.map(function (i) { return '<li><a href="' + i.href + '">' + icon(i.icon) + '<span class="grow"><span class="t">' + esc(i.name) + '</span><span class="s">' + esc(i.companyName || i.kind || '') + '</span></span></a></li>'; }).join('') + '</ul>';
@@ -622,11 +665,11 @@
       '<aside class="record__aside card" style="padding:16px" aria-label="Filters"><h2 style="margin-bottom:12px">Filters</h2>' +
       '<label class="check"><input type="checkbox" data-act="adv-comp"' + (s.comp ? ' checked' : '') + '>Comprehensive</label>' +
       local('<label class="check"><input type="checkbox" data-act="demo-check" data-what="The museum">Include museum</label>') +
-      '<label class="field" style="margin-top:12px"><span>Client Type</span><select data-act="adv-ctype">' + opt('', 'All types', s.ctype) + opt('Client', 'Client', s.ctype) + '</select></label>' +
+      W('<label class="field" style="margin-top:12px"><span>Client Type</span><select data-act="adv-ctype">') + opt('', 'All types', s.ctype) + opt('Client', 'Client', s.ctype) + '</select></label>' +
       '<label class="field"><span>Asset Layout</span><select data-act="adv-layout">' + opt('', 'All layouts', s.layout) + db.layouts.map(function (l) { return opt(l.id, l.name, s.layout); }).join('') + '</select></label>' +
       '<button type="button" class="btn btn--ghost" data-act="adv-clear">Clear All</button></aside></div></div>' };
   };
 
   /* helpers shared with app-more.js */
-  A.h = { link: link, crumbs: crumbs, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, clientSidebar: clientSidebar, adminSidebar: adminSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
+  A.h = { globalSidebar: globalSidebar, link: link, crumbs: crumbs, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, clientSidebar: clientSidebar, adminSidebar: adminSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
 })();

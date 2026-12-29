@@ -8,8 +8,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SessionUser } from '../auth.js';
 import { nextRun, type IntegrationRow } from '../integrations/runner.js';
 import type { DB } from '../db.js';
+import { fileJson, type FileRow } from '../lib/files.js';
+import { aiSettings } from '../assistant/chat.js';
+import { getSettings } from '../identity/shared.js';
+import { museum } from '../routes/records.routes.js';
+import { brandingUrls } from '../routes/branding.routes.js';
 import { passwordAccess, recordFilter } from '../identity/access.js';
-import { all } from '../db.js';
+import { all, one } from '../db.js';
 
 export type Collections = Record<string, unknown>;
 export type Collector = (db: DB, user: SessionUser) => Collections | Promise<Collections>;
@@ -33,7 +38,7 @@ const shared: Collector = (db, user) => {
   const name = user.name;
   const words = name.split(/\s+/).filter(Boolean);
   return {
-    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', role: user.role, email: user.email },
+    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', id: userId, role: user.role, email: user.email, timezone: one<{ timezone: string }>(db, 'SELECT timezone FROM users WHERE id = ?', userId)?.timezone ?? '' },
     passwordAccess: passwordAccess(db, user).clients,
     instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },
@@ -42,6 +47,18 @@ const shared: Collector = (db, user) => {
     flags: all<{ id: string; record_type: string; record_id: string; flag_type_id: string; description: string; created_by: string | null; created_at: string }>(db, 'SELECT * FROM flags ORDER BY created_at DESC')
       .filter((f) => visible(f.record_type, f.record_id))
       .map((f) => ({ id: f.id, type: f.record_type, record: f.record_id, flag: f.flag_type_id, desc: f.description, by: f.created_by ?? '', date: f.created_at.slice(0, 10) })),
+    museum: museum(db, visible),
+    gold: all<{ type: string; id: string; note: string; by: string; at: string }>(db, 'SELECT record_type AS type, record_id AS id, note, created_by AS by, created_at AS at FROM gold_standards ORDER BY created_at DESC').filter((g) => visible(g.type, g.id)),
+    standards: getSettings(db, 'standards') ?? { rules: [] },
+    people: all(db, "SELECT id, name FROM users WHERE role <> 'portal' ORDER BY name COLLATE NOCASE"),
+    portal: { layouts: (getSettings<{ layouts?: string[] }>(db, 'portal')?.layouts ?? []), records: all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records').filter((r) => visible(r.type, r.id)) },
+    assistant: aiSettings(db).provider !== 'off',
+    labels: all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
+    recordLabels: all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels').filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
+    files: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE").filter((f) => visible(f.record_type, f.record_id)).map(fileJson),
+    photos: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'photo' ORDER BY name COLLATE NOCASE").map((f) => ({ ...fileJson(f), company: f.record_id, folder: f.folder_id ?? '' })),
+    photoFolders: all(db, 'SELECT id, company_id AS company, name FROM photo_folders ORDER BY name COLLATE NOCASE'),
+    branding: brandingUrls(db),
     favorites: all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC', userId)
       .filter((f) => visible(f.record_type, f.record_id))
       .map((f) => ({ type: f.record_type, id: f.record_id })),

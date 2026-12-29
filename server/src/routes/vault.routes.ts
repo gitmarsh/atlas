@@ -17,6 +17,7 @@ interface VaultRow {
   secret: string;
   url: string;
   notes: string;
+  folder: string;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -30,7 +31,14 @@ const entrySchema = z.object({
   password: z.string().max(2000, 'Keep it under 2000 characters').optional(),
   url: z.union([z.literal(''), optionalUrl]).optional(),
   notes: optionalText,
+  folder: z.string().trim().max(120, 'Keep it under 120 characters').optional(),
 });
+const importSchema = z.object({ items: z.array(z.object({ name: z.string().trim().max(200), username: z.string().trim().max(2000).default(''), password: z.string().max(2000).default(''), url: z.string().trim().max(2000).default(''), notes: z.string().trim().max(2000).default(''), folder: z.string().trim().max(120).default('') })).min(1, 'No entries were found').max(5000, 'At most 5000 entries at once') });
+/** Other password managers also export "example.com" and "androidapp://…"; what is no web address is kept in the notes. */
+function webAddress(raw: string): { url: string; rest: string } {
+  const url = /^https?:\/\//i.test(raw) ? raw : /^[\w-]+(\.[\w-]+)+([:/]\S*)?$/.test(raw) ? `https://${raw}` : '';
+  return url && URL.canParse(url) ? { url, rest: '' } : { url: '', rest: raw };
+}
 
 function present(db: RequestContext['db'], r: VaultRow) {
   return {
@@ -39,6 +47,7 @@ function present(db: RequestContext['db'], r: VaultRow) {
     username: r.username,
     url: r.url,
     notes: r.notes,
+    folder: r.folder,
     hasPassword: r.secret !== '',
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -73,16 +82,42 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
       secret: encryptSecret(body.password ?? ''),
       url: body.url ?? '',
       notes: body.notes ?? '',
+      folder: body.folder ?? '',
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
-      db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.name, row.user_id, row.username, row.secret, row.url, row.notes, row.created_at, row.updated_at, row.created_by);
+      db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.name, row.user_id, row.username, row.secret, row.url, row.notes, row.folder, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'vault', id } });
     });
     return reply.code(201).send(present(db, row));
+  });
+
+  /* Everything with its passwords, for a file. Posted, so that no cache or history keeps it. */
+  app.post('/api/vault/export', async (req, reply) => {
+    const rows = all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE', req.user!.id);
+    log(db, req, { action: 'exported', title: 'My Vault' });
+    return reply.header('Cache-Control', 'no-store').send({ items: rows.map((r) => ({ folder: r.folder, name: r.name, username: r.username, password: decryptSecret(r.secret), url: r.url, notes: r.notes })) });
+  });
+
+  /* An entry that is there already, with the same password, is left out, so a file can be read twice. */
+  app.post('/api/vault/import', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+    const { items } = parse(importSchema, req.body), me = req.user!.id, now = nowIso(), key = (x: { name: string; username: string; url: string }, password: string) => JSON.stringify([x.name, x.username, x.url, password]);
+    const have = new Set(all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ?', me).map((r) => key(r, decryptSecret(r.secret))));
+    let added = 0, same = 0;
+    tx(db, () => {
+      for (const i of items) {
+        const { url, rest } = webAddress(i.url), row = { name: i.name || (url ? new URL(url).hostname : i.username) || 'Entry', username: i.username, url }, k = key(row, i.password);
+        if (have.has(k)) { same++; continue; }
+        have.add(k); added++;
+        db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(newId('vt'), row.name, me, row.username, encryptSecret(i.password), url, [i.notes, rest].filter(Boolean).join('\n'), i.folder, now, now, me);
+      }
+      if (added) log(db, req, { action: `imported ${added} entries into`, title: 'My Vault' });
+    });
+    return { added, same };
   });
 
   app.put('/api/vault/:id', async (req) => {
@@ -95,11 +130,12 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
       secret: body.password !== undefined ? encryptSecret(body.password) : row.secret,
       url: body.url ?? row.url,
       notes: body.notes ?? row.notes,
+      folder: body.folder ?? row.folder,
       updated_at: nowIso(),
     };
     tx(db, () => {
-      db.prepare('UPDATE vault SET name = ?, username = ?, secret = ?, url = ?, notes = ?, updated_at = ? WHERE id = ?')
-        .run(next.name, next.username, next.secret, next.url, next.notes, next.updated_at, next.id);
+      db.prepare('UPDATE vault SET name = ?, username = ?, secret = ?, url = ?, notes = ?, folder = ?, updated_at = ? WHERE id = ?')
+        .run(next.name, next.username, next.secret, next.url, next.notes, next.folder, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'vault', id: next.id } });
     });
     return present(db, next);

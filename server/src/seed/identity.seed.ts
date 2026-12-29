@@ -24,8 +24,9 @@ export default function seedIdentity({ db, seed, adminUserId }: SeedContext): vo
     .run('design', JSON.stringify(defaultSettings('design')), now, adminUserId);
 
   // Admin > Lists (ids list-0 … as in the prototype).
+  // Their items come from migration 122.
   (more.lists ?? []).forEach((l, i) => {
-    db.prepare('INSERT INTO lists (id, name, items, created_at) VALUES (?, ?, ?, ?)').run(`list-${i}`, l.name, l.items, '2026-05-30T00:00:00.000Z');
+    db.prepare('INSERT OR IGNORE INTO lists (id, name, items, created_at) VALUES (?, ?, 0, ?)').run(`list-${i}`, l.name, '2026-05-30T00:00:00.000Z');
   });
 
   // Integrations shown as active on the dashboard.

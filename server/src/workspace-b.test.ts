@@ -16,18 +16,20 @@ describe('workspace: companies, layouts, assets, expirations, relations (slice B
     expect(ws.layouts.length).toBe(34);
     const apps = ws.layouts.find((l: { id: string }) => l.id === 'applications');
     expect(ws.layouts[0].id).toBe('active-directory-identity'); // by name
-    expect(apps).toMatchObject({ id: 'applications', name: 'Applications', icon: 'tool' });
+    expect(apps).toMatchObject({ id: 'applications', name: 'Applications', icon: 'applications' });
+    expect(ws.layouts.filter((l: { id: string; icon: string }) => l.icon !== l.id)).toEqual([]); // each has its own colour icon
     expect(apps.cols).toEqual(['Category', 'Version', 'Importance']);
     expect(apps.fields.length).toBeGreaterThan(0);
     expect(ws.assets.length).toBe(22);
     const backup = ws.assets.find((a: { layout: string }) => a.layout === 'backup');
     expect(backup).toMatchObject({ id: '0b4fa68fe6bf', company: 'exampleco', name: 'Nightly Server Backup', createdBy: 'HuduBot' });
-    expect(backup.fields[0]).toMatchObject({ l: 'Backup Description', full: 1 });
+    expect(backup.fields[0]).toMatchObject({ l: 'Backup Type' });
+    expect(backup.fields.find((f: { l?: string }) => f.l === 'Backup Description')).toMatchObject({ full: 1 });
     expect(backup.fields.some((f: { h?: string }) => f.h === 'Local Backup')).toBe(true);
     expect(Array.isArray(backup.comments)).toBe(true);
     // derived from the expiry fields, so it also catches the renewal date the prototype's static list missed
     expect(ws.expirations.map((e: { asset: string; type: string }) => [e.asset, e.type])).toEqual(expect.arrayContaining([['777fa63b9cb1', 'End Date'], ['c4a67dc068f3', 'Next Battery Replacement']]));
-    expect(ws.expirations.length).toBe(3);
+    expect(ws.expirations.length).toBe(5);
     expect(ws.expirations[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(ws.relations).toEqual([]);
   });

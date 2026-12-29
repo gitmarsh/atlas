@@ -7,7 +7,7 @@
   function node(tag, text, attrs) { var n = document.createElement(tag); if (text) n.textContent = text; Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); }); return n; }
   function put() { box.textContent = ''; Array.prototype.forEach.call(arguments, function (n) { if (n) box.appendChild(n); }); }
   function call(path, body) {
-    return fetch('/api/public/link' + path, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) })
+    return fetch('/api/public/' + (/^n\./.test(token) ? 'note' : 'link') + path, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) { var e = d.error || {}; throw new Error((e.details && e.details[Object.keys(e.details)[0]]) || e.message || 'Something went wrong'); } return d; }); });
   }
   function failed(e) { put(node('h1', 'This link does not work'), node('p', e.message + '. Ask the person who sent it for a new one.')); }
@@ -31,6 +31,16 @@
     });
     put(node('h1', (l.from || 'Someone') + ' shared a login with you'), say(l.message), node('p', l.once ? 'You can open it once. It is gone after that.' : 'You can open it until ' + until(l.expires) + '.'), b);
   }
+  function secret(l) {
+    var b = button('Show it', function () {
+      b.disabled = true;
+      call('/open').then(function (r) {
+        var text = node('pre', r.text, { class: 'share__note' }), c = navigator.clipboard ? button('Copy', function () { navigator.clipboard.writeText(r.text).then(function () { c.textContent = 'Copied'; }); }) : null;
+        put(node('h1', 'Secure note'), text, c, node('p', l.once ? 'This note is deleted now. Save what you need before you close this page.' : 'You can open it until ' + until(l.expires) + '.', { class: 'note' }));
+      }).catch(failed);
+    });
+    put(node('h1', (l.from || 'Someone') + ' sent you a secure note'), node('p', l.once ? 'You can open it once. It is deleted after that.' : 'You can open it until ' + until(l.expires) + '.'), b);
+  }
   function request(l) {
     var form = node('form');
     l.fields.forEach(function (f) {
@@ -47,5 +57,5 @@
     put(node('h1', (l.from || 'Someone') + ' asks for the login “' + l.name + '”'), say(l.message), node('p', 'What you enter is encrypted and only visible to them. The link works until ' + until(l.expires) + '.'), form);
   }
   if (!token) failed(new Error('The address is incomplete'));
-  else call('').then(function (l) { if (l.kind === 'share') share(l); else request(l); }).catch(failed);
+  else call('').then(function (l) { if (l.kind === 'note') secret(l); else if (l.kind === 'share') share(l); else request(l); }).catch(failed);
 })();

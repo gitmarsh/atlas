@@ -40,15 +40,32 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   };
+  /* Admin > General can call clients something else. Only the interface's own words go through here, never names. */
+  App.words = function (s) {
+    var g = App.remote && App.db && App.db.settings, one = g && g.singular, many = g && g.plural;
+    if (!one || (one === 'Client' && many === 'Clients')) return s;
+    return String(s).replace(/(^|[^\w\-="'\/.#])([Cc])lient(s?)(?![\w\-=])/g, function (all, before, c, more) { var w = more ? many : one; return before + (c === 'C' ? w : w.charAt(0).toLowerCase() + w.slice(1)); });
+  };
   App.uid = function (p) { return (p || 'id') + '-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); };
   App.now = function () { return new Date().toISOString(); };
   /* "2026-05-30" means that day here, not midnight UTC, which west of London is still the 29th. */
   function when(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso); return m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(iso); }
+  /* The same moment as a wall clock shows it in the time zone the person chose (Profile); without one, here. */
+  var ZONES = {};
+  function wall(d) {
+    var z = App.db && (App.db.user && App.db.user.timezone || App.db.settings && App.db.settings.timeZone); if (!z || isNaN(d)) return d;
+    try {
+      var f = ZONES[z] || (ZONES[z] = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })), p = {};
+      f.formatToParts(d).forEach(function (x) { p[x.type] = +x.value; });
+      return new Date(p.year, p.month - 1, p.day, p.hour, p.minute);
+    } catch (e) { return d; }
+  }
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   App.date = function (iso, withTime) {
     if (!iso) return '—';
     var d = when(iso);
     if (isNaN(d)) return esc(iso);
+    if (String(iso).length > 10) d = wall(d);
     var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
     if (withTime) {
       var h = d.getHours(), m = d.getMinutes();
@@ -139,7 +156,10 @@
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>'
   };
+  /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
+  App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
   var icon = App.icon = function (name, cls) {
+    if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
 
@@ -231,14 +251,16 @@
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
     modalCb = opts.onSubmit || null; lastFocus = document.activeElement;
-    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal" id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '"' + (opts.guard ? ' data-guard' : '') + ' id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
-      (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
+      (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
     var first = root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
     if (first) first.focus();
   };
+  /* Closing by Escape, Cancel or a click beside it: asks first when a text was being written. */
+  App.leaveModal = function () { if (document.querySelector('#modal-form[data-guard]') && App.editorsDirty() && !confirm('Discard what you wrote?')) return; App.closeModal(); };
   App.closeModal = function () {
     document.getElementById('modal-root').innerHTML = ''; modalCb = null;
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
@@ -276,7 +298,7 @@
     var rows = cfg.rows.filter(function (r) {
       if (st.q) { var hay = cfg.columns.map(function (c) { return String(val(c, r)); }).join(' ').toLowerCase(); if (hay.indexOf(st.q.toLowerCase()) < 0) return false; }
       if (st.alpha) { var ch = String(val(cfg.columns[0], r)).charAt(0).toUpperCase(); if (st.alpha === '#' ? /[A-Z]/.test(ch) : ch !== st.alpha) return false; }
-      for (var k in st.filters) { if (st.filters[k]) { var f = App.find((cfg.filters || []).map(function (x) { return { id: x.key, f: x }; }), k); if (f && String(f.f.get(r)) !== st.filters[k]) return false; } }
+      for (var k in st.filters) { if (st.filters[k]) { var f = App.find((cfg.filters || []).map(function (x) { return { id: x.key, f: x }; }), k); if (f && [].concat(f.f.get(r)).map(String).indexOf(st.filters[k]) < 0) return false; } }
       return true;
     });
     if (st.sort) {
@@ -306,7 +328,7 @@
     h += '</div></div>';
     if (st.open && cfg.filters) {
       h += '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
-        var opts = {}; cfg.rows.forEach(function (r) { var v = f.get(r); if (v !== '' && v != null) opts[v] = 1; });
+        var opts = {}; cfg.rows.forEach(function (r) { [].concat(f.get(r)).forEach(function (v) { if (v !== '' && v != null) opts[v] = 1; }); });
         return '<label class="field"><span>' + esc(f.label) + '</span><select data-act="t-filter"' + T + ' data-key="' + f.key + '"><option value="">All</option>' +
           Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
       }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';

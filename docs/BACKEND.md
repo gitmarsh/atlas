@@ -334,3 +334,99 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   nothing in the standalone prototype. Each change reloads the workspace.
 - `assets/app-api-admin.js`: Admin > Integrations (connect, edit, test, sync, runs, pulled objects, pause, delete)
   and the full activity log.
+
+## Accounts
+
+- **Two-factor** (`identity/two-factor.ts`): RFC 6238 codes, one step of tolerance, each code once; ten recovery codes kept as
+  hashes. `POST /api/auth/2fa/{setup,enable,disable,recovery-codes}`; an administrator resets with `DELETE /api/admin/users/:id/2fa`.
+  Login answers 401 `otp_required` / `otp_wrong`. With `security.require2fa`, a password session of someone without it gets 403
+  `two_factor_required` everywhere except `/api/auth/*`.
+- **Single sign-on** (`identity/oidc.ts`, `routes/sso.routes.ts`): OpenID Connect code flow with PKCE, state bound to the browser by a
+  cookie, nonce, and an ID token checked against the provider's keys (RS/PS/ES only). People are matched by issuer and subject, then once
+  by verified email. SSO sessions (`sessions.via`) are exempt from two-factor: the provider does that. Checked against Dex.
+- **Guessing** (`identity/throttle.ts`): five failures per account and address, or thirty per account, then a wait of 1 to 15 minutes.
+  In memory. Behind a proxy, set `ATLAS_TRUST_PROXY`, or everybody shares one address.
+- **Pictures** are square JPEGs made in the browser; the server accepts PNG, JPEG and WebP by their bytes, never SVG.
+- `assets/qr.js` draws QR codes in the browser, so that a key never travels to a QR service.
+
+## Lists, fields, labels, IPAM, racks (migration 122)
+
+- **Lists** hold real items. A layout field of type `list` names its list; renaming an item renames the stored values. A list in use, or one Atlas
+  itself uses (`builtin`: IPAM status and role, rack role), cannot be deleted. The API accepts values outside the list, so imports and
+  connections do not fail; only the form is limited to the choices.
+- **Field types** `list`, `email`, `phone`, `asset` (an asset of the same client, by id or exact name) and `secret`. A secret is encrypted in
+  `asset_fields.value`, comes as `{t: 'secret', f, has}`, and is read one at a time through `GET /api/assets/:id/fields/:fieldId/reveal`, which needs
+  password access to the client and is logged. Making a field secret encrypts what is stored; there is no way back.
+- `assetFields` shows the layout as it is now, so a field added later appears on existing assets.
+- **Labels** (`/api/labels`, `/api/admin/labels`, `PUT /api/records/:type/:id/labels`): anybody may put them on, administrators define them.
+- **Networks** nest through `parent_id`; a "subnet" is a network with a parent. An address is filed in the innermost network around it.
+  `assigned` = addresses in subnets and single addresses, counted once, plus the number kept by hand; `firstFree` skips all of them.
+- **VLAN zones** are ranges of VLAN IDs per client that cannot overlap. **Racks** add up the watts of their units.
+
+## Files, formatted texts, branding (migration 123)
+
+- **Files** lie in `files/` next to the database (`ATLAS_FILES_DIR`), up to `ATLAS_MAX_FILE_MB` (100) each. **Back that folder up together with the
+  database.** They are not encrypted. An upload is the raw file as `application/octet-stream`: `POST /api/records/:type/:id/files?name=`,
+  `POST /api/companies/:cid/photos?name=&folder=`, `PUT /api/companies/:cid/logo`. The type comes from the bytes; only pictures and PDFs are
+  shown, all else is a download, and every reply is sandboxed. A file is as visible as its record and goes with it.
+- **Formatted texts**: `assets/editor.js` writes them, `assets/clean.js` cleans them when pasted, saved and shown. Pictures arrive as `data:` addresses
+  and become files (`keepInlineImages`); pictures a text no longer shows are deleted. Asset fields of type `rich` keep the formatting in `html`
+  and the words in `value`.
+- **Public articles**: `POST/DELETE /api/articles/:id/share`, read at `/article.html#<token>`. The switch *Sharing outside Atlas* turns them off, too.
+- **Branding**: `PUT/DELETE /api/admin/branding/{header,signin,favicon,css}`, served without a session. `/?safe` opens Atlas without the stylesheet.
+
+## Mail and automation (migration 124)
+
+- **Mail** (`mail/`): SMTP (STARTTLS, TLS or none; checked against Mailpit) or Microsoft Graph with `Mail.Send`. `queueMail` stores the message
+  encrypted and the scheduler sends it, six tries over about nine hours. Links need *Address people open Atlas with* (`general.publicUrl`).
+- **Invitations and resets** (`identity/tokens.ts`): single-use links, seven days or one hour, kept as hashes. `/api/auth/forgot` always answers the
+  same, at once. A new password ends every session and does not skip two-factor.
+- **Rules** (`automation/rules.ts`, `/api/admin/rules`): alerts (email, webhook) and workflows (also flag, label, start a process). Every ten seconds
+  they read on in the activity log from a stored position, so whatever is logged can set one off; dates, failed connections and leaked passwords are
+  looked up each round and remembered in `rule_seen`. What a workflow does itself sets off no other rule.
+- **Monitoring** (`automation/monitor.ts`): sites with `monitor` are asked every five minutes, certificate and DNS every six hours, the domain's expiry
+  (RDAP through rdap.org) once a day. Down means two misses in a row. Existing sites are not watched until somebody turns it on.
+- **Secure notes** (`/api/notes`, `/share.html#n.<token>`): encrypted, read once or until a time, then emptied.
+
+## Everyday work (migration 125)
+
+- **Museum**: `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
+  older `archived`), are left out of lists, searches, dates, monitoring and the leaked-password check, and come in the workspace as `museum`.
+- **Moving**: `POST /api/records/:type/:id/move {companyId}`. Links that would cross clients are cut; records a connection owns are refused.
+- **Runs** have an assignee and a due date; the assignee gets a mail. `#/tasks` lists what is open.
+- **Gold standards** (`PUT /api/records/:type/:id/gold`) are examples. **Documentation quality** is worked out in the page from
+  `settings.standards`: the average over the rules of how much of each is there, one to five stars.
+- **Wording**: `App.words` replaces "client" in the interface's own texts, never in names. New interface texts with that word go through it.
+
+## In and out (migrations 126 to 129)
+
+- **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
+  mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
+  walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
+- **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
+- **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
+- **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
+  entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
+- **Hudu import** (`import/hudu.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
+  is kept in memory only and never follows a redirect. `import_links` remembers what became what, so it can be stopped and run again; it adds what is
+  missing and overwrites nothing. Users, groups, flags, labels, process runs and logs are not copied. `test/fake-hudu.ts` stands in for Hudu in the tests.
+- **Vault**: folders are names on the entries. `POST /api/vault/export` answers with readable passwords, for the owner only.
+
+### Backup and restore
+
+Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) and every file (`files/<id>`) into an S3 bucket. To restore on a server:
+
+1. Stop Atlas.
+2. `gunzip` the `.db.gz` and put the result where `ATLAS_DB_PATH` points. Delete `-wal` and `-shm` files of the same name next to it.
+3. Copy everything under `files/` of the bucket into the `files/` folder next to the database, or into `ATLAS_FILES_DIR`.
+4. Start Atlas with the **same `ATLAS_SECRET`** as before. With another one it starts, but every stored password is unreadable.
+
+### Settings from the environment
+
+`PORT`, `ATLAS_HOST`, `ATLAS_DB_PATH`, `ATLAS_SECRET` (needed for real use), `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
+`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`.
+
+## Size of the interface
+
+`--ui` at the top of `assets/app.css` scales everything (1.2). Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.

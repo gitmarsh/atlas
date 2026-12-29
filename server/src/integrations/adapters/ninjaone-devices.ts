@@ -26,18 +26,18 @@ export interface Context {
 }
 
 /* ---------- layouts ---------- */
-const COMPUTER: LayoutSpec = { id: 'computer-assets', name: 'Computer Assets', icon: 'laptop', desc: 'Track computers and servers', listColumns: ['Model', 'Service tag', 'Operating system'] };
-const VM: LayoutSpec = { id: 'virtual-machines', name: 'Virtual Machines', icon: 'cloud', desc: 'Track virtual machines and their hosts', listColumns: ['Host Server', 'Operating System', 'vCPUs'] };
-const MOBILE: LayoutSpec = { id: 'mobile-devices', name: 'Mobile Devices', icon: 'mobile', desc: 'Track phones, tablets, and hotspots', listColumns: ['Make / Model', 'Serial Number', 'Phone Number'] };
-const NETWORK: LayoutSpec = { id: 'network-devices', name: 'Network Devices', icon: 'network', desc: 'Track routers and other network equipment', listColumns: ['Device type', 'IP address', 'MAC address'] };
+const COMPUTER: LayoutSpec = { id: 'computer-assets', name: 'Computer Assets', icon: 'computer-assets', desc: 'Track computers and servers', listColumns: ['Model', 'Service tag', 'Operating system'] };
+const VM: LayoutSpec = { id: 'virtual-machines', name: 'Virtual Machines', icon: 'virtual-machines', desc: 'Track virtual machines and their hosts', listColumns: ['Host Server', 'Operating System', 'vCPUs'] };
+const MOBILE: LayoutSpec = { id: 'mobile-devices', name: 'Mobile Devices', icon: 'mobile-devices', desc: 'Track phones, tablets, and hotspots', listColumns: ['Make / Model', 'Serial Number', 'Phone Number'] };
+const NETWORK: LayoutSpec = { id: 'network-devices', name: 'Network Devices', icon: 'network-devices', desc: 'Track routers and other network equipment', listColumns: ['Device type', 'IP address', 'MAC address'] };
 /** Device classes with a layout of their own (080_more_layouts.sql). */
 const BY_CLASS: Record<string, LayoutSpec> = {
-  NMS_FIREWALL: { id: 'firewalls', name: 'Firewalls', icon: 'lock', desc: 'Document firewalls, firmware and management access', listColumns: ['Model', 'WAN IP', 'Firmware'] },
-  NMS_SWITCH: { id: 'switches', name: 'Switches', icon: 'network', desc: 'Document switch models, port counts, and firmware', listColumns: ['Model', 'IP address', 'Ports'] },
-  NMS_WAP: { id: 'wireless', name: 'Wireless', icon: 'signal', desc: 'Document access points, SSIDs, and wireless networks', listColumns: ['Model', 'SSID', 'Location'] },
-  NMS_PRINTER: { id: 'printing', name: 'Printing', icon: 'print', desc: 'Document printers, copiers and print servers', listColumns: ['Model', 'IP address', 'Location'] },
+  NMS_FIREWALL: { id: 'firewalls', name: 'Firewalls', icon: 'firewalls', desc: 'Document firewalls, firmware and management access', listColumns: ['Model', 'WAN IP', 'Firmware'] },
+  NMS_SWITCH: { id: 'switches', name: 'Switches', icon: 'switches', desc: 'Document switch models, port counts, and firmware', listColumns: ['Model', 'IP address', 'Ports'] },
+  NMS_WAP: { id: 'wireless', name: 'Wireless', icon: 'wireless', desc: 'Document access points, SSIDs, and wireless networks', listColumns: ['Model', 'SSID', 'Location'] },
+  NMS_PRINTER: { id: 'printing', name: 'Printing', icon: 'printing', desc: 'Document printers, copiers and print servers', listColumns: ['Model', 'IP address', 'Location'] },
 };
-const HOST: LayoutSpec = { id: 'hyper-visor', name: 'Hyper Visor', icon: 'database', desc: 'Document virtualization hosts and clusters', listColumns: ['Platform', 'Model', 'IP address'] };
+const HOST: LayoutSpec = { id: 'hyper-visor', name: 'Hyper Visor', icon: 'hyper-visor', desc: 'Document virtualization hosts and clusters', listColumns: ['Platform', 'Model', 'IP address'] };
 for (const c of ['VMWARE_VM_HOST', 'HYPERV_VMM_HOST', 'NMS_VM_HOST']) BY_CLASS[c] = HOST;
 
 /** Monitors and collectors, not equipment. */

@@ -3,7 +3,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
-import { newId, nowIso, tx, all, one } from '../db.js';
+import { randomBytes } from 'node:crypto';
+import { newId, nowIso, tx, all, one, run } from '../db.js';
+import { fileHeaders, keepInlineImages, openFile, type FileRow } from '../lib/files.js';
+import { getSettings } from '../identity/shared.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
 import { companyName, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
@@ -16,6 +19,7 @@ interface ArticleRow {
   html: string;
   public: number;
   archived: number;
+  share_token: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -24,7 +28,7 @@ interface ArticleRow {
 const articleSchema = z.object({
   name: z.string().trim().min(1, 'Title is required').max(300, 'Keep it under 300 characters'),
   folder: z.string().trim().max(200, 'Keep it under 200 characters').default(''),
-  html: z.string().max(1_000_000, 'The article is too large').default(''),
+  html: z.string().max(30_000_000, 'The article is too large').default(''),
   public: z.boolean().default(false),
 });
 
@@ -37,6 +41,7 @@ function present(db: RequestContext['db'], r: ArticleRow, withCompany: boolean) 
     html: r.html,
     public: r.public === 1,
     archived: r.archived === 1,
+    share: r.share_token,
     ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -57,6 +62,8 @@ function archivedClause(value: unknown): string {
 
 const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
   const { db } = ctx;
+  /** Pictures pasted into the text come along with it. */
+  const LARGE = { bodyLimit: 40 * 1024 * 1024 };
 
   app.get('/api/companies/:cid/articles', async (req) => {
     const company = requireCompany(db, params(req).cid);
@@ -65,7 +72,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
-  app.post('/api/companies/:cid/articles', async (req, reply) => {
+  app.post('/api/companies/:cid/articles', LARGE, async (req, reply) => {
     const company = requireCompany(db, params(req).cid);
     const body = parse(articleSchema, req.body);
     const id = newId('kb');
@@ -78,11 +85,13 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       html: body.html,
       public: body.public ? 1 : 0,
       archived: 0,
+      share_token: null,
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
+      row.html = keepInlineImages(db, row.html, 'article', id, req.user!.name);
       db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(row.id, row.company_id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'article', id }, companyId: company.id });
@@ -103,7 +112,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
-  app.post('/api/kb', async (req, reply) => {
+  app.post('/api/kb', LARGE, async (req, reply) => {
     const body = parse(articleSchema, req.body);
     const id = newId('kb');
     const now = nowIso();
@@ -115,11 +124,13 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       html: body.html,
       public: body.public ? 1 : 0,
       archived: 0,
+      share_token: null,
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
+      row.html = keepInlineImages(db, row.html, 'article', id, req.user!.name);
       db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(row.id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'article', id } });
@@ -136,7 +147,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
 
   app.get('/api/articles/:id', async (req) => present(db, load(db, params(req).id), true));
 
-  app.put('/api/articles/:id', async (req) => {
+  app.put('/api/articles/:id', LARGE, async (req) => {
     const body = parse(articleSchema.partial(), req.body);
     const row = load(db, params(req).id);
     const next: ArticleRow = {
@@ -148,6 +159,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       updated_at: nowIso(),
     };
     tx(db, () => {
+      if (body.html !== undefined) next.html = keepInlineImages(db, next.html, 'article', row.id, req.user!.name);
       db.prepare('UPDATE articles SET name = ?, folder = ?, html = ?, "public" = ?, updated_at = ? WHERE id = ?')
         .run(next.name, next.folder, next.html, next.public, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'article', id: next.id }, companyId: next.company_id });
@@ -175,6 +187,47 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       log(db, req, { action: 'deleted', title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
     });
     return { ok: true };
+  });
+
+  /* ---------- public link: anybody who has it can read the article ---------- */
+
+  const sharing = () => getSettings<{ sharing?: boolean }>(db, 'security')?.sharing !== false;
+
+  app.post('/api/articles/:id/share', async (req) => {
+    if (!sharing()) throw ApiError.forbidden('An administrator turned off sharing outside Atlas');
+    const row = load(db, params(req).id), token = row.share_token ?? randomBytes(24).toString('base64url');
+    tx(db, () => {
+      run(db, 'UPDATE articles SET share_token = ? WHERE id = ?', token, row.id);
+      if (!row.share_token) log(db, req, { action: 'made a public link for', title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
+    });
+    return { share: token };
+  });
+  app.delete('/api/articles/:id/share', async (req) => {
+    const row = load(db, params(req).id);
+    tx(db, () => {
+      run(db, 'UPDATE articles SET share_token = NULL WHERE id = ?', row.id);
+      log(db, req, { action: 'removed the public link of', title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
+    });
+    return { ok: true };
+  });
+
+  const shared = (token: unknown): ArticleRow => {
+    const row = sharing() && typeof token === 'string' && token.length > 20 ? one<ArticleRow>(db, 'SELECT * FROM articles WHERE share_token = ? AND archived = 0', token) : undefined;
+    if (!row) throw new ApiError(404, 'not_found', 'This article is no longer shared');
+    return row;
+  };
+  ctx.publicPaths.add('/api/public/article');
+  ctx.publicPaths.add('/api/public/article/file');
+  app.get('/api/public/article', async (req, reply) => {
+    const { token } = query(req), a = shared(token);
+    const html = a.html.replace(/\/api\/files\/(file_[\w-]+)/g, (_m, id: string) => `/api/public/article/file?token=${token}&id=${id}`);
+    return reply.header('Cache-Control', 'no-store').send({ name: a.name, html, updated: a.updated_at });
+  });
+  /** Only pictures that belong to the shared article. */
+  app.get('/api/public/article/file', async (req, reply) => {
+    const { token, id } = query(req), f = one<FileRow>(db, "SELECT * FROM files WHERE id = ? AND record_type = 'article' AND record_id = ? AND kind = 'inline'", id ?? '', shared(token).id);
+    if (!f) throw ApiError.notFound('File');
+    return reply.headers({ ...fileHeaders(f), 'Cache-Control': 'private, max-age=300' }).send(openFile(db, f));
   });
 };
 

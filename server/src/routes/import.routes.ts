@@ -1,0 +1,27 @@
+/* Admin > Import: bringing a Hudu instance over. The key stays in memory while the import runs and is not stored. */
+import { z } from 'zod';
+import type { RoutePlugin } from '../app.js';
+import { all, run } from '../db.js';
+import { ApiError, parse } from '../http.js';
+import { requireAdmin } from '../identity/shared.js';
+import { HuduImport, importState, startImport, stopImport } from '../import/hudu.js';
+
+const schema = z.object({ url: z.string().trim().max(300).regex(/^https?:\/\/[^\s/?#@]+\/?$/, 'Enter the address of Hudu, like https://hudu.example.com'), key: z.string().trim().min(8, 'Enter the API key').max(300), files: z.boolean().default(true) });
+const routes: RoutePlugin = (app, ctx) => {
+  requireAdmin(app);
+  const { db } = ctx;
+  run(db, "UPDATE import_runs SET status = 'error', error = 'Interrupted by a server restart. Start it again, it goes on where it was' WHERE status = 'running'");
+  const by = (req: { user: { id: string; name: string } | null }) => ({ id: req.user!.id, name: req.user!.name });
+  const refused = (e: Error) => { throw ApiError.badRequest(e.message); };
+  app.get('/api/admin/import/hudu', async () => ({ ...importState(), runs: all<{ source: string; started_at: string; finished_at: string | null; status: string; counts: string; notes: string; error: string }>(db, 'SELECT * FROM import_runs ORDER BY id DESC LIMIT 5').map((r) => ({ source: r.source, at: r.started_at, finished: r.finished_at, status: r.status, counts: JSON.parse(r.counts) as object, notes: JSON.parse(r.notes) as string[], error: r.error })) }));
+  app.post('/api/admin/import/hudu/check', async (req) => HuduImport.check({ ...parse(schema, req.body), by: by(req) }).catch(refused));
+  app.post('/api/admin/import/hudu', async (req) => {
+    const o = { ...parse(schema, req.body), by: by(req) };
+    if (importState().running) throw new ApiError(409, 'conflict', 'An import is already running');
+    await HuduImport.check(o).catch(refused);
+    void startImport(db, o);
+    return importState();
+  });
+  app.post('/api/admin/import/hudu/stop', async () => { stopImport(); return { ok: true }; });
+};
+export default routes;

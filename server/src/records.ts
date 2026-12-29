@@ -3,6 +3,7 @@
 import type { DB } from './db.js';
 import { nowIso, newId } from './db.js';
 import { ApiError } from './http.js';
+import { deleteFilesOf } from './lib/files.js';
 
 export type RecordType =
   | 'company' | 'asset' | 'password' | 'article' | 'process' | 'website' | 'network' | 'rack' | 'vault';
@@ -72,7 +73,7 @@ export function logActivity(db: DB, input: ActivityInput): void {
   ).run(
     newId('act'),
     input.actorUserId ?? null,
-    input.actorName ?? 'System',
+    input.actorName ?? (input.actorUserId ? (db.prepare('SELECT name FROM users WHERE id = ?').get(input.actorUserId) as { name: string } | undefined)?.name : undefined) ?? 'System',
     input.action,
     input.title,
     input.record?.type ?? null,
@@ -85,6 +86,10 @@ export function logActivity(db: DB, input: ActivityInput): void {
 /** Removes flags, favorites, recents and relations that point at a deleted record. */
 export function removeRecordMeta(db: DB, type: RecordType, id: string): void {
   db.prepare('DELETE FROM flags WHERE record_type = ? AND record_id = ?').run(type, id);
+  deleteFilesOf(db, type, id);
+  db.prepare('DELETE FROM record_labels WHERE record_type = ? AND record_id = ?').run(type, id);
+  db.prepare('DELETE FROM portal_records WHERE record_type = ? AND record_id = ?').run(type, id);
+  db.prepare('DELETE FROM gold_standards WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM favorites WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM recents WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM relations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)').run(type, id, type, id);

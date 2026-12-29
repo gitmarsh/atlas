@@ -2,7 +2,7 @@
    admin settings pages, dashboard customizing and profile editing. Loaded after app-views.js. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
   var link = H.link, btn = H.btn, demoBtn = H.demoBtn, tab = H.tab, tabState = H.tabState;
 
   /* ---------- defaults for data added in this pass ---------- */
@@ -89,7 +89,7 @@
   /* ================= client sections: KB folders and photos ================= */
   var section0 = V.clientSection;
   V.clientSection = function (c, key, sub) {
-    var db = A.db, cid = c.id, base = [['Clients', '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
+    var db = A.db, cid = c.id, base = [[W('Clients'), '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
     if (key === 'kb') {
       var arts = H.byCompany(db.articles, cid).filter(function (a) { return !a.archived; });
       var newBtn = btn('New Article', 'new-article', C, 'plus', 'btn--primary');
@@ -151,7 +151,7 @@
         '<label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="runs-done"' + (showDone ? ' checked' : '') + '>Show completed runs</label>' +
         (list.map(function (run, n) {
           var d = runDone(run), pct = s.total ? Math.round(d / s.total * 100) : 0;
-          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%', null,
+          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%' + (A.remote ? A.runNote(run) : ''), null,
             '<div class="progress" role="img" aria-label="' + pct + '% complete"><span style="width:' + pct + '%"></span></div>' +
             (p.tasks || []).map(function (task, i) {
               return '<h3 style="margin:12px 0 4px">' + (i + 1) + '. ' + esc(task.name) + '</h3>' + (task.subs || []).map(function (x, j) {
@@ -159,13 +159,13 @@
                 return '<label class="check"><input type="checkbox" data-act="run-task" data-id="' + run.id + '" data-key="' + k + '"' + (run.done[k] ? ' checked' : '') + '>' + esc(x) + '</label>';
               }).join('');
             }).join(''),
-            '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
+            H.serverBtn('Plan', 'run-plan', 'data-id="' + run.id + '"', 'calendar', 'btn--ghost') + '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
         }).join('') || '<div class="card"><div class="empty"><p>' + (s.runs.length ? 'All runs are complete' : 'No runs yet') + '</p></div></div>');
     }
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
       H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
-      '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div style="max-width:880px">' + body + '</div>';
+      '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
 
@@ -179,18 +179,24 @@
   function dl(l, v) { return '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>'; }
   V.network = function (id) {
     var n = A.find(A.db.networks, id); if (!n) return H.notFound('Network');
-    var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.round(used / ci.usable * 100) : 0;
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks'], [n.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' +
-      '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
+    var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.min(100, Math.round(used / ci.usable * 100)) : 0;
+    var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
+    var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
+      '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
-      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
-      '<section class="card" style="padding:16px;margin-bottom:16px;max-width:880px"><h2>Notes</h2><p>' + (esc(n.notes) || '<span class="muted">No notes...</span>') + '</p></section>' +
-      '<div class="titlebar"><h2 class="section-title">Subnets (' + (n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', 'data-id="' + esc(id) + '"', 'plus') + '</div></div>' +
-      ((n.subnetItems || []).length ? A.table({ id: 'subnets-' + id, rows: n.subnetItems, rowId: function (s) { return s.id; }, search: false,
-        columns: [{ key: 'cidr', label: 'CIDR Range', html: function (s) { return '<strong class="mono">' + esc(s.cidr) + '</strong>'; } }, { key: 'name', label: 'Name' }, { key: 'description', label: 'Description', clip: true },
-          { key: 'actions', label: '', sort: false, hide: false, html: function (s) { return H.serverBtn('Delete', 'subnet-del', 'data-id="' + esc(id) + '" data-key="' + esc(s.id) + '"', 'trash', 'btn--danger'); } }] })
-        : '<div class="card"><div class="empty"><p>None</p></div></div>');
+      '<section class="card measure" style="padding:16px;margin-bottom:16px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
+      '<section class="card measure" style="padding:16px;margin-bottom:16px"><h2>Notes</h2><p>' + (esc(n.notes).replace(/\n/g, '<br>') || '<span class="muted">No notes...</span>') + '</p></section>' +
+      '<div class="titlebar"><h2 class="section-title">Subnets (' + (A.remote ? kids.length : n.subnets || 0) + ')</h2><div class="btn-group">' + H.serverBtn('New Subnet', 'subnet-new', R, 'plus') + '</div></div>' +
+      (kids.length ? A.networksTable('subnets-' + id, kids) : '<div class="card"><div class="empty"><p>None</p></div></div>') +
+      (A.remote ? '<div class="titlebar"><h2 class="section-title">IP addresses (' + ips.length + ')</h2><div class="btn-group">' + H.serverBtn('New Address', 'ip-new', R, 'plus') + '</div></div>' +
+        (ips.length ? A.table({ id: 'ips-' + id, rows: ips, rowId: function (x) { return x.id; }, columns: [
+          { key: 'address', label: 'Address', html: function (x) { return '<strong class="mono">' + esc(x.address) + '</strong>'; } }, { key: 'name', label: 'Name' }, { key: 'status', label: 'Status' },
+          { key: 'asset', label: 'Asset', get: function (x) { var a = A.asset(x.asset); return a ? a.name : ''; }, html: function (x) { var a = A.asset(x.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
+          { key: 'mac', label: 'MAC address' }, { key: 'notes', label: 'Notes', clip: true },
+          { key: 'act', label: '', sort: false, hide: false, html: function (x) { var K = R + ' data-key="' + esc(x.id) + '"'; return '<span class="btn-group"><button type="button" class="btn btn--ghost btn--icon" data-act="ip-edit" ' + K + ' aria-label="Edit ' + esc(x.address) + '">' + icon('edit', 'icon--sm') + '</button><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-remove" ' + K + ' aria-label="Remove ' + esc(x.address) + '">' + icon('trash', 'icon--sm') + '</button></span>'; } }] })
+          : '<div class="card"><div class="empty"><p>None listed</p></div></div>') + '<div style="margin-top:16px">' + A.filesGroup('network', id) + '</div>' : '');
     return { nav: 'c', title: n.name, html: H.shell(H.clientSidebar(c, 'networks'), main) };
   };
   V.website = function (id) {
@@ -198,18 +204,18 @@
     var c = A.company(w.company);
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
       '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
-      '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
-      '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + '</div>';
+      '<dl class="card summary">' + dl('Status', w.status ? (A.remote ? A.stateHtml(w) + ' ' : '') + esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
+      '<div class="measure">' + (A.remote ? A.websiteBody(w) + A.filesGroup('website', id) : recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname'])) + '</div>';
     return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
   };
 
   /* ================= admin pages ================= */
   function groupAccess(g) {
-    if (g.allClients) return 'All clients';
+    if (g.allClients) return W('All clients');
     return (g.clientIds || []).map(function (id) { var c = A.company(id); return c ? c.name : ''; }).filter(Boolean).join(', ') || 'None';
   }
   var SIMPLE = {
@@ -237,7 +243,7 @@
     return H.listHead([['Admin', '#/admin'], [item[1]]], item[2], item[1], '', buttons);
   }
   function templatesPage() {
-    return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', 'Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.']) +
+    return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', W('Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.')]) +
       A.table({ id: 'ad-templates', rows: A.db.templates, rowId: function (r) { return r.id; }, empty: 'No templates yet',
         columns: [{ key: 'name', label: 'Name' }, { key: 'desc', label: 'Description', clip: true }, { key: 'tasks', label: 'Number of tasks', get: function (r) { return r.tasks.length; } }, { key: 'updated', label: 'Updated', html: function (r) { return A.date(r.updated); } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + H.editButtons('template', r.id) + '</span>'; } }] });
@@ -256,13 +262,16 @@
       '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + H.local(inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
       inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
       sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin'])) +
-      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
+      (A.remote ? inp('singular', 'What you call one of the people you work for', s.singular, 'For example Client, Customer, Site') + inp('plural', 'And several of them', s.plural) +
+        '<label class="field"><span>Time zone</span><select id="set-timezone"><option value="">That of each person’s device</option>' + (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []).map(function (z) { return '<option value="' + esc(z) + '"' + (z === s.timeZone ? ' selected' : '') + '>' + esc(z.replace(/_/g, ' ')) + '</option>'; }).join('') + '</select><span class="small muted" style="font-weight:400">For everybody who has not chosen one in their profile</span></label>' : '') +
+      (A.remote ? inp('publicurl', 'Address people open Atlas with', s.publicUrl || '', 'For links in mails and single sign-on, like https://atlas.example.com') : '') +
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section>' + (A.remote ? '<section class="card"><h2>Core tools</h2><p class="muted" style="margin-bottom:12px">Take away what you do not use. The records stay, and come back when you tick the tool again.</p>' + [['passwords', 'Passwords'], ['processes', 'Processes'], ['kb', 'Knowledge Base'], ['photos', 'Photos'], ['networks', 'IPAM'], ['racks', 'Racks'], ['websites', 'Websites'], ['expirations', 'Expirations'], ['vault', 'My Vault']].map(function (t) { return '<label class="check"><input type="checkbox" data-act="tool-on" data-key="' + t[0] + '"' + ((s.hidden || []).indexOf(t[0]) < 0 ? ' checked' : '') + '>' + t[1] + '</label>'; }).join('') + '</section>' : '') + '</div>';
   }
   var IDLE = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [540, '9 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'], [10080, '1 week']];
   function securityPage() {
     var s = A.db.settings, chk = function (k, l) { return '<label class="check"><input type="checkbox" data-act="csp" data-key="' + k + '"' + (s.csp[k] ? ' checked' : '') + '>' + l + '</label>'; };
     return adminHead('security') + intro(['Customize Security Settings', A.remote ? 'Decide from where Atlas can be used, and what its pages may load.' : 'Customize security settings such as 2FA, IP access and password generator defaults.']) + '<div class="settings">' +
-      H.local('<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>') +
+      (A.remote ? A.authCards() : '') + H.local('<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>') +
       '<section class="card"><h2>IP Access Control</h2><p class="muted" style="margin-bottom:12px">Turning on IP Access Control will only allow specified IP addresses access. These rules do not apply to password share links.</p>' +
       '<div class="seg" role="group" aria-label="IP access control"><button type="button" data-act="ip-set" data-key="off" aria-pressed="' + !s.ipControl + '">Off</button><button type="button" data-act="ip-set" data-key="on" aria-pressed="' + !!s.ipControl + '">On</button></div>' +
       '<div style="margin-top:12px">' + (s.ips.length ? s.ips.map(function (x, i) { return '<div class="line"><span><span class="mono">' + esc(x.ip) + '</span> <span class="muted">' + esc(x.desc) + '</span></span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-del" data-key="' + i + '" aria-label="Remove ' + esc(x.ip) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') : '<p class="muted">None. Add at least one IP address to enable this feature.</p>') +
@@ -279,7 +288,7 @@
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
       '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f0870f') + col('accentDark', 'Dark mode accent color', '#72a9e3') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
       '<p class="note">The accent colours apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
-      H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
+      (A.remote ? A.brandCards() : '') + H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {
     var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });
@@ -320,8 +329,9 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
   }
-  function download(name, text) {
-    var url = URL.createObjectURL(new Blob([text], { type: 'text/csv' })), a = document.createElement('a');
+  A.csv = { read: parseCsv, write: toCsv };
+  var download = A.download = function (name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: /\.csv$/.test(name) ? 'text/csv' : 'text/plain' })), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000); A.toast('Downloaded ' + name);
   }
@@ -331,7 +341,7 @@
     if (rows.length < 2) return 'Paste a header row and at least one data row';
     var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
     if (head.indexOf('name') < 0) return 'The header row needs a "name" column';
-    if (kind !== 'companies' && !A.company(cid)) return 'Choose a client to import into';
+    if (kind !== 'companies' && !A.company(cid)) return W('Choose a client to import into');
     rows.slice(1).forEach(function (r) {
       var o = {}; head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); });
       if (!o.name) return;
@@ -349,10 +359,10 @@
   }
   function importPage() {
     var tpl = function (k, label) { return '<button type="button" class="btn" data-act="tpl" data-key="' + esc(k) + '">' + icon('file', 'icon--sm') + esc(label) + '</button>'; };
-    return adminHead('import', btn('Import', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' +
+    return adminHead('import', btn('Import CSV', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', A.remote ? 'Bring a Hudu over, or import spreadsheets.' : 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' + (A.huduCard ? A.huduCard() : '') +
       '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
       '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
-      '<p class="note">Each template downloads a CSV with the right header row. “Import” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
+      '<p class="note">Each template downloads a CSV with the right header row. “Import CSV” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
   }
   function exportPage() {
     var row = function (title, text, button) { return '<section class="card"><div class="line" style="border:0;align-items:flex-start"><div><h2 style="margin-bottom:4px">' + title + '</h2><p class="muted">' + text + '</p></div><div class="btn-group">' + button + '</div></div></section>'; };
@@ -360,9 +370,9 @@
       H.local(row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
       row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
       row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export'))) +
-      row('CSV Export', 'Download a copy of your data in a CSV format for one or all clients.', btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
-      H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
-      '<p class="note">The files never contain password values.</p></div>';
+      row('CSV Export', W('Download a copy of your data in a CSV format for one or all clients.'), btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
+      (A.remote ? A.backupCard() : '') + H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
+      '<p class="note">' + (A.remote ? 'CSV files' : 'The files') + ' never contain password values.' + (A.remote ? ' Everything about one client as a PDF: “Handoff document” in the menu of the client.' : '') + '</p></div>';
   }
   function exportCsv(kind, cid) {
     var db = A.db, keep = function (r) { return !cid || (kind === 'companies' ? r.id === cid : r.company === cid); }, cn = function (r) { var c = A.company(r.company); return c ? c.name : ''; }, rows;
@@ -385,7 +395,7 @@
   V.admin = function (key) {
     if (A.remote && H.NOT_BUILT[key]) return H.notFound('Page');
     var main = key === 'process-templates' && A.remote ? templatesPage() : SIMPLE[key] ? simplePage(key) : key === 'general' ? generalPage() : key === 'security' ? securityPage() : key === 'design' ? designPage() : key === 'integrations' ? integrationsPage() : key === 'import' ? importPage() : key === 'export' ? exportPage() : key === 'ipam' ? ipamPage()
-      : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
+      : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
       : null;
     if (main == null) return admin0(key);
     var title = 'Admin'; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) title = x[1]; }); });
@@ -511,13 +521,13 @@
       case 'imp-open':
         var kinds = Object.keys(STD).map(function (k) { return [k, STD[k][0]]; }).concat(db.layouts.map(function (l) { return [l.id, l.name]; }));
         A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
-          A.field('Client (not used for Companies)', 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
+          A.field(W('Client (not used for Companies)'), 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
           A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + '<p class="note">Download a template from the page behind this dialog to get the expected header row.</p>',
           onSubmit: function (v) { var r = runImport(v.kind, v.company, v.csv); if (typeof r === 'string') { A.toast(r); return false; } A.toast('Imported ' + r + (r === 1 ? ' row' : ' rows')); } });
         break;
       case 'exp-csv':
-        A.modal({ title: 'Export Data via CSV', submit: 'Download', body: A.field('Records', 'kind', 'assets', { type: 'select', options: [['companies', 'Clients'], ['assets', 'Assets'], ['passwords', 'Passwords (no secret values)'], ['articles', 'Articles'], ['websites', 'Websites']] }) +
-          A.field('Client', 'company', '', { type: 'select', options: [['', 'All clients']].concat(db.companies.map(function (c) { return [c.id, c.name]; })) }),
+        A.modal({ title: 'Export Data via CSV', submit: 'Download', body: A.field('Records', 'kind', 'assets', { type: 'select', options: [['companies', W('Clients')], ['assets', 'Assets'], ['passwords', 'Passwords (no secret values)'], ['articles', 'Articles'], ['websites', 'Websites']] }) +
+          A.field(W('Client'), 'company', '', { type: 'select', options: [['', W('All clients')]].concat(db.companies.map(function (c) { return [c.id, c.name]; })) }),
           onSubmit: function (v) { exportCsv(v.kind, v.company); } });
         break;
       case 'exp-activity':

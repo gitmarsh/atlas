@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z, type ZodObject, type ZodRawShape, type ZodType } from 'zod';
 import type { RoutePlugin } from '../app.js';
-import { tx } from '../db.js';
+import { one, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { checkIpSettings } from '../identity/ip.js';
 import { logActivity } from '../records.js';
@@ -19,6 +19,12 @@ export const generalSchema = z.object({
   plural: z.string().trim().min(1, 'Enter a plural name').max(60),
   weekStart: z.enum(['Sunday', 'Monday']),
   timezone: z.string().trim().min(1).max(120),
+  /** IANA name for everybody who has not chosen one; empty: each browser's own. */
+  timeZone: z.string().max(60).refine((v) => { if (!v) return true; try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }, 'Unknown time zone').optional(),
+  /** Core tools that are not shown. Their records stay. */
+  hidden: z.array(z.enum(['passwords', 'processes', 'kb', 'photos', 'networks', 'racks', 'websites', 'expirations', 'vault'])).optional(),
+  /** The address people open Atlas with; used in mails and for single sign-on. */
+  publicUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://').optional(),
 });
 
 export const securitySchema = z.object({
@@ -31,6 +37,10 @@ export const securitySchema = z.object({
   sharing: z.boolean().default(true),
   /** Signed out after this long without using Atlas. */
   idleMinutes: z.number().int().min(5, 'At least 5 minutes').max(10080, 'At most a week').default(10080),
+  /** Everyone who signs in with a password needs a second factor. */
+  require2fa: z.boolean().default(false),
+  /** What the password generator starts with. */
+  generator: z.object({ mode: z.enum(['all', 'say', 'read', 'words']), length: z.number().int().min(8).max(64), words: z.number().int().min(4).max(10), sep: z.enum(['-', '.', '_', ' ']), caps: z.boolean(), number: z.boolean() }).optional(),
   frames: z.array(z.string().trim().regex(frameText, 'Enter a source starting with https://')).max(200),
 });
 
@@ -53,7 +63,16 @@ interface SectionDef {
   validate?: (value: Record<string, unknown>) => void;
 }
 
+/** What good documentation of a client contains; the page works out a rating from it. */
+export const standardsSchema = z.object({
+  rules: z.array(z.object({ kind: z.enum(['layout', 'passwords', 'articles', 'processes', 'websites', 'networks', 'photos']), layoutId: z.string().optional(), min: z.number().int().min(1).max(1000), fields: z.array(z.string()).max(100).default([]) })).max(200),
+});
+
+const portalSchema = z.object({ layouts: z.array(z.string()).max(500) });
+
 const sections: Record<string, SectionDef> = {
+  portal: { schema: portalSchema, patchSchema: portalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
+  standards: { schema: standardsSchema, patchSchema: standardsSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   general: { schema: generalSchema, patchSchema: generalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   security: {
     schema: securitySchema,
@@ -93,6 +112,10 @@ const settings: RoutePlugin = (app, ctx) => {
     const patch = parse(def.patchSchema as unknown as Loose, req.body);
     const next = parse(def.schema as unknown as Loose, def.merge(settingsWithDefaults<Record<string, unknown>>(db, section), patch));
     def.validate?.(next);
+    if (section === 'security' && next.require2fa && !settingsWithDefaults<{ require2fa?: boolean }>(db, section).require2fa) {
+      const you = one<{ totp_enabled: number; password_hash: string }>(db, 'SELECT totp_enabled, password_hash FROM users WHERE id = ?', req.user!.id)!;
+      if (!you.totp_enabled && you.password_hash !== '!') throw ApiError.badRequest('Validation failed', { require2fa: 'Turn on two-factor for your own account first (Profile)' });
+    }
     if (section === 'security') checkIpSettings(req, next as { ipControl: boolean; ips: { ip: string }[] });
     tx(db, () => {
       saveSettings(db, section, next, req.user!.id);

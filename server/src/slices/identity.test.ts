@@ -17,7 +17,7 @@ describe('slice A — identity & admin', () => {
 
   it('seeds the dev password, settings, lists, integrations and activity', async () => {
     const lists = await t.asAdmin({ method: 'GET', url: '/api/admin/lists' });
-    expect(lists.json().items.length).toBe(25);
+    expect(lists.json().items.length).toBe(28);
     expect(lists.json().items[0]).toMatchObject({ id: 'list-0', name: 'Access System Types', items: 7, created: '2026-05-30' });
     const integ = await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' });
     expect(integ.json().items[0]).toMatchObject({ id: 'int-1', name: 'Ninja', provider: 'ninjaone', missingCredentials: ['clientId', 'clientSecret'] });
@@ -32,7 +32,7 @@ describe('slice A — identity & admin', () => {
   it('serves /api/meta without a session', async () => {
     const r = await t.anon({ method: 'GET', url: '/api/meta' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients' });
+    expect(r.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', sso: null, branding: {}, forgot: false });
   });
 
   /* ---------- auth ---------- */
@@ -218,7 +218,7 @@ describe('slice A — identity & admin', () => {
     const r = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants', weekStart: 'Monday', timezone: '(GMT+00:00) UTC' } });
     expect(r.statusCode).toBe(200);
     expect(r.json().weekStart).toBe('Monday');
-    expect((await t.anon({ method: 'GET', url: '/api/meta' })).json()).toEqual({ instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants' });
+    expect((await t.anon({ method: 'GET', url: '/api/meta' })).json()).toEqual({ instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants', sso: null, branding: {}, forgot: false });
     const empty = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: ' ' } });
     expect(empty.statusCode).toBe(400);
     expect(empty.json().error.details.instance).toBeTruthy();
@@ -305,14 +305,15 @@ describe('slice A — identity & admin', () => {
     expect(created.json()).toMatchObject({ name: 'VPN Types', items: 0, created: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     const bad = await t.asAdmin({ method: 'POST', url: '/api/admin/lists', payload: { name: '' } });
     expect(bad.statusCode).toBe(400);
-    const upd = await t.asAdmin({ method: 'PUT', url: `/api/admin/lists/${created.json().id}`, payload: { items: 3 } });
+    const upd = await t.asAdmin({ method: 'PUT', url: `/api/admin/lists/${created.json().id}`, payload: { entries: [{ name: 'IPsec' }, { name: 'SSL' }, { name: 'WireGuard' }] } });
     expect(upd.statusCode).toBe(200);
     expect(upd.json()).toMatchObject({ name: 'VPN Types', items: 3 });
     expect((await t.asAdmin({ method: 'PUT', url: '/api/admin/lists/list-nope', payload: { name: 'x' } })).statusCode).toBe(404);
     expect((await t.asAdmin({ method: 'DELETE', url: '/api/admin/lists/list-nope' })).statusCode).toBe(404);
-    const bulk = await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [created.json().id, 'list-24', 'list-missing'] } });
+    t.db.prepare("INSERT INTO lists (id, name, created_at) VALUES ('spare', 'Spare', '2026-01-01')").run();
+    const bulk = await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [created.json().id, 'spare', 'list-missing'] } });
     expect(bulk.json().deleted).toBe(2);
-    expect((await t.asAdmin({ method: 'GET', url: '/api/admin/lists' })).json().items.length).toBe(24);
+    expect((await t.asAdmin({ method: 'GET', url: '/api/admin/lists' })).json().items.length).toBe(28);
     expect((await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [] } })).statusCode).toBe(400);
   });
 

@@ -5,11 +5,14 @@ import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity, removeRecordMeta } from '../records.js';
-import { coerceFieldValue, parseDateValue, templateRows, type Layout, type LayoutField } from '../lib/asset-fields.js';
+import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type Layout } from '../lib/asset-fields.js';
+import { requirePasswordAccess } from '../identity/access.js';
+import { decryptSecret, encryptSecret } from '../slices/crypto.js';
+import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { getCompany } from './companies.routes.js';
-import { getLayout, layoutFields } from './asset-layouts.routes.js';
+import { fieldsOf, getLayout, layoutFields } from './asset-layouts.routes.js';
 
 export interface AssetRow {
   id: string;
@@ -40,11 +43,23 @@ export function getAsset(db: DB, id: string): AssetRow {
   return row;
 }
 
-/** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in order. */
-export function assetFields(db: DB, assetId: string) {
-  return all<FieldRow>(db, 'SELECT heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId).map((r) =>
-    r.heading !== null ? { h: r.heading } : { l: r.label ?? '', v: r.value, full: r.full, ...(r.href ? { href: r.href } : {}), ...(r.html ? { html: r.html } : {}) },
-  );
+/** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in the order of the
+    layout as it is now; values whose field is gone come last. `t` names the type where it matters for showing the
+    value. A secret comes as `{t: 'secret', f, has}` without its value. */
+export function assetFields(db: DB, assetId: string, layoutId: string) {
+  const rows = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
+  const fields = fieldsOf(db, layoutId), left = new Map(rows.filter((r) => r.heading === null).map((r) => [r.field_id ?? r.label ?? '', r]));
+  const value = (r: FieldRow | undefined, label: string, wide: boolean) => ({ l: label, v: r?.value ?? '', full: wide || r?.full ? 1 : 0, ...(r?.href ? { href: r.href } : {}), ...(r?.html ? { html: r.html } : {}) });
+  const out: Record<string, unknown>[] = templateRows(fields).map((t) => {
+    if ('h' in t) return t;
+    const f = t.field, r = left.get(f.id) ?? left.get(f.label);
+    left.delete(f.id); left.delete(f.label);
+    if (f.type === 'secret') return { l: f.label, v: '', full: 0, t: 'secret', f: f.id, has: !!r?.value };
+    return { ...value(r, f.label, f.wide), ...(['email', 'phone', 'asset', 'date', 'rich'].includes(f.type) ? { t: f.type } : {}) };
+  });
+  // A leftover that is encrypted belonged to a secret field: it is not shown.
+  for (const r of left.values()) if (r.value && !r.value.startsWith('v1:')) out.push(value(r, r.label ?? '', false));
+  return out;
 }
 
 export function assetJson(db: DB, row: AssetRow, withCompany = true) {
@@ -55,7 +70,7 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
     company: row.company_id,
     layout: row.layout_id,
     name: row.name,
-    fields: assetFields(db, row.id),
+    fields: assetFields(db, row.id, row.layout_id),
     created: row.created_at,
     updated: row.updated_at,
     createdBy: row.created_by,
@@ -80,6 +95,13 @@ export const assetUpdate = z.object({
   fields: fieldsInput.optional(),
 });
 
+/** The id of an asset of the same client, given its id or its exact name (as in a CSV file). */
+function linkedAsset(db: DB, assetId: string, value: string): string {
+  const hit = one<{ id: string }>(db, 'SELECT id FROM assets WHERE company_id = (SELECT company_id FROM assets WHERE id = ?) AND (id = ? OR name = ? COLLATE NOCASE) ORDER BY id = ? DESC', assetId, value, value, value);
+  if (!hit) throw new Error('This client has no such asset');
+  return hit.id;
+}
+
 function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
@@ -99,9 +121,17 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     const old = prevById.get(field.id);
     const raw = given.get(field.id);
     try {
-      const value = coerceFieldValue(field, raw);
+      // A secret that was not sent stays as it is; an empty one is removed.
+      let value = field.type === 'secret' ? (raw === undefined ? old?.value ?? '' : encryptSecret(raw)) : coerceFieldValue(field, raw);
+      if (field.type === 'asset' && value) value = linkedAsset(db, assetId, value);
+      if (field.type === 'rich') {
+        // Sent with tags: the formatting goes to `html`, the words to `value`. Plain text stays plain.
+        const rich = looksLikeHtml(value) ? value : null, same = !rich && old?.html && old.value === value;
+        out.push({ position, heading: null, label: field.label, value: rich ? plainText(rich) : value, full: 1, href: null, html: same ? old.html : rich, fieldId: field.id, expiry: null });
+        return;
+      }
       const changed = !old || old.value !== value;
-      const html = !changed && old?.html ? old.html : null;
+      const html = !changed && old?.html && field.type !== 'secret' ? old.html : null;
       const href = html ? null : !changed && old?.href ? old.href : /^https?:\/\/\S+$/.test(value) ? value : null;
       const expiry = field.expiry ? parseDateValue(value) : null;
       out.push({ position, heading: null, label: field.label, value, full: field.wide ? 1 : 0, href, html, fieldId: field.id, expiry });
@@ -110,6 +140,9 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     }
   });
   if (Object.keys(details).length) throw ApiError.badRequest('Validation failed', details);
+  // All formatted fields together: a picture stays as long as one of them shows it.
+  const mark = '\u0000', texts = keepInlineImages(db, out.map((r) => r.html ?? '').join(mark), 'asset', assetId, null).split(mark);
+  out.forEach((r, i) => { if (r.html) r.html = texts[i]!; });
   run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', assetId);
   const ins = db.prepare(
     'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -118,6 +151,7 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
 }
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
+  const LARGE = { bodyLimit: 40 * 1024 * 1024 };
   const listFor = (where: string, args: string[], withCompany = true) => ({
     items: all<AssetRow>(db, `SELECT ${COLS} FROM assets ${where} ORDER BY name COLLATE NOCASE`, ...args).map((r) => assetJson(db, r, withCompany)),
   });
@@ -126,16 +160,16 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const { cid, layoutId } = req.params as { cid: string; layoutId: string };
     getCompany(db, cid);
     getLayout(db, layoutId);
-    return listFor('WHERE company_id = ? AND layout_id = ?', [cid, layoutId]);
+    return listFor('WHERE archived_at IS NULL AND company_id = ? AND layout_id = ?', [cid, layoutId]);
   });
 
   app.get('/api/global/assets/:layoutId', async (req) => {
     const { layoutId } = req.params as { layoutId: string };
     getLayout(db, layoutId);
-    return listFor('WHERE layout_id = ?', [layoutId], true);
+    return listFor('WHERE archived_at IS NULL AND layout_id = ?', [layoutId], true);
   });
 
-  app.post('/api/companies/:cid/assets', async (req, rep: FastifyReply) => {
+  app.post('/api/companies/:cid/assets', LARGE, async (req, rep: FastifyReply) => {
     const { cid } = req.params as { cid: string };
     const body = parse(assetCreate, req.body);
     getCompany(db, cid);
@@ -154,7 +188,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.get('/api/assets/:id', async (req) => assetJson(db, getAsset(db, (req.params as { id: string }).id)));
 
-  app.put('/api/assets/:id', async (req) => {
+  app.put('/api/assets/:id', LARGE, async (req) => {
     const { id } = req.params as { id: string };
     const body = parse(assetUpdate, req.body);
     const row = getAsset(db, id);
@@ -171,6 +205,17 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
     });
     return assetJson(db, getAsset(db, id));
+  });
+
+  /** One secret field, for people who may see this client's passwords. */
+  app.get('/api/assets/:id/fields/:fieldId/reveal', async (req) => {
+    const { id, fieldId } = req.params as { id: string; fieldId: string };
+    const row = getAsset(db, id), field = fieldsOf(db, row.layout_id).find((f) => f.id === fieldId && f.type === 'secret');
+    if (!field) throw ApiError.notFound('Field');
+    requirePasswordAccess(db, req.user!, row.company_id ?? '');
+    const stored = one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', id, fieldId)?.value ?? '';
+    logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: `viewed ${field.label} of`, title: row.name, record: { type: 'asset', id }, companyId: row.company_id });
+    return { value: decryptSecret(stored) };
   });
 
   app.delete('/api/assets/:id', async (req, rep: FastifyReply) => {
@@ -218,7 +263,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.get('/api/expirations', async (req) => {
     const q = parse(z.object({ days: z.coerce.number().int().min(0).max(3650).optional(), companyId: z.string().min(1).optional() }), req.query);
     const args: string[] = [];
-    let where = 'WHERE af.expiry_date IS NOT NULL';
+    let where = 'WHERE af.expiry_date IS NOT NULL AND a.archived_at IS NULL';
     if (q.days !== undefined) { where += ' AND af.expiry_date BETWEEN ? AND ?'; args.push(todayIso(), addDays(todayIso(), q.days)); }
     if (q.companyId) { where += ' AND a.company_id = ?'; args.push(q.companyId); }
     const rows = all<{ asset_id: string; name: string; company_id: string | null; label: string; expiry_date: string }>(
@@ -289,7 +334,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const company = getCompany(db, cid);
     const layout = layoutFields(db, layoutId);
     const valueFields = layout.fields.map((f) => f.label);
-    const rows = all<{ id: string }>(db, 'SELECT id FROM assets WHERE company_id = ? AND layout_id = ? ORDER BY name COLLATE NOCASE', cid, layoutId)
+    const rows = all<{ id: string }>(db, 'SELECT id FROM assets WHERE archived_at IS NULL AND company_id = ? AND layout_id = ? ORDER BY name COLLATE NOCASE', cid, layoutId)
       .map((r) => [getAsset(db, r.id).name, ...assetFieldValues(db, r.id, layout.fields.map((f) => f.id))]);
     const csv = toCsv([['name', ...valueFields], ...rows]);
     return rep.code(200).headers({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${slugify(company.name)}-${slugify(layout.name)}.csv"` }).send(csv);
@@ -297,7 +342,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 };
 
 function assetFieldValues(db: DB, assetId: string, fieldIds: string[]): string[] {
-  const byId = new Map(all<{ field_id: string | null; value: string }>(db, 'SELECT field_id, value FROM asset_fields WHERE asset_id = ?', assetId).map((r) => [r.field_id, r.value]));
+  const byId = new Map(all<{ field_id: string | null; value: string }>(db, 'SELECT field_id, value FROM asset_fields WHERE asset_id = ?', assetId).map((r) => [r.field_id, r.value.startsWith('v1:') ? '' : r.value])); // secrets stay out of exports
   return fieldIds.map((id) => byId.get(id) ?? '');
 }
 

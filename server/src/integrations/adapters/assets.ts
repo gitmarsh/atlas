@@ -1,0 +1,66 @@
+/* What the providers besides NinjaOne have in common when their data becomes assets: the shipped layouts, small
+   formatters, and the call into ../asset-sync.ts. Each adapter's `sync` answers to the key "assets" and hands over
+   everything at once, because whatever is missing from a round is marked as removed. */
+import type { DB } from '../../db.js';
+import { syncAssets, type Device, type FieldSpec, type LayoutSpec } from '../asset-sync.js';
+import type { IntegrationRow } from '../runner.js';
+import type { SourceInput } from '../sources.js';
+
+const layout = (id: string, name: string, desc: string, listColumns: string[]): LayoutSpec => ({ id, name, icon: id, desc, listColumns });
+export const LAYOUTS = {
+  firewall: layout('firewalls', 'Firewalls', 'Document firewalls, firmware and management access', ['Manufacturer', 'Model', 'Management IP']),
+  switch: layout('switches', 'Switches', 'Document switch models, port counts, and firmware', ['Manufacturer', 'Model', 'Management IP']),
+  wireless: layout('wireless', 'Wireless', 'Document access points, SSIDs, and wireless networks', ['Network SSID', 'Encryption Type', 'Manufacturer']),
+  camera: layout('security-cameras', 'Security Cameras', 'Document camera systems and their recorders', ['Manufacturer / Platform', 'Retention Period']),
+  cellular: layout('cellular-backup', 'Cellular Backup', 'Document cellular failover devices', ['Device Model', 'Carrier', 'Phone Number']),
+  network: layout('network-devices', 'Network Devices', 'Track routers and other network equipment', ['Device type', 'IP address', 'MAC address']),
+  backup: layout('backup', 'Backup', 'Document backup jobs, schedules, and retention policies', ['Backup Technology', 'Backup health', 'Last seen']),
+  license: layout('licenses', 'Licenses', 'Track software licenses, seats and renewals', ['Software / Product', 'Seats Purchased', 'Renewal Date']),
+  person: layout('people', 'People', 'Document staff, roles and contact details', ['Title', 'Email Address', 'Office Phone number (DID)']),
+  vm: layout('virtual-machines', 'Virtual Machines', 'Track virtual machines and their hosts', ['Host Server', 'Operating System', 'vCPUs']),
+  cloud: layout('cloud-accounts', 'Cloud Accounts', 'Document cloud tenants, subscriptions and hosting accounts', ['Provider', 'Account / Tenant ID', 'Account Name']),
+};
+
+export type Row = Record<string, any>;
+export const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+/** A date in any form a provider sends (ISO text, seconds since 1970) as YYYY-MM-DD. '' when it is none. */
+export function dateOf(v: unknown): string {
+  if (v === null || v === undefined || v === '' || v === 0) return '';
+  const d = typeof v === 'number' ? new Date(v > 1e11 ? v : v * 1000) : new Date(String(v).replace(/ UTC$/, ' GMT'));
+  return Number.isNaN(d.getTime()) || d.getUTCFullYear() < 2000 ? '' : d.toISOString().slice(0, 10);
+}
+export const msOf = (v: unknown): number => { const n = typeof v === 'number' ? (v > 1e11 ? v : v * 1000) : Date.parse(String(v ?? '')); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+/** Facts without a value are left out by the sync, so adapters can name everything they might know. */
+export function facts(section: string, list: Record<string, string>, more: Partial<FieldSpec> = {}): Device['facts'] {
+  return Object.entries(list).map(([label, value]) => ({ spec: { label, section, ...more }, value }));
+}
+export function fact(section: string, label: string, value: string, more: Partial<FieldSpec> = {}): Device['facts'][number] {
+  return { spec: { label, section, ...more }, value };
+}
+
+/** One protected machine on a backup appliance. */
+export interface Protected { name: string; os: string; lastBackup: number; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; error?: string }
+const STALE_HOURS = 48;
+/** The machines as lines, those that need attention first, and a verdict for the list column. */
+export function backupFacts(section: string, machines: Protected[], now = Date.now()): Device['facts'] {
+  const trouble = (m: Protected) => [m.paused ? 'paused' : !m.lastBackup ? 'no backup yet' : now - m.lastBackup > STALE_HOURS * 3600e3 ? 'no recent backup' : '', m.boots === false ? 'boot test failed' : '', m.error ? 'last backup failed' : ''].filter(Boolean);
+  const lines = machines.map((m) => ({ m, t: trouble(m) })).sort((a, b) => b.t.length - a.t.length || a.m.name.localeCompare(b.m.name));
+  const bad = lines.filter((l) => l.t.length).length;
+  return [
+    fact(section, 'Backup health', !machines.length ? 'Nothing protected' : bad ? `${bad} of ${machines.length} need attention` : `All ${machines.length} good`, { volatile: true }),
+    fact(section, 'Protected systems', lines.map(({ m, t }) => [m.name, m.os, m.lastBackup ? `last backup ${dateOf(m.lastBackup)}` : '', m.boots ? 'boots' : '', ...t].filter(Boolean).join(', ')).join('\n'), { type: 'textarea', wide: true, volatile: true }),
+  ];
+}
+
+export async function finish(db: DB, row: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], notes: string[] = []) {
+  const per = new Map<string, number>();
+  for (const d of devices) per.set(d.sourceId, (per.get(d.sourceId) ?? 0) + 1);
+  const res = syncAssets(db, row, provider, sources.map((s) => ({ ...s, items: per.get(s.id) ?? 0 })), devices, { label: `${provider} status`, section: provider });
+  return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
+}
+/** For extras that a key or plan may not allow: everything else still arrives, and the run says what was missing. */
+export const optional = (notes: string[]) => async <T>(what: string, load: () => Promise<T>, none: T): Promise<T> => {
+  try { return await load(); } catch (e) { notes.push(`${what} unavailable (${(e as Error).message})`); return none; }
+};
+export const source = (id: unknown, name: unknown): SourceInput => ({ kind: 'organization', id: String(id), name: String(name || id), items: 0 });

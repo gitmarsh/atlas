@@ -1,0 +1,110 @@
+/* What an AI assistant can look up, inside Atlas or through MCP. Reading only, within the rights of the person or key
+   that asks, and never a password, secret field or vault entry: those are not in any answer below. */
+import type { SessionUser } from '../auth.js';
+import { expirations } from '../automation/rules.js';
+import { all, one, type DB } from '../db.js';
+import { recordFilter } from '../identity/access.js';
+import { plainText } from '../lib/asset-fields.js';
+import { assetFields } from '../routes/assets.routes.js';
+import { networkJson, type NetworkRow } from '../slices/networks.js';
+
+export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[] } }
+const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack'] as const;
+type Type = (typeof TYPES)[number];
+const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks' };
+const alive = (t: Type) => (t === 'client' || t === 'article' ? 'archived = 0' : 'archived_at IS NULL');
+const client = { type: 'string', description: 'Name or id of a client, to look only there' }, type = { type: 'string', enum: [...TYPES] };
+
+export const TOOLS: Tool[] = [
+  { name: 'search', description: 'Finds records of the IT documentation by words in their name or content: clients, assets (computers, servers, licenses, contacts, vendors and so on), knowledge base articles, processes, websites, networks, racks, and the names of logins. Start here unless you already have an id. Returns up to 25 hits with type and id.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few words. Every word has to occur' }, client, type }, required: ['query'] } },
+  { name: 'read', description: 'Returns one record in full by its type and id from a search or list. For a login it gives name, user name and address, never the password.', input_schema: { type: 'object', properties: { type, id: { type: 'string' } }, required: ['type', 'id'] } },
+  { name: 'list', description: 'Lists the records of one type, for one client or for all. For assets, the kind (for example "Firewalls") narrows it. Returns up to 100 names with ids.', input_schema: { type: 'object', properties: { type, client, kind: { type: 'string', description: 'Asset kind, as named in Atlas' } }, required: ['type'] } },
+  { name: 'expiring', description: 'Warranties, licenses, contracts, domains and certificates that end within a number of days, soonest first.', input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Default 90' }, client }, required: [] } },
+];
+
+export interface Source { type: string; id: string; name: string }
+type Row = { id: string; name: string; company_id: string | null } & Record<string, unknown>;
+
+export class Lookup {
+  /** What was read in full, for the links under an answer. */
+  sources: Source[] = [];
+  private visible: ReturnType<typeof recordFilter>;
+  constructor(private db: DB, private user: SessionUser) { this.visible = recordFilter(db, user); }
+
+  private may(t: Type, r: { id: string; company_id: string | null }): boolean {
+    const company = t === 'client' ? r.id : r.company_id;
+    return (!this.user.scope || company === this.user.scope) && this.visible(t === 'client' ? 'company' : t, r.id, company);
+  }
+  private clientName(id: string | null): string { return id ? one<{ name: string }>(this.db, 'SELECT name FROM companies WHERE id = ?', id)?.name ?? '' : ''; }
+  private clientId(text: unknown): string | null {
+    if (typeof text !== 'string' || !text.trim()) return null;
+    const t = text.trim().toLowerCase(), list = all<{ id: string; name: string; nickname: string }>(this.db, 'SELECT id, name, nickname FROM companies').filter((c) => !this.user.scope || c.id === this.user.scope);
+    const hit = list.find((c) => c.id === text || c.name.toLowerCase() === t || c.nickname.toLowerCase() === t) ?? list.find((c) => c.name.toLowerCase().includes(t));
+    if (!hit) throw new Error(`There is no client “${text}”`);
+    return hit.id;
+  }
+  private rows(t: Type): Row[] { return all<Row>(this.db, `SELECT * FROM ${TABLE[t]} WHERE ${alive(t)} ORDER BY name COLLATE NOCASE`).filter((r) => this.may(t, r)); }
+  private kind(r: Row): string { return one<{ name: string }>(this.db, 'SELECT name FROM asset_layouts WHERE id = ?', String(r.layout_id))?.name ?? 'Asset'; }
+  private content(t: Type, r: Row): string {
+    switch (t) {
+      case 'asset': return `${this.kind(r)} ${assetFields(this.db, r.id, String(r.layout_id)).map((f) => (f.t === 'secret' ? '' : `${f.l ?? ''} ${f.v ?? ''}`)).join(' ')}`;
+      case 'article': return `${r.folder} ${plainText(String(r.html))}`;
+      case 'client': return [r.nickname, r.type, r.address, r.city, r.state, r.phone, r.website, plainText(String(r.notes))].join(' ');
+      case 'password': return `${r.username} ${r.url}`;
+      case 'process': return `${r.description} ${r.tasks}`;
+      case 'network': return `${r.cidr} ${r.description} ${r.vlan} ${r.notes} ${all<{ x: string }>(this.db, "SELECT address || ' ' || name || ' ' || mac AS x FROM ip_addresses WHERE network_id = ?", r.id).map((a) => a.x).join(' ')}`;
+      default: return `${r.notes ?? ''} ${r.description ?? ''}`;
+    }
+  }
+  private line(t: Type, r: Row): string { const c = t === 'client' ? '' : this.clientName(r.company_id); return `${t} ${r.id}: ${r.name}${t === 'asset' ? ` [${this.kind(r)}]` : t === 'network' ? ` [${r.cidr}]` : ''}${c ? ` (${c})` : t === 'client' ? '' : ' (every client)'}`; }
+
+  run(name: string, input: Record<string, unknown>): string {
+    if (name === 'search') {
+      const words = String(input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean), cid = this.clientId(input.client), only = TYPES.find((t) => t === input.type);
+      if (!words.length) throw new Error('Give at least one word');
+      const hits: { score: number; text: string }[] = [];
+      for (const t of only ? [only] : TYPES) for (const r of this.rows(t)) {
+        if (cid && (t === 'client' ? r.id : r.company_id) !== cid) continue;
+        const title = `${r.name} ${this.clientName(r.company_id)}`.toLowerCase(), body = this.content(t, r).toLowerCase();
+        if (!words.every((w) => title.includes(w) || body.includes(w))) continue;
+        const at = body.indexOf(words.find((w) => !title.includes(w)) ?? '\u0000'), around = at < 0 ? '' : ` … ${this.content(t, r).slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim()} …`;
+        hits.push({ score: words.filter((w) => r.name.toLowerCase().includes(w)).length * 10 + words.filter((w) => title.includes(w)).length, text: this.line(t, r) + around });
+      }
+      hits.sort((a, b) => b.score - a.score);
+      return hits.length ? `${hits.slice(0, 25).map((h) => h.text).join('\n')}${hits.length > 25 ? `\n… and ${hits.length - 25} more. Use more words, a type or a client` : ''}` : 'Nothing found';
+    }
+    if (name === 'list') {
+      const t = TYPES.find((x) => x === input.type), cid = this.clientId(input.client), kind = String(input.kind ?? '').trim().toLowerCase();
+      if (!t) throw new Error('Unknown type');
+      const list = this.rows(t).filter((r) => (!cid || (t === 'client' ? r.id : r.company_id) === cid) && (!kind || t !== 'asset' || this.kind(r).toLowerCase().includes(kind)));
+      return list.length ? `${list.length} in all\n${list.slice(0, 100).map((r) => this.line(t, r)).join('\n')}` : 'None';
+    }
+    if (name === 'expiring') {
+      const days = Math.min(3650, Math.max(1, Number(input.days) || 90)), cid = this.clientId(input.client), today = new Date().toISOString().slice(0, 10), end = new Date(Date.now() + days * 86400e3).toISOString().slice(0, 10);
+      const list = expirations(this.db).filter((e) => e.date >= today && e.date <= end && (!cid || e.companyId === cid) && (!this.user.scope || e.companyId === this.user.scope)).sort((a, b) => (a.date < b.date ? -1 : 1));
+      return list.length ? list.slice(0, 100).map((e) => `${e.date}: ${e.label} of ${e.name} (${this.clientName(e.companyId)}), ${e.type} ${e.id}`).join('\n') : `Nothing ends within ${days} days`;
+    }
+    if (name === 'read') {
+      const t = TYPES.find((x) => x === input.type), r = t && one<Row>(this.db, `SELECT * FROM ${TABLE[t]} WHERE id = ?`, String(input.id ?? ''));
+      if (!t || !r || !this.may(t, r)) throw new Error('There is no such record');
+      if (!this.sources.some((s) => s.id === r.id)) this.sources.push({ type: t === 'client' ? 'company' : t, id: r.id, name: r.name });
+      return [this.line(t, r), ...this.full(t, r)].filter(Boolean).join('\n').slice(0, 60_000);
+    }
+    throw new Error(`There is no tool “${name}”`);
+  }
+
+  private full(t: Type, r: Row): string[] {
+    const v = (label: string, x: unknown) => (x === null || x === undefined || x === '' ? '' : `${label}: ${x}`);
+    switch (t) {
+      case 'client': return [v('Type', r.type), v('ID number', r.id_number), v('Address', [r.address, r.address2, r.city, r.state, r.zip, r.country].filter(Boolean).join(', ')), v('Phone', r.phone), v('Website', r.website), v('Notes', plainText(String(r.notes)))];
+      case 'asset': return [...assetFields(this.db, r.id, String(r.layout_id)).map((f) => (f.h ? `\n${f.h}` : f.t === 'secret' ? (f.has ? `${f.l}: (secret, open it in Atlas)` : '') : f.t === 'asset' ? v(String(f.l), one<{ name: string }>(this.db, 'SELECT name FROM assets WHERE id = ?', String(f.v))?.name) : v(String(f.l), f.v))),
+        ...all<{ who: string; text: string; created_at: string }>(this.db, 'SELECT who, text, created_at FROM asset_comments WHERE asset_id = ? ORDER BY created_at', r.id).map((c) => `Comment by ${c.who} on ${c.created_at.slice(0, 10)}: ${c.text}`), `Last change: ${r.updated_at}`];
+      case 'article': return [v('Folder', r.folder), `Last change: ${r.updated_at}`, '', plainText(String(r.html))];
+      case 'password': return [v('User name', r.username), v('Address', r.url), 'The password itself is only shown in Atlas.'];
+      case 'process': return [v('Description', r.description), ...(JSON.parse(String(r.tasks)) as { name: string; desc?: string; subs: string[] }[]).map((x, i) => `${i + 1}. ${x.name}${x.desc ? `: ${x.desc}` : ''}${x.subs.map((s) => `\n   - ${s}`).join('')}`)];
+      case 'website': return [v('State', r.status), v('Domain until', r.domain_expires), v('Certificate until', r.ssl_expires), v('Notes', r.notes)];
+      case 'network': { const n = networkJson(this.db, r as unknown as NetworkRow); return [v('Range', n.cidr), v('Status', n.status), v('Role', n.role), v('VLAN', n.vlan), v('Description', n.description), `In use: ${n.assigned} of ${n.usable}, next free ${n.firstFree ?? 'none'}`, ...n.subnetItems.map((s) => `Subnet ${s.cidr} ${s.name}`), ...n.addresses.map((a) => `${a.address} ${a.name} ${a.status} ${a.mac}`.trim()), v('Notes', n.notes)]; }
+      case 'rack': return [v('Height', `${r.height}U`), v('Role', r.role), v('Description', r.description), ...all<{ unit: number; asset: string | null; label: string | null }>(this.db, 'SELECT u.unit, a.name AS asset, u.label FROM rack_units u LEFT JOIN assets a ON a.id = u.asset_id WHERE u.rack_id = ? ORDER BY u.unit', r.id).map((u) => `Unit ${u.unit}: ${u.asset ?? `reserved for ${u.label}`}`)];
+    }
+  }
+}

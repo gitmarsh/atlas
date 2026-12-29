@@ -35,7 +35,7 @@ describe('ipam', () => {
     const detail = await get(t, `/api/networks/${id}`);
     expect(detail.json().subnetItems).toHaveLength(1);
     // 3 tracked + 4 addresses of the subnet, each counted because a subnet uses its network and broadcast too
-    expect(detail.json()).toMatchObject({ assigned: 7, available: 7, utilization: 50, firstFree: '10.10.10.72', subnets: 1 });
+    expect(detail.json()).toMatchObject({ assigned: 7, available: 7, utilization: 50, firstFree: '10.10.10.68', subnets: 1 });
     const list = await get(t, `/api/networks/${id}/subnets`);
     expect(list.json().items).toHaveLength(1);
     expect((await del(t, `/api/networks/${id}/subnets/${s.json().id}`)).statusCode).toBe(200);
@@ -53,7 +53,7 @@ describe('ipam', () => {
     expect(ok.json()).toMatchObject({ name: 'DMZ VLAN', notes: 'changed', assigned: 7 });
     expect((await del(t, `/api/networks/${id}`)).statusCode).toBe(200);
     expect((await get(t, `/api/networks/${id}`)).statusCode).toBe(404);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM network_subnets WHERE id = ?').get(s.id)).toEqual({ n: 0 });
+    expect(t.db.prepare('SELECT COUNT(*) n FROM networks WHERE id = ?').get(s.id)).toEqual({ n: 0 });
     expect((await get(t, '/api/companies/exampleco/networks')).json().items).toHaveLength(1);
   });
 

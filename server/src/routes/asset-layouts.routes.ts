@@ -6,7 +6,8 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { requireAdmin } from '../lib/record-lookup.js';
-import { layoutSchema, type Layout } from '../lib/asset-fields.js';
+import { layoutSchema, type Layout, type LayoutField } from '../lib/asset-fields.js';
+import { encryptSecret } from '../slices/crypto.js';
 
 export interface LayoutRow {
   id: string;
@@ -52,6 +53,30 @@ export function layoutFields(db: DB, id: string): Layout {
   };
 }
 
+/** The fields of a layout, parsed once per change: a list of thousands of assets asks for every row. */
+const parsed = new WeakMap<DB, Map<string, { json: string; fields: LayoutField[] }>>();
+export function fieldsOf(db: DB, layoutId: string): LayoutField[] {
+  const json = one<{ fields: string }>(db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId)?.fields ?? '[]';
+  let cache = parsed.get(db);
+  if (!cache) parsed.set(db, (cache = new Map()));
+  let hit = cache.get(layoutId);
+  if (!hit || hit.json !== json) cache.set(layoutId, (hit = { json, fields: JSON.parse(json) as LayoutField[] }));
+  return hit.fields;
+}
+
+function checkFields(db: DB, fields: LayoutField[], before: LayoutField[] = []): void {
+  for (const f of fields) {
+    if (f.type === 'list' && !one(db, 'SELECT id FROM lists WHERE id = ?', f.listId ?? '')) throw ApiError.badRequest('Validation failed', { fields: `Choose a list for “${f.label}”` });
+    if (f.type !== 'secret' && before.some((b) => b.id === f.id && b.type === 'secret')) throw ApiError.badRequest('Validation failed', { fields: `“${f.label}” holds secrets and has to stay secret. Remove it and add another field instead` });
+  }
+}
+/** Values typed before a field became secret are encrypted along with the change. */
+function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutField[]): void {
+  for (const f of fields.filter((f) => f.type === 'secret' && before.some((b) => b.id === f.id && b.type !== 'secret'))) {
+    for (const r of all<{ id: string; value: string }>(db, "SELECT id, value FROM asset_fields WHERE field_id = ? AND value <> ''", f.id)) run(db, 'UPDATE asset_fields SET value = ?, html = NULL, href = NULL, expiry_date = NULL WHERE id = ?', encryptSecret(r.value), r.id);
+  }
+}
+
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const list = () => {
     const rows = all<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts ORDER BY name COLLATE NOCASE`);
@@ -67,6 +92,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     requireAdmin(req);
     const body = parse(layoutSchema, req.body);
     ensureUniqueLabels(body.fields.map((f) => f.label));
+    checkFields(db, body.fields);
     const user = req.user!;
     const id = newId('lay');
     const now = nowIso();
@@ -88,8 +114,10 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     ensureUniqueLabels(body.fields.map((f) => f.label));
     ensureUniqueIds(body.fields.map((f) => f.id));
     const user = req.user!;
-    getLayout(db, id);
+    const before = JSON.parse(getLayout(db, id).fields) as LayoutField[];
+    checkFields(db, body.fields, before);
     tx(db, () => {
+      encryptNewSecrets(db, body.fields, before);
       db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ? WHERE id = ?')
         .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name });
