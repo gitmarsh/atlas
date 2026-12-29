@@ -374,3 +374,28 @@ a.photo-tile:hover { border-color: var(--accent); text-decoration: none; color: 
 .line { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; padding: var(--s1) 0; border-bottom: 1px solid var(--border); }
 .line:last-child { border-bottom: 0; }
 .statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+
+/* ---------- passwords ---------- */
+.pw-input { display: flex; gap: var(--s2); }
+.pw-input input { flex: 1; min-width: 0; }
+.pw-gen { margin-top: var(--s2); padding: var(--s3); }
+.pw-gen input[type="range"] { width: 100%; accent-color: var(--accent); }
+.easy { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.easy__c { display: flex; flex-direction: column; align-items: center; min-width: 64px; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.easy__c strong { font-size: var(--fs-2xl); }
+.easy__c small { color: var(--text-muted); }
+.easy__c--digit strong { color: var(--accent); }
+.easy__c--symbol strong, .easy__c--space strong { color: var(--danger); }
+
+/* ---------- share.html ---------- */
+.share { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 10vh var(--s4) var(--s5); }
+.share__card { width: 100%; max-width: 520px; padding: var(--s6); }
+.share__card img { max-width: 100%; height: auto; margin-bottom: var(--s5); }
+.share h1 { margin-bottom: var(--s3); font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.share p { margin-bottom: var(--s4); }
+.share dt { font-size: var(--fs-sm); color: var(--text-muted); }
+.share dd { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: 0 0 var(--s3); overflow-wrap: anywhere; }
+.share dd span { min-width: 0; }
+.share__notes { white-space: pre-wrap; }
+.share__msg { margin: 0 0 var(--s4); padding: var(--s3); border-left: 3px solid var(--accent); background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.share__error { color: var(--danger); }

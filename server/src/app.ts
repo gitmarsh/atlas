@@ -59,6 +59,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
     app.get('/', (_req, reply) => reply.sendFile('index.html', web));
     app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
+    app.get('/share.html', (_req, reply) => reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').sendFile('share.html', web));
   }
 
   if (opts.seed !== false) await seedDatabase(db);

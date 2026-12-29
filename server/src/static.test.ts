@@ -10,7 +10,7 @@ describe('static files', () => {
   const status = async (url: string) => (await app.inject({ url })).statusCode;
 
   it('serves the page and its assets', async () => {
-    for (const url of ['/', '/index.html', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
+    for (const url of ['/', '/index.html', '/share.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);

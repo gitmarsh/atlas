@@ -60,7 +60,9 @@ export async function testVault(ctx: ConnectContext): Promise<void> {
 /* ---------- Bitwarden -> Atlas ---------- */
 
 function writeCopy(db: DB, id: string, f: Fields, revision: string): void {
-  run(db, 'UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, updated_at = ? WHERE id = ?', f.name, f.username, encryptSecret(f.password), f.url, f.notes, revision, id);
+  const before = decryptSecret(one<{ secret: string }>(db, 'SELECT secret FROM passwords WHERE id = ?', id)?.secret ?? '');
+  run(db, 'UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, updated_at = ?, password_changed_at = CASE WHEN ? THEN ? ELSE password_changed_at END WHERE id = ?',
+    f.name, f.username, encryptSecret(f.password), f.url, f.notes, revision, before !== f.password ? 1 : 0, revision, id);
 }
 function sameAs(row: CopyRow, f: Fields): boolean {
   return row.name === f.name && row.username === f.username && row.url === f.url && row.notes === f.notes && decryptSecret(row.secret) === f.password;

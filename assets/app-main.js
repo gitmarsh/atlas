@@ -379,7 +379,8 @@
     if (stored && stored.prefs) A.db.prefs = stored.prefs;
     Api.probe().then(function (remote) {
       A.remote = remote;
-      if (remote) A.loadRemote().then(function () { A.render(); }); else A.render();
+      /* The server knows whether this browser has a session; a new tab does not have to ask again. */
+      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); A.render(); }); else A.render();
     });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);

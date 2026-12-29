@@ -470,8 +470,9 @@
       row('Username', '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>') +
       row('Password', '<span class="secret"><span class="mono">' + (shown ? esc(db.passwordNote) : '••••••••••••') + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="reveal" data-id="' + esc(id) + '" aria-label="' + (shown ? 'Hide' : 'Show') + ' password" aria-pressed="' + !!shown + '">' + icon(shown ? 'eyeoff' : 'eye', 'icon--sm') + '</button>' +
         '<button type="button" class="btn btn--ghost btn--icon" ' + (A.remote ? 'data-act="copy-secret" data-kind="password" data-id="' + esc(id) + '"' : 'data-act="demo" data-what="Copying a real password"') + ' aria-label="Copy password">' + icon('copy', 'icon--sm') + '</button></span>' + (A.remote ? (p.synced ? '<p class="small muted">Synced with Bitwarden (' + esc(p.synced.name) + ')' + (p.synced.writable ? '' : ' · read-only here') + '</p>' : p.hasPassword ? '' : '<p class="small muted">No password is stored yet. Use Edit to set one.</p>') : '<p class="small muted">Real secrets are not included in this prototype.</p>')) +
+      (A.remote ? A.pw.rows(p) : '') +
       (p.url ? row('URL', '<a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">' + esc(p.url) + ' ' + icon('external', 'icon--sm') + '</a>') : '') +
-      (a ? row('Parent', link('#/a/' + a.id, a.name)) : '') + row('Notes', esc(p.notes) || '<span class="muted">—</span>') + '</dl>';
+      (a ? row('Parent', link('#/a/' + a.id, a.name)) : '') + row('Notes', esc(p.notes).replace(/\n/g, '<br>') || '<span class="muted">—</span>') + '</dl>' + (A.remote ? A.pw.panel(p) : '');
     return { nav: 'c', title: p.name, html: shell(clientSidebar(c, 'passwords'), main), cur: { type: 'password', id: id } };
   };
 
