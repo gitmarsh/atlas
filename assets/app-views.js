@@ -454,11 +454,11 @@
         btn('New', 'comment-add', 'data-id="' + esc(id) + '"', 'plus', 'btn--ghost')) +
       group('activity', 'Activity', null, '<div class="tabs" role="tablist" style="margin-top:0">' + tab('activity', 'history', 'Version History') + tab('activity', 'views', 'Views') + '</div>' +
         (at === 'history' ? '<ul class="rows"><li><div>' + A.avatar(a.createdBy, 'avatar--sm') + '<span class="grow"><span>' + esc(a.createdBy) + ' created</span><span class="s">' + A.ago(a.created) + '</span></span></div></li>' +
-          (a.updated !== a.created ? '<li><div>' + A.avatar(db.user.name, 'avatar--sm') + '<span class="grow"><span>' + esc(db.user.short) + ' updated</span><span class="s">' + A.ago(a.updated) + '</span></span></div></li>' : '') + '</ul>'
+          (a.updated !== a.created ? '<li><div>' + A.avatar(a.updatedBy || db.user.name, 'avatar--sm') + '<span class="grow"><span>' + esc(a.updatedBy || db.user.short) + ' updated</span><span class="s">' + A.ago(a.updated) + '</span></span></div></li>' : '') + '</ul>'
           : '<p class="muted">' + esc(db.user.short) + ' viewed ' + views + (views === 1 ? ' time' : ' times') + '</p>'));
     var main = crumbs([['Clients', '#/c'], [c ? c.name : 'Client', '#/c/' + a.company], [l.name, '#/c/' + a.company + '/l/' + l.id], [a.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(l.icon) + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('asset', id) + asideToggle() + '</div></div>' +
-      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + '<dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
+      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + (a.synced ? '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + ' Kept up to date by ' + esc(a.synced) + '. What you type in a field stays; clear the field to let ' + esc(a.synced) + ' fill it again.</p>' : '') + '<dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'l:' + a.layout), main), cur: { type: 'asset', id: id } };
   };
 

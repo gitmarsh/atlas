@@ -46,9 +46,9 @@ describe('bitwarden password sync', () => {
     expect(await sync()).toMatchObject({ status: 'ok', fetched: 5, upserted: 0, note: '5 not mapped to a client' });
     const src = (await call('GET', `/api/admin/integrations/${id}/sources`)).body.items;
     expect(src).toEqual([
-      { kind: 'collection', id: 'c1', name: 'Clients/ExampleCo', logins: 3, companyId: null, suggestedCompanyId: 'exampleco' },
-      { kind: 'collection', id: 'c2', name: 'Unknown Ltd', logins: 1, companyId: null, suggestedCompanyId: null },
-      { kind: 'folder', id: 'f1', name: 'Internal', logins: 0, companyId: null, suggestedCompanyId: null },
+      { kind: 'collection', id: 'c1', name: 'Clients/ExampleCo', items: 3, companyId: null, suggestedCompanyId: 'exampleco' },
+      { kind: 'collection', id: 'c2', name: 'Unknown Ltd', items: 1, companyId: null, suggestedCompanyId: null },
+      { kind: 'folder', id: 'f1', name: 'Internal', items: 0, companyId: null, suggestedCompanyId: null },
     ]);
     await map([{ kind: 'collection', id: 'c1', companyId: 'exampleco' }]);
     expect(await sync()).toMatchObject({ upserted: 2, note: '2 added, 2 not mapped to a client, 1 skipped (master password re-prompt)' });

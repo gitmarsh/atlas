@@ -1,0 +1,64 @@
+/* What a connection offers for mapping (Bitwarden collections and folders, NinjaOne organizations) and the client
+   each one belongs to. Nothing is imported from a source without a client. */
+import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { ApiError } from '../http.js';
+import { logActivity } from '../records.js';
+
+export type SourceKind = 'collection' | 'folder' | 'organization';
+export interface SourceRow { integration_id: string; kind: SourceKind; external_id: string; organization_id: string | null; name: string; items: number; client_id: string | null }
+export interface SourceInput { kind: SourceKind; id: string; name: string; items: number; organizationId?: string | null }
+
+export function sources(db: DB, integrationId: string): SourceRow[] {
+  return all<SourceRow>(db, 'SELECT * FROM integration_sources WHERE integration_id = ? ORDER BY kind, name COLLATE NOCASE', integrationId);
+}
+
+/** Stores what the provider has now, drops what is gone, and returns the client per "kind:id". */
+export function refreshSources(db: DB, integrationId: string, now: SourceInput[]): Map<string, string | null> {
+  const upsert = db.prepare(`INSERT INTO integration_sources (integration_id, kind, external_id, organization_id, name, items) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET name = excluded.name, organization_id = excluded.organization_id, items = excluded.items`);
+  for (const s of now) upsert.run(integrationId, s.kind, s.id, s.organizationId ?? null, s.name, s.items);
+  const seen = new Set(now.map((s) => `${s.kind}:${s.id}`));
+  const clients = new Map<string, string | null>();
+  for (const s of sources(db, integrationId)) {
+    const key = `${s.kind}:${s.external_id}`;
+    if (seen.has(key)) clients.set(key, s.client_id);
+    else run(db, 'DELETE FROM integration_sources WHERE integration_id = ? AND kind = ? AND external_id = ?', integrationId, s.kind, s.external_id);
+  }
+  return clients;
+}
+
+/** For the mapping dialog. An unmapped source named like a client ("Clients/Acme") carries that as a suggestion. */
+export function sourcesJson(db: DB, integrationId: string) {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const companies = all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => ({ id: c.id, key: norm(c.name) }));
+  return sources(db, integrationId).map((s) => {
+    const parts = s.kind === 'organization' ? [norm(s.name)] : s.name.split('/').map(norm);
+    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? null };
+  });
+}
+
+export interface Mapping { kind: string; id: string; companyId: string | null; /** Create a client named like the source. */ create?: boolean }
+
+export function mapSources(db: DB, integrationId: string, items: Mapping[], user: { id: string; name: string }): void {
+  tx(db, () => {
+    for (const i of items) {
+      const source = one<SourceRow>(db, 'SELECT * FROM integration_sources WHERE integration_id = ? AND kind = ? AND external_id = ?', integrationId, i.kind, i.id);
+      if (!source) throw ApiError.notFound(i.kind === 'organization' ? 'Organization' : 'Collection');
+      if (i.companyId && !one(db, 'SELECT id FROM companies WHERE id = ?', i.companyId)) throw ApiError.notFound('Company');
+      const client = i.create ? createClient(db, source.name, user) : i.companyId;
+      if (client === source.client_id) continue;
+      run(db, 'UPDATE integration_sources SET client_id = ? WHERE integration_id = ? AND kind = ? AND external_id = ?', client, integrationId, i.kind, i.id);
+      // A new client is a fresh start: assets deleted under the old one may be imported again.
+      run(db, 'DELETE FROM asset_links WHERE integration_id = ? AND source_id = ? AND asset_id IS NULL', integrationId, i.id);
+    }
+  });
+}
+
+function createClient(db: DB, name: string, user: { id: string; name: string }): string {
+  const same = one<{ id: string }>(db, 'SELECT id FROM companies WHERE LOWER(name) = LOWER(?)', name);
+  if (same) return same.id;
+  const id = newId('cmp'), now = nowIso();
+  run(db, 'INSERT INTO companies (id, company_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?)', id, id, name, now, now, user.name);
+  logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: name, record: { type: 'company', id }, companyId: id });
+  return id;
+}

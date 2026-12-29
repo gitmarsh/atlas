@@ -8,11 +8,12 @@ import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
-import { mapSources, sourcesJson } from '../integrations/password-sync.js';
+import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { runSyncs } from '../integrations/sync.js';
+import { adapterFor } from '../integrations/adapters/index.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
 import {
-  adapterFor, contextFor, encryptCredentials, integrationJson, missingCredentials, nextRun, runJson,
+  contextFor, encryptCredentials, integrationJson, missingCredentials, nextRun, runJson,
   validateCredentials, SCHEDULES, type IntegrationRow,
 } from '../integrations/runner.js';
 
@@ -149,13 +150,13 @@ const integrations: RoutePlugin = (app, ctx) => {
     return { runs: await runSyncs(db, row, req.user!.id, body.sync) };
   });
 
-  /* Bitwarden collections and folders, and the client each belongs to. */
+  /* Bitwarden collections and folders or NinjaOne organizations, and the client each belongs to. */
   app.get('/api/admin/integrations/:id/sources', async (req) => ({ items: sourcesJson(db, getRow(db, (req.params as { id: string }).id).id) }));
 
   app.put('/api/admin/integrations/:id/sources', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder']), id: z.string(), companyId: z.string().min(1).nullable() })).max(5000) }), req.body);
-    mapSources(db, row.id, body.items);
+    const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder', 'organization']), id: z.string(), companyId: z.string().min(1).nullable(), create: z.boolean().optional() })).max(5000) }), req.body);
+    mapSources(db, row.id, body.items, req.user!);
     logActivity(db, { actorUserId: req.user!.id, action: 'changed the client mapping of', title: row.name });
     return { items: sourcesJson(db, row.id) };
   });

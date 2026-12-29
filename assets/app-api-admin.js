@@ -10,6 +10,9 @@
   var CATEGORY = { backup: 'Backup and continuity', networking: 'Networking', identity: 'Identity', rmm: 'RMM', distribution: 'Distribution', secrets: 'Secrets' };
   var SCHEDULE = [['hourly', 'Every hour'], ['daily', 'Daily'], ['manual', 'Manual runs only']];
   var STATUS = { active: 'Active', paused: 'Paused', error: 'Error' };
+  /* Providers whose collections or organizations are mapped to clients. */
+  var MAPPED = { bitwarden: { from: 'In Bitwarden', none: 'No collections found yet.', item: 'login', note: 'Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.' },
+    ninjaone: { from: 'In NinjaOne', none: 'No organizations found yet.', item: 'device', note: 'Devices already documented here are matched by serial number or name. Taking a client away stops the updates; the assets stay.' } };
   var I = '/api/admin/integrations';
 
   function find(id) { for (var i = 0; i < (S.items || []).length; i++) if (S.items[i].id === id) return S.items[i]; return null; }
@@ -63,7 +66,7 @@
           return '<span class="btn-group" style="flex-wrap:nowrap">' + ib(i, 'Edit', 'int-edit', 'edit') +
             act(busyText(i, 'test', 'Test'), 'int-test', ref(i.id), 'check', '', '', !!busy) +
             act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') +
-            (i.provider === 'bitwarden' ? ib(i, 'Clients', 'int-map', 'store') : '') + ib(i, '', 'int-runs', 'clock', '', 'Runs of ' + i.name) + ib(i, '', 'int-objects', 'database', '', 'Objects pulled by ' + i.name) +
+            (MAPPED[i.provider] ? ib(i, 'Clients', 'int-map', 'store') : '') + ib(i, '', 'int-runs', 'clock', '', 'Runs of ' + i.name) + ib(i, '', 'int-objects', 'database', '', 'Objects pulled by ' + i.name) +
             ib(i, '', i.status === 'paused' ? 'int-resume' : 'int-pause', i.status === 'paused' ? 'play' : 'pause', '', (i.status === 'paused' ? 'Resume ' : 'Pause ') + i.name) +
             ib(i, '', 'int-del', 'trash', 'btn--danger', 'Delete ' + i.name) + '</span>';
         } }
@@ -73,7 +76,7 @@
     var groups = {};
     core.forEach(function (p) { (groups[p.category] = groups[p.category] || []).push(coreCard(p)); });
     planned.forEach(function (p) { (groups['Planned: ' + p.cat] = groups['Planned: ' + p.cat] || []).push(plannedCard(p)); });
-    var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Bitwarden logins become client passwords; what the others pull is stored but not turned into records yet.',
+    var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. NinjaOne devices become assets and Bitwarden logins become passwords; what the others pull is stored but not turned into records yet.',
       btn('Connect a provider', 'int-new', '', 'plus', 'btn--primary')) +
       '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
       '<label class="toolbar__search" style="margin:12px 0">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI_integQ() || '') + '" data-act="integ-q"></label>' +
@@ -113,7 +116,7 @@
     var attrs = ' name="' + name + '"' + (o.required ? ' required' : '') + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '');
     var ctl = o.type === 'select' ? '<select' + attrs + '>' + o.options.map(function (op) { return '<option value="' + esc(op[0]) + '"' + (op[0] === value ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') + '</select>'
       : o.type === 'password' ? '<input type="password"' + attrs + ' value="' + esc(value == null ? '' : value) + '"' + (o.autocomplete ? ' autocomplete="' + o.autocomplete + '"' : '') + '>'
-      : '<input type="text"' + attrs + (o.readonly ? ' readonly' : '') + ' value="' + esc(value == null ? '' : value) + '">';
+      : '<input type="text"' + attrs + (o.list ? ' list="' + o.list + '"' : '') + (o.readonly ? ' readonly' : '') + ' value="' + esc(value == null ? '' : value) + '">';
     return '<label class="field"><span>' + esc(label) + (o.hint ? ' <span class="small muted" style="font-weight:400">' + esc(o.hint) + '</span>' : '') + '</span>' + ctl + '</label>';
   }
   function connectForm(existing, code) {
@@ -128,11 +131,13 @@
     A.modal({ title: n ? 'Connect ' + p.name : 'Edit ' + existing.name, submit: n ? 'Connect' : 'Save',
       body: field('Connection name', 'name', d.name, { required: true }) +
         (n ? '' : field('Provider', 'providerName', p.name, { readonly: true })) +
-        field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : 'Pulled objects are tagged with this client' }) +
-        field(p.code === 'bitwarden' ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl }) +
+        field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : p.code === 'ninjaone' ? 'Choose a client only if every device belongs to it' : 'Pulled objects are tagged with this client' }) +
+        field(p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl, list: p.regions ? 'regions' : '' }) +
+        (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and only the “Monitoring” scope.</p>' : '') +
         (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
         (p.code === 'bitwarden' ? '<label class="check"><input type="checkbox" name="push"' + (!n && (existing.config || {}).push ? ' checked' : '') + '> Let Atlas change Bitwarden: edits, new passwords and deletes made here are written back</label>' +
           note('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.') : '') +
+        (p.code === 'ninjaone' ? field('Custom fields to copy', 'customFields', (n ? {} : existing.config || {}).customFields || '', { placeholder: 'Asset tag, Purchase date', hint: 'Names, separated by commas. Encrypted fields are never copied' }) : '') +
         field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE }) +
         (n ? '' : '<label class="check"><input type="checkbox" name="clearCredentials"> Remove the saved credentials</label>') +
         note(n ? 'Credentials are encrypted on the server and never shown again. Use “Test” to check them.' : 'Leave a field empty to keep its stored value.'),
@@ -141,6 +146,7 @@
         var config = Object.assign({}, n ? {} : existing.config); delete config.baseUrl;
         if (v.baseUrl.trim()) config.baseUrl = v.baseUrl.trim();
         if (p.code === 'bitwarden') config.push = !!v.push;
+        if (p.code === 'ninjaone') config.customFields = v.customFields.trim();
         var body = { name: v.name.trim(), companyId: v.companyId || null, config: config, schedule: v.schedule };
         var creds = {}, any = false;
         p.auth.fields.forEach(function (f) { var val = String(v['cred_' + f.key] || '').trim(); if (val) { creds[f.key] = val; any = true; } });
@@ -172,21 +178,22 @@
       A.modal({ title: 'Objects · ' + i.name, cancel: 'Close', body: body + note('Pulled objects wait here until they are mapped onto clients and records (next phase).') });
     }, function (e) { A.toast(e.message); });
   }
-  /* Which client each Bitwarden collection or folder belongs to. */
+  /* Which client each Bitwarden collection or folder, or NinjaOne organization, belongs to. */
   function mapModal(i) {
+    var m = MAPPED[i.provider], orgs = i.provider === 'ninjaone';
     Api.get(I + '/' + encodeURIComponent(i.id) + '/sources').then(function (r) {
       var items = r.items || [], clients = (A.db.companies || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
-      if (!items.length) { A.modal({ title: 'Clients · ' + i.name, cancel: 'Close', body: '<div class="empty"><p>No collections found yet. Press “Sync now” first.</p></div>' }); return; }
+      if (!items.length) { A.modal({ title: 'Clients · ' + i.name, cancel: 'Close', body: '<div class="empty"><p>' + m.none + ' Press “Sync now” first.</p></div>' }); return; }
       var none = i.companyId ? companyName(i.companyId) + ' (the whole connection)' : 'Do not import';
       var row = function (s, n) {
         var cur = s.companyId || s.suggestedCompanyId || '';
-        return '<tr><td>' + icon(s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.logins + (s.logins === 1 ? ' login' : ' logins') + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' +
+        return '<tr><td>' + icon(orgs ? 'store' : s.kind === 'folder' ? 'folder' : 'lock', 'icon--sm') + ' ' + esc(s.name) + '<p class="small muted">' + s.items + ' ' + m.item + (s.items === 1 ? '' : 's') + (s.kind === 'folder' ? ' · folder' : '') + '</p></td><td><select class="input" name="src' + n + '" aria-label="Client for ' + esc(s.name) + '"><option value="">' + esc(none) + '</option>' + (orgs && !cur ? '<option value="+">+ Create “' + esc(s.name) + '”</option>' : '') +
           clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === cur ? ' selected' : '') + '>' + esc(c.name) + (c.id === s.suggestedCompanyId ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></td></tr>';
       };
-      A.modal({ title: 'Clients · ' + i.name, submit: 'Save and sync', body: '<div class="table-wrap"><table class="data"><thead><tr><th>In Bitwarden</th><th>Client in Atlas</th></tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
-          note('Taking a client away removes the copies of those passwords from Atlas. Bitwarden is not changed.'),
+      A.modal({ title: 'Clients · ' + i.name, submit: 'Save and sync', body: (orgs && items.some(function (s) { return !s.companyId && !s.suggestedCompanyId; }) ? '<p style="margin-bottom:12px"><button type="button" class="btn" data-act="int-map-create">' + icon('plus', 'icon--sm') + 'Create clients for the rest</button></p>' : '') + '<div class="table-wrap"><table class="data"><thead><tr><th>' + m.from + '</th><th>Client in Atlas</th></tr></thead><tbody>' + items.map(row).join('') + '</tbody></table></div>' +
+          note(m.note),
         onSubmit: function (v) {
-          var body = { items: items.map(function (s, n) { return { kind: s.kind, id: s.id, companyId: v['src' + n] || null }; }) };
+          var body = { items: items.map(function (s, n) { var c = v['src' + n]; return c === '+' ? { kind: s.kind, id: s.id, companyId: null, create: true } : { kind: s.kind, id: s.id, companyId: c || null }; }) };
           Api.try(Api.put(I + '/' + encodeURIComponent(i.id) + '/sources', body), null).then(function (r2) { if (r2) { A.closeModal(); sync(i, null, true); } });
           return false;
         } });
@@ -198,15 +205,15 @@
       delete S.busy[i.id];
       if (!r) return refresh().then(A.render);
       var runs = r.runs || [], ok = runs.filter(function (x) { return x.status === 'ok'; }).length;
-      if (i.provider === 'bitwarden' && ok) {
-        return refreshed(runs[0].note || 'Passwords are up to date').then(function () { if (!mapped && /not mapped/.test(runs[0].note || '')) mapModal(i); });
+      if (MAPPED[i.provider] && ok && runs[0].status === 'ok') {
+        return refreshed(runs[0].note || 'Everything is up to date').then(function () { if (!mapped && /not mapped/.test(runs[0].note || '')) mapModal(i); });
       }
       refreshed((ok ? 'Synced ' + ok + ' of ' + runs.length + ' syncs' : 'Sync failed') + (runs.length && runs[runs.length - 1].error ? ': ' + runs[runs.length - 1].error : ''));
     });
   }
 
   /* ---------- actions ---------- */
-  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
   function handles(act, el) {
     if (!remote()) return false;
     if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
@@ -230,6 +237,9 @@
         break;
       case 'int-sync': i = find(d('id')); if (i && !S.busy[i.id]) sync(i); break;
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
+      case 'int-map-create':
+        Array.prototype.forEach.call(document.querySelectorAll('#modal-form select'), function (s) { if (!s.value && s.querySelector('option[value="+"]')) s.value = '+'; });
+        break;
       case 'int-runs': i = find(d('id')); if (i) runsModal(i); break;
       case 'int-objects': i = find(d('id')); if (i) objectsModal(i); break;
       case 'int-pause': case 'int-resume':
@@ -238,7 +248,7 @@
         break;
       case 'int-del':
         i = find(d('id')); if (!i) break;
-        A.confirm('Delete connection', 'Delete “' + i.name + '"? ' + (i.provider === 'bitwarden' ? 'Passwords already copied stay in Atlas as ordinary records and stop following Bitwarden.' : 'Its pulled objects and runs are removed.') + ' Nothing is deleted at the provider.', 'Delete', function () {
+        A.confirm('Delete connection', 'Delete “' + i.name + '"? ' + (i.provider === 'bitwarden' ? 'Passwords already copied stay in Atlas as ordinary records and stop following Bitwarden.' : i.provider === 'ninjaone' ? 'The assets stay in Atlas and stop following NinjaOne.' : 'Its pulled objects and runs are removed.') + ' Nothing is deleted at the provider.', 'Delete', function () {
           Api.try(Api.del(I + '/' + encodeURIComponent(i.id)), 'Deleted ' + i.name).then(function (r) { if (r) refreshed(); });
         });
         break;

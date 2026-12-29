@@ -60,6 +60,8 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
     updated: row.updated_at,
     createdBy: row.created_by,
     updatedBy: row.updated_by,
+    /* The connection that keeps this asset up to date, if any. */
+    synced: one<{ name: string }>(db, 'SELECT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ?', row.id)?.name ?? null,
     comments: comments.map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
     flags,
     ...(withCompany ? { companyName: row.company_id ? companyName(db, row.company_id) : '' } : {}),
