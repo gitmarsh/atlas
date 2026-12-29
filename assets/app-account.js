@@ -8,7 +8,7 @@
   function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
   /* ================= signing in ================= */
-  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; A.db.instance = m.instance; A.applyBranding(m.branding); A.forgot = m.forgot; }, function () {}); };
+  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; if (m.setup && location.hash !== '#/login/first') location.hash = '#/login/first'; A.db.instance = m.instance; A.applyBranding(m.branding); A.forgot = m.forgot; }, function () {}); };
   var WHY = {
     expired: 'That took too long or was started in another window. Try again.', provider: 'The sign-in service did not answer as expected. Try again, or tell an administrator.',
     token: 'The answer of the sign-in service could not be trusted. Tell an administrator.', email: 'The sign-in service did not confirm your email address. Tell an administrator.',
@@ -19,6 +19,11 @@
     var v = login0(step);
     if (!remote()) return v;
     var page = function (title, sub, body) { v.html = v.html.replace(/<h1>[\s\S]*(?=<p class="auth__foot">)/, function () { return '<h1>' + title + '</h1><p class="auth__sub">' + sub + '</p>' + body; }); return v; };
+    if (step === 'first' && S.meta && S.meta.setup) {
+      return page('Set Up Atlas', 'You are the first one here. Create the administrator account.', '<form id="first-form"><label class="field"><span>Setup code</span><input type="text" id="first-code" autocomplete="off" required autofocus placeholder="XXXX-XXXX-XXXX"></label><p class="note" style="margin:-8px 0 16px">The server printed it when it started. Look in its output or log.</p>' +
+        '<label class="field"><span>Your name</span><input type="text" id="first-name" autocomplete="name" required></label><label class="field"><span>Email</span><input type="email" id="first-mail" autocomplete="username" required></label><label class="field"><span>Password (at least 8 characters)</span><input type="password" id="first-pass" autocomplete="new-password" minlength="8" required></label>' +
+        '<button type="submit" class="btn btn--primary btn--block">Create Account</button></form>');
+    }
     if (step === 'code' && S.password) {
       return page('One More Step', 'Enter the 6-digit code from your authenticator app', '<form id="login-code"><label class="field"><span>Code</span><input type="text" id="login-otp" class="auth__code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>' +
         '<button type="submit" class="btn btn--primary btn--block">Sign In</button><div class="auth__links"><a href="#/login">← Back</a></div><p class="note">No phone at hand? Enter one of your recovery codes.</p></form>');
@@ -47,7 +52,9 @@
       return Api.post('/api/auth/2fa/setup', { password: S.password }).then(function (s) { S.setup = s; S.codes = null; location.hash = '#/login/setup'; });
     }).catch(function (e) {
       if (e.code === 'otp_required') { location.hash = '#/login/code'; return; }
-      A.toast(e.message || 'Sign in failed');
+      var form = document.querySelector('.auth form'), old = form && form.querySelector('.auth__alert'); if (old) old.remove();
+      if (form) form.insertAdjacentHTML('afterbegin', '<p class="auth__alert" role="alert">' + esc(Api.words(e)) + '</p>'); else A.toast(Api.words(e), true);
+      var again = document.getElementById('login-password'); if (again) again.select();
       var otp = document.getElementById('login-otp'); if (otp) { otp.value = ''; otp.focus(); }
     });
   }
@@ -59,6 +66,7 @@
   A.extraSubmit = function (form) {
     if (form.id === 'login-code') signIn(val('login-otp'));
     else if (form.id === 'setup-code') enable().then(function (ok) { if (ok) A.render(); });
+    else if (form.id === 'first-form') Api.try(Api.post('/api/auth/setup', { code: val('first-code'), name: val('first-name'), email: val('first-mail'), password: document.getElementById('first-pass').value }), null).then(function (r) { if (r) { S.meta.setup = false; finish(); } });
     else if (form.id === 'profile-form') saveProfile();
     else if (form.id === 'forgot-form') Api.try(Api.post('/api/auth/forgot', { email: val('forgot-mail') }), 'If there is an account for this address, a mail is on its way').then(function (r) { if (r) location.hash = '#/login'; });
     else if (form.id === 'welcome-form') {

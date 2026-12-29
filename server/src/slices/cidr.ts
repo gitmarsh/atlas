@@ -61,18 +61,23 @@ export function utilization(assigned: number, usable: number): number {
 export const ipNumber = parseIp;
 
 /** How full a network is. `taken` are address ranges in use (subnets, single addresses; they may overlap), `tracked`
-    is a count somebody keeps by hand for addresses that are not listed. */
-export function allocation(info: CidrInfo, tracked: number, taken: { from: number; to: number }[]): { assigned: number; firstFree: string | null } {
+    is a count somebody keeps by hand for addresses that are not listed, `seen` are addresses mentioned elsewhere: they
+    are not counted, but never offered as free either. */
+export function allocation(info: CidrInfo, tracked: number, taken: { from: number; to: number }[], seen: number[] = []): { assigned: number; firstFree: string | null } {
   const lo = info.bits >= 31 ? info.network : info.network + 1, hi = lo + info.usable - 1, end = info.network + info.total - 1;
-  const merged: { from: number; to: number }[] = [];
-  for (const r of taken.map((r) => ({ from: Math.max(r.from, info.network), to: Math.min(r.to, end) })).filter((r) => r.from <= r.to).sort((a, b) => a.from - b.from)) {
-    const last = merged[merged.length - 1];
-    if (last && r.from <= last.to + 1) last.to = Math.max(last.to, r.to); else merged.push({ ...r });
-  }
+  const join = (ranges: { from: number; to: number }[]) => {
+    const merged: { from: number; to: number }[] = [];
+    for (const r of ranges.map((r) => ({ from: Math.max(r.from, info.network), to: Math.min(r.to, end) })).filter((r) => r.from <= r.to).sort((a, b) => a.from - b.from)) {
+      const last = merged[merged.length - 1];
+      if (last && r.from <= last.to + 1) last.to = Math.max(last.to, r.to); else merged.push({ ...r });
+    }
+    return merged;
+  };
+  const merged = join(taken);
   const assigned = Math.min(tracked + merged.reduce((n, r) => n + r.to - r.from + 1, 0), info.total);
   // The unlisted ones are taken to be the first free addresses.
   let at = lo, skip = tracked;
-  for (const r of [...merged, { from: hi + 1, to: hi + 1 }]) {
+  for (const r of [...join([...taken, ...seen.map((n) => ({ from: n, to: n }))]), { from: hi + 1, to: hi + 1 }]) {
     const gap = r.from - at;
     if (gap > skip) return { assigned, firstFree: ipAddress(at + skip) };
     if (gap > 0) skip -= gap;

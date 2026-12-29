@@ -1,5 +1,6 @@
 /* What works the same for every kind of record: the Museum (archive), moving to another client, gold standards; and
    the leaderboard. */
+import { holdsSecrets, leaveClient } from '../slices/moving.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
@@ -54,6 +55,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       : r.type === 'password' ? one<{ name: string }>(db, 'SELECT i.name FROM password_links l JOIN integrations i ON i.id = l.integration_id WHERE l.password_id = ?', r.id) : null;
     if (link) throw new ApiError(409, 'conflict', `${link.name} decides which client this belongs to. Change it there or in the connection`);
     if (r.type === 'password') requirePasswordAccess(db, req.user!, companyId!);
+    // Whoever moves an asset with secret fields could read them at the new client, so both have to be open to them.
+    if (r.type === 'asset' && holdsSecrets(db, r.id)) for (const c of [r.companyId!, companyId!]) requirePasswordAccess(db, req.user!, c);
     if (r.type === 'rack' && one(db, 'SELECT 1 FROM rack_units WHERE rack_id = ? AND asset_id IS NOT NULL', r.id)) throw new ApiError(409, 'conflict', 'Take the devices out of the rack first. They belong to the old client');
     tx(db, () => {
       const move = (table: string, id: string) => run(db, `UPDATE ${table} SET company_id = ?, updated_at = ? WHERE id = ?`, companyId, nowIso(), id);
@@ -64,12 +67,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
         for (const id of tree) { move('networks', id); run(db, 'UPDATE ip_addresses SET asset_id = NULL WHERE network_id = ?', id); }
         run(db, 'UPDATE networks SET parent_id = NULL WHERE id = ?', r.id);
       } else move(RECORD_TABLES[r.type], r.id);
-      if (r.type === 'asset') { // what points at it from the old client
-        run(db, 'UPDATE passwords SET asset_id = NULL WHERE asset_id = ?', r.id);
-        run(db, 'UPDATE ip_addresses SET asset_id = NULL WHERE asset_id = ?', r.id);
-        run(db, 'DELETE FROM rack_units WHERE asset_id = ?', r.id);
-      }
-      if (r.type === 'password') run(db, 'UPDATE passwords SET asset_id = NULL WHERE id = ?', r.id);
+      leaveClient(db, r.type, r.id);
       log(req, `moved to ${to?.name ?? 'the Central KB'}`, r, companyId);
     });
     return { ok: true };

@@ -5,6 +5,7 @@ import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { all, nowIso, one, run, type DB } from '../db.js';
@@ -38,17 +39,21 @@ export async function runBackup(db: DB): Promise<{ status: string; error: string
     const plain = join(dir, 'atlas.db'), packed = `${plain}.gz`;
     db.prepare('VACUUM INTO ?').run(plain);
     await pipeline(createReadStream(plain), createGzip({ level: 6 }), createWriteStream(packed));
+    // What the saved database names, compared with what really lies in the bucket: a list kept here could be wrong.
+    const copy = new DatabaseSync(plain, { readOnly: true }), named = all<{ id: string; name: string }>(copy, 'SELECT id, name FROM files ORDER BY id');
+    copy.close();
     // Files first: a database that names files the bucket lacks would be the worse half.
-    const target = createHash('sha256').update(`${t.endpoint}|${t.bucket}|${s.prefix}`).digest('hex').slice(0, 24);
-    for (const f of all<{ id: string }>(db, 'SELECT id FROM files WHERE id NOT IN (SELECT file_id FROM backup_files WHERE target = ?)', target)) {
-      const path = join(filesDir(db), f.id);
-      if (!existsSync(path)) continue;
-      await putFile(t, under(s, `files/${f.id}`), path);
-      run(db, 'INSERT OR IGNORE INTO backup_files (target, file_id) VALUES (?, ?)', target, f.id);
-      files++;
+    const there = new Set(await list(t, under(s, 'files/'))), missing: string[] = [];
+    for (const f of named) {
+      const key = under(s, `files/${f.id}`), path = join(filesDir(db), f.id);
+      if (there.has(key)) continue;
+      if (existsSync(path)) { await putFile(t, key, path); files++; }
+      else if (one(db, 'SELECT 1 AS x FROM files WHERE id = ?', f.id)) missing.push(f.name); // not one somebody deleted a moment ago
     }
-    object = under(s, `atlas-${started.slice(0, 19).replace(/:/g, '-')}.db.gz`);
-    size = await putFile(t, object, packed);
+    const name = under(s, `atlas-${started.slice(0, 19).replace(/:/g, '-')}.db.gz`);
+    size = await putFile(t, name, packed);
+    object = name;
+    if (missing.length) throw new Error(`The database was saved, but ${missing.length} ${missing.length === 1 ? 'file is' : 'files are'} missing on this server and in the bucket: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ' …' : ''}. Older backups are kept`);
     const old = (await list(t, under(s, 'atlas-'))).filter((k) => /atlas-\d{4}-\d\d-\d\dT[\d-]+\.db\.gz$/.test(k)).sort();
     for (const key of old.slice(0, Math.max(0, old.length - s.keep))) await remove(t, key);
   } catch (e) { error = (e as Error).message.slice(0, 500); }
@@ -61,11 +66,11 @@ export async function runBackup(db: DB): Promise<{ status: string; error: string
   return { status: error ? 'error' : 'ok', error };
 }
 
-/** Starts one when its time has come: a day or a week after the last good one, an hour after a failure. */
+/** Starts one when its time has come: a day or a week after the last one that was stored, an hour after a failure. */
 export async function backupIfDue(db: DB, now = Date.now()): Promise<boolean> {
   const s = backupSettings(db);
   if (s.schedule === 'off') return false;
-  const last = one<{ started_at: string; status: string }>(db, 'SELECT started_at, status FROM backups ORDER BY id DESC LIMIT 1'), good = one<{ started_at: string }>(db, "SELECT started_at FROM backups WHERE status = 'ok' ORDER BY id DESC LIMIT 1");
+  const last = one<{ started_at: string; status: string }>(db, 'SELECT started_at, status FROM backups ORDER BY id DESC LIMIT 1'), good = one<{ started_at: string }>(db, "SELECT started_at FROM backups WHERE object <> '' ORDER BY id DESC LIMIT 1");
   const gap = (s.schedule === 'daily' ? 24 : 168) * 3600e3 - 60_000;
   if (good && now - Date.parse(good.started_at) < gap) return false;
   if (last && last.status !== 'ok' && now - Date.parse(last.started_at) < 3600e3) return false;

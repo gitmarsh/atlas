@@ -22,25 +22,6 @@
   function int(v) { return /^\s*\d+\s*$/.test(v) ? parseInt(v, 10) : NaN; }
   function area(label, name, v) { return A.field(label, name, v, { type: 'textarea' }); }
 
-  /* ---------- process tasks as text: a task per line, "- " for its subtasks, "> " for its description ---------- */
-  D.tasksToText = function (tasks) {
-    return (tasks || []).map(function (t) {
-      return [t.name].concat(t.desc ? t.desc.split('\n').map(function (l) { return '> ' + l; }) : [], (t.subs || []).map(function (s) { return '- ' + s; })).join('\n');
-    }).join('\n\n');
-  };
-  D.textToTasks = function (text) {
-    var tasks = [], cur = null;
-    String(text || '').split('\n').forEach(function (raw) {
-      var line = raw.trim(), m = /^([->])\s*(.*)$/.exec(line);
-      if (!line) return;
-      if (!m) { cur = { name: line, desc: '', subs: [] }; tasks.push(cur); return; }
-      if (!cur) throw new Error('Start with a task name before “' + line + '”');
-      if (!m[2]) return;
-      if (m[1] === '-') cur.subs.push(m[2]); else cur.desc += (cur.desc ? '\n' : '') + m[2];
-    });
-    return tasks;
-  };
-
   /* ---------- record kinds ---------- */
   var KINDS = {
     website: { label: 'Website', coll: 'websites', path: 'websites', section: 'websites',
@@ -86,15 +67,14 @@
         return { name: v.name.trim(), role: v.role, height: h, start: s, descending: !!v.descending, width: +v.width, maxWatts: w, serial: v.serial.trim(), assetTag: v.assetTag.trim(), description: v.description.trim() };
       } },
     template: { label: 'Process template', coll: 'templates', path: 'admin/process-templates',
-      body: function (r) { return KINDS.process.body({ name: r.name, desc: r.desc, tasks: r.tasks, isTemplate: true }); }, read: function (v) { return KINDS.process.read(v); } },
-    process: { label: 'Process', coll: 'processes', path: 'processes', section: 'processes',
+      body: function (r) { return KINDS.process.body({ name: r.name, desc: r.desc, tasks: r.tasks, isTemplate: true }); }, read: function (v) { return KINDS.process.read(v); }, wide: true },
+    process: { label: 'Process', coll: 'processes', path: 'processes', section: 'processes', wide: true,
       body: function (r) {
         var list = !r.id && !r.isTemplate ? A.db.templates || [] : [];
         return (list.length ? '<label class="field"><span>Start from</span><select data-act="tpl-pick"><option value="">An empty checklist</option>' + list.map(function (t) { return '<option value="' + A.esc(t.id) + '">' + A.esc(t.name) + '</option>'; }).join('') + '</select></label>' : '') +
-          A.field('Name', 'name', r.name, { required: true }) + area('Description', 'desc', r.desc) + area('Tasks', 'tasks', D.tasksToText(r.tasks)) +
-          note('One task per line. Start a line with “- ” for a subtask and “> ” for the task’s description.' + (r.runs ? ' Ticks in existing runs follow a subtask’s position, so add new ones at the end.' : ''));
+          A.field('Name', 'name', r.name, { required: true }) + area('Description', 'desc', r.desc) + A.stepEditor(r.tasks) + note('Enter in a step starts the next one.' + (r.runs ? ' Ticks in runs under way stay with their step.' : ''));
       },
-      read: function (v) { return { name: v.name.trim(), desc: v.desc.trim(), tasks: D.textToTasks(v.tasks) }; } }
+      read: function (v, r) { var s = A.readSteps(); return Object.assign({ name: v.name.trim(), desc: v.desc.trim(), tasks: s.tasks }, r && r.id && !r.isTemplate ? { was: s.was } : {}); } }
   };
   /* Whether network `n` lies somewhere inside the network `id`. */
   function inside(n, id) { for (var i = 0; id && n && i < 40; i++) { if (n.parent === id) return true; n = A.find(A.db.networks, n.parent); } return false; }
@@ -103,9 +83,9 @@
 
   D.form = function (kind, r, cid) {
     var k = KINDS[kind], n = !r; r = r || {};
-    A.modal({ again: n, title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', body: k.body(r, cid || r.company),
+    A.modal({ again: n, title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', wide: k.wide, body: k.body(r, cid || r.company),
       onSubmit: function (v) {
-        var body; try { body = k.read(v); } catch (e) { A.toast(e.message); return false; }
+        var body; try { body = k.read(v, r); } catch (e) { A.showErrors(e); return false; }
         commit(n ? Api.post(kind === 'template' ? '/api/' + k.path : '/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body), k.label + (n ? ' created' : ' saved'), function (row) {
           if (n && A.oneMore(function () { D.form(kind, null, cid); })) return;
           if (!n || kind === 'template') return;
@@ -115,10 +95,8 @@
       } });
   };
   function remove(kind, r) {
-    var extra = { network: ' Its subnets and addresses go with it.', zone: ' Its VLANs stay.', rack: ' The devices in it stay as assets.', process: ' Its runs go with it.' }[kind] || '';
-    A.confirm('Delete ' + KINDS[kind].label.toLowerCase(), 'Delete “' + r.name + '”?' + extra + ' This cannot be undone.', 'Delete', function () {
-      commit(Api.del('/api/' + KINDS[kind].path + '/' + enc(r.id)), 'Deleted ' + r.name, function () { if (location.hash.indexOf(r.id) >= 0) go(listHash(kind, r)); });
-    });
+    if (kind !== 'vlan' && kind !== 'zone' && kind !== 'template') return A.askDelete(kind, [r.id], location.hash.indexOf(r.id) >= 0 ? listHash(kind, r) : '');
+    A.confirm('Delete ' + KINDS[kind].label.toLowerCase(), 'Delete “' + r.name + '”?' + (kind === 'zone' ? ' Its VLANs stay.' : '') + ' This cannot be undone.', 'Delete', function () { commit(Api.del('/api/' + KINDS[kind].path + '/' + enc(r.id)), 'Deleted ' + r.name); });
   }
 
   /* ---------- subnets and rack units ---------- */
@@ -146,14 +124,14 @@
         A.field('Units, counting up from ' + unit, 'span', span, { required: true }) + A.field('Power draw in watts', 'watts', cur.w || '') + note('Leave both empty to clear the unit. A device can be in one rack only.'),
       onSubmit: function (v) {
         var n = int(v.span), label = v.label.trim(), units = {};
-        var watts = int(v.watts || '0'); if (isNaN(watts)) { A.toast('Power draw must be a whole number'); return false; }
-        if (isNaN(n) || n < 1 || unit + n - 1 > top) { A.toast('Enter 1 to ' + (top - unit + 1) + ' units'); return false; }
-        if (v.asset && label) { A.toast('Choose a device or a reservation, not both'); return false; }
+        var watts = int(v.watts || '0'); if (isNaN(watts)) { A.showErrors({ message: 'Power draw must be a whole number' }); return false; }
+        if (isNaN(n) || n < 1 || unit + n - 1 > top) { A.showErrors({ message: 'Enter 1 to ' + (top - unit + 1) + ' units' }); return false; }
+        if (v.asset && label) { A.showErrors({ message: 'Choose a device or a reservation, not both' }); return false; }
         Object.keys(rack.units).forEach(function (u) { var x = rack.units[u]; units[u] = x.a ? { assetId: x.a } : { label: x.r }; if (x.w) units[u].watts = x.w; });
         for (var i = unit; i < unit + Math.max(n, span); i++) {
           var other = rack.units[i] || {};
           if (i >= unit + n) { delete units[i]; continue; }
-          if (i > unit && (other.a || other.r) && !(cur.a && other.a === cur.a)) { A.toast('Unit ' + i + ' is already in use'); return false; }
+          if (i > unit && (other.a || other.r) && !(cur.a && other.a === cur.a)) { A.showErrors({ message: 'Unit ' + i + ' is already in use' }); return false; }
           if (v.asset) units[i] = { assetId: v.asset }; else if (label) units[i] = { label: label }; else delete units[i];
         }
         if (units[unit] && watts) units[unit].watts = watts;
@@ -203,7 +181,7 @@
   A.extraChange = function (act, el) {
     if (act !== 'tpl-pick') return prevChange && prevChange(act, el);
     var t = A.find(A.db.templates, el.value), f = document.getElementById('modal-form').elements;
-    f.name.value = t ? t.name : ''; f.desc.value = t ? t.desc : ''; f.tasks.value = t ? D.tasksToText(t.tasks) : '';
+    f.name.value = t ? t.name : ''; f.desc.value = t ? t.desc : ''; A.setSteps(t ? t.tasks : []);
   };
 
   /* Bulk delete of websites (app-main.js calls A.removeRecord once per selected row). */

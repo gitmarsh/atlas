@@ -18,6 +18,8 @@ const taskSchema = z.object({
   desc: z.string().trim().max(2000, 'Keep it under 2000 characters').default(''),
   subs: z.array(z.string().trim().min(1).max(500, 'Keep it under 500 characters')).default([]),
 });
+/** Where each subtask stood before the edit ("0.2"), or nothing for a new one, so that ticks in runs move with their subtask. */
+const wasSchema = z.array(z.array(z.string().max(12)));
 export const processSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
   desc: z.string().trim().max(5000, 'Keep it under 5000 characters').default(''),
@@ -143,7 +145,7 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   app.get('/api/processes/:id', async (req) => present(db, load(db, params(req).id), true));
 
   app.put('/api/processes/:id', async (req) => {
-    const body = parse(processSchema.partial(), req.body);
+    const body = parse(processSchema.partial().extend({ was: wasSchema.optional() }), req.body);
     const row = load(db, params(req).id);
     const next: ProcessRow = {
       ...row,
@@ -155,6 +157,10 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     tx(db, () => {
       db.prepare('UPDATE processes SET name = ?, description = ?, tasks = ?, updated_at = ? WHERE id = ?')
         .run(next.name, next.description, next.tasks, next.updated_at, next.id);
+      if (body.tasks && body.was) for (const run of all<RunRow>(db, 'SELECT * FROM process_runs WHERE process_id = ?', next.id)) {
+        const old = parseDone(run.done), done = Object.fromEntries(body.tasks.flatMap((t, i) => t.subs.map((_, j) => [`${i}.${j}`, old[body.was![i]?.[j] ?? '']] as const)).filter(([, ticked]) => ticked));
+        db.prepare('UPDATE process_runs SET done = ? WHERE id = ?').run(JSON.stringify(done), run.id);
+      }
       log(db, req, { action: 'updated', title: next.name, record: { type: 'process', id: next.id }, companyId: next.company_id });
     });
     return present(db, next, true);

@@ -6,11 +6,10 @@ import type { SessionUser } from '../auth.js';
 import { expirations } from '../automation/rules.js';
 import { recordFilter } from '../identity/access.js';
 import { COMPANY_COLS, companyJson, type CompanyRow } from '../routes/companies.routes.js';
-import { layoutJson, type LayoutRow } from '../routes/asset-layouts.routes.js';
+import { COLS as LAYOUT_COLS, layoutJson, type LayoutRow } from '../routes/asset-layouts.routes.js';
 import { assetJson, type AssetRow } from '../routes/assets.routes.js';
 
 /* Column lists of the two other record tables (the route files keep theirs private). */
-const LAYOUT_COLS = 'id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by';
 const ASSET_COLS = 'id, company_id, layout_id, name, created_at, updated_at, created_by, updated_by';
 
 const collector = (db: DB, user: SessionUser, visible = recordFilter(db, user)) => ({

@@ -1,6 +1,6 @@
 /* What a network looks like to the page and the API, with the figures worked out from its subnets and addresses. */
 import { all, type DB } from '../db.js';
-import { allocation, ipAddress, parseCidr, utilization, type CidrInfo } from './cidr.js';
+import { allocation, ipAddress, ipNumber, parseCidr, utilization, type CidrInfo } from './cidr.js';
 
 export interface NetworkRow {
   id: string; company_id: string; name: string; cidr: string; description: string; vlan: string; notes: string; assigned: number;
@@ -12,11 +12,17 @@ export const addressJson = (a: AddressRow) => ({ id: a.id, network: a.network_id
 export const byAddress = (a: { cidr: string }, b: { cidr: string }) => { const x = parseCidr(a.cidr), y = parseCidr(b.cidr); return (x?.network ?? 0) - (y?.network ?? 0) || (x?.bits ?? 0) - (y?.bits ?? 0); };
 export const rangeOf = (cidr: string) => { const i = parseCidr(cidr)!; return { from: i.network, to: i.network + i.total - 1 }; };
 
+/** The addresses that assets of this client name in their fields, like "192.168.1.5" or "https://10.0.0.1:443". */
+function namedByAssets(db: DB, companyId: string): number[] {
+  const values = all<{ value: string }>(db, "SELECT f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.value GLOB '*[0-9].[0-9]*.[0-9]*.[0-9]*' AND f.value NOT LIKE 'v1:%'", companyId);
+  return values.flatMap((v) => v.value.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]|\/\d)/g) ?? []).map((a) => ipNumber(a)).filter((n): n is number => n !== null);
+}
+
 export function networkJson(db: DB, r: NetworkRow) {
   const info = parseCidr(r.cidr) as CidrInfo;
   const children = all<NetworkRow>(db, 'SELECT * FROM networks WHERE parent_id = ?', r.id).sort(byAddress);
   const addresses = all<AddressRow>(db, 'SELECT * FROM ip_addresses WHERE network_id = ? ORDER BY number', r.id);
-  const { assigned, firstFree } = allocation(info, r.assigned, [...children.map((c) => rangeOf(c.cidr)), ...addresses.map((a) => ({ from: a.number, to: a.number }))]);
+  const { assigned, firstFree } = allocation(info, r.assigned, [...children.map((c) => rangeOf(c.cidr)), ...addresses.map((a) => ({ from: a.number, to: a.number }))], namedByAssets(db, r.company_id));
   return {
     id: r.id, company: r.company_id, name: r.name, cidr: r.cidr, description: r.description, vlan: r.vlan, notes: r.notes, parent: r.parent_id, status: r.status, role: r.role,
     tracked: r.assigned, assigned, available: Math.max(0, info.usable - assigned), utilization: utilization(assigned, info.usable), firstFree,

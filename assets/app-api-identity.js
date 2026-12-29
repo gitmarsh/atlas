@@ -49,7 +49,7 @@
         '<label class="field"><span>Role</span><select name="role" data-act="user-role">' + ROLE.map(function (r) { return '<option value="' + r[0] + '"' + (r[0] === (u.roleId || u.role) ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></label>' +
         '<div id="user-client"' + (u.roleId === 'portal' ? '' : ' hidden') + '>' + A.field(W('Client whose portal they see'), 'companyId', u.portalCompany || '', { type: 'select', options: [['', '—']].concat(A.db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return [c.id, c.name]; })) }) + '</div>' +
         '<div class="field" id="user-groups"' + (u.roleId === 'portal' ? ' hidden' : '') + '><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
-        (n ? A.field('Password (leave it empty to send an invitation)', 'password', '') : ''),
+        '<p class="note" id="user-hint"' + (u.roleId === 'portal' ? ' hidden' : '') + '>' + W('Groups decide which clients’ passwords somebody can see. Without a group they see everything else, but no passwords. Administrators see all.') + '</p>' + (n ? A.pw.generator('Leave empty to send an invitation') : ''),
       onSubmit: function (d) {
         var body = { name: d.name.trim(), email: d.email.trim(), role: d.role, companyId: d.role === 'portal' ? d.companyId || null : null, groupIds: checkedIds(document.getElementById('modal-form'), 'groups') };
         if (n && d.password) body.password = d.password;
@@ -59,7 +59,7 @@
       } });
   }
   function userPassword(u) {
-    A.modal({ title: 'Set password for ' + u.name, submit: 'Set password', body: A.field('New password (at least 8 characters)', 'password', '', { required: true }) +
+    A.modal({ title: 'Set password for ' + u.name, submit: 'Set password', body: A.pw.generator('At least 8 characters') +
       '<p class="note">Their other sessions are signed out.</p>',
       onSubmit: function (d) {
         Api.try(Api.post('/api/admin/users/' + u.id + '/password', { password: d.password }), 'Password set for ' + u.name).then(function (r) { if (r) A.closeModal(); });
@@ -186,7 +186,7 @@
   A.extraChange = function (act, el) {
     if (!remote()) return prevChange && prevChange(act, el);
     var k = el.getAttribute('data-key');
-    if (act === 'user-role') { document.getElementById('user-client').hidden = el.value !== 'portal'; document.getElementById('user-groups').hidden = el.value === 'portal'; return; }
+    if (act === 'user-role') { document.getElementById('user-client').hidden = el.value !== 'portal'; document.getElementById('user-groups').hidden = el.value === 'portal'; document.getElementById('user-hint').hidden = el.value === 'portal'; return; }
     if (act === 'tool-on') { var hid = (A.db.settings.hidden || []).filter(function (x) { return x !== k; }); if (!el.checked) hid.push(k); patchSettings('general', { hidden: hid }, 'Saved'); return; }
     if (act === 'idle-minutes') { patchSettings('security', { idleMinutes: +el.value }, 'Saved'); return; }
     if (act === 'sharing') { patchSettings('security', { sharing: el.checked }, el.checked ? 'Sharing outside Atlas is allowed' : 'Sharing outside Atlas is off; existing links stopped working'); return; }
@@ -208,8 +208,8 @@
 
   /* Sign-out ends the server session too; "Reset demo data" reloads the workspace instead of the seed. */
   var prevSignedIn = A.setSignedIn;
-  A.setSignedIn = function (v) {
-    if (!v && A.signedIn() && remote()) Api.post('/api/auth/logout').catch(function () {});
+  A.setSignedIn = function (v, gone) {
+    if (!v && !gone && A.signedIn() && remote()) Api.post('/api/auth/logout').catch(function () {});
     return prevSignedIn(v);
   };
   var prevReset = A.reset;

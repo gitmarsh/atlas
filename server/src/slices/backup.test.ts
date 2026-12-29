@@ -6,9 +6,10 @@ import { gunzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, afterEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { backupIfDue, runBackup } from '../backup/backup.js';
-import { sign } from '../backup/s3.js';
+import { list, sign } from '../backup/s3.js';
+import { filesDir } from '../lib/files.js';
 import { makeTestApp, get, post, put, type TestApp } from './test-helpers.js';
 
 let t: TestApp, server: Server, base = '', deny = '';
@@ -55,9 +56,27 @@ it('stores a database that opens, each file once, and only as many copies as wan
   store.delete(`my/atlas/files/${f.id}`);
   for (const at of ['2026-01-01T00-00-00', '2026-01-02T00-00-00']) store.set(`my/atlas/atlas-${at}.db.gz`, Buffer.alloc(1));
   await runBackup(t.db);
-  expect(store.has(`my/atlas/files/${f.id}`)).toBe(false); // known to be there already
+  expect(store.has(`my/atlas/files/${f.id}`)).toBe(true); // it was gone from the bucket, so it was sent again
   const left = [...store.keys()].filter((k) => k.endsWith('.db.gz'));
   expect([left.length, left.some((k) => k.includes('2026-01-01'))]).toEqual([2, false]);
+});
+
+it('does not call a backup good when a file is missing, and keeps the older ones', async () => {
+  await configure({ keep: 1 });
+  const up = async (name: string) => (await t.asAdmin({ method: 'POST', url: `/api/records/company/exampleco/files?name=${name}`, payload: Buffer.from(name), headers: { 'content-type': 'application/octet-stream' } })).json().id as string;
+  await up('here.txt'); const lost = await up('lost.txt');
+  store.set('my/atlas/atlas-2026-01-01T00-00-00.db.gz', Buffer.alloc(1));
+  rmSync(join(filesDir(t.db), lost));
+  const r = await runBackup(t.db);
+  expect(r.status).toBe('error'); expect(r.error).toMatch(/1 file is missing.*lost\.txt.*Older backups are kept/);
+  expect([...store.keys()].filter((k) => k.endsWith('.db.gz'))).toHaveLength(2);
+  expect(await backupIfDue(t.db, Date.now() + 2 * 3600e3)).toBe(false); // stored all the same: not again every hour
+});
+
+it('finds everything in a bucket with more than one page', async () => {
+  const real = globalThis.fetch;
+  vi.stubGlobal('fetch', async (u: string | URL) => { const more = new URL(String(u)).searchParams.get('continuation-token'); return new Response(more === 'a+b' ? '<Key>two</Key><IsTruncated>false</IsTruncated>' : '<Key>one</Key><IsTruncated>true</IsTruncated><NextContinuationToken>a+b</NextContinuationToken>'); });
+  try { expect(await list({ endpoint: base, region: 'eu', bucket: 'bucket', accessKey: 'key', secretKey: 's' }, '')).toEqual(['one', 'two']); } finally { vi.stubGlobal('fetch', real); vi.unstubAllGlobals(); }
 });
 
 it('says what went wrong and tries again an hour later', async () => {

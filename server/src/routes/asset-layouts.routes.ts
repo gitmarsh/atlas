@@ -20,9 +20,11 @@ export interface LayoutRow {
   created_at: string;
   updated_at: string;
   created_by: string | null;
+  category: string;
+  singular: string;
 }
 
-const COLS = 'id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by';
+export const COLS = 'id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category, singular';
 
 export function layoutJson(row: LayoutRow, assetCount?: number) {
   return {
@@ -30,6 +32,8 @@ export function layoutJson(row: LayoutRow, assetCount?: number) {
     name: row.name,
     icon: row.icon,
     desc: row.desc,
+    category: row.category,
+    singular: row.singular,
     listColumns: JSON.parse(row.list_columns) as string[],
     fields: JSON.parse(row.fields),
     createdAt: row.created_at,
@@ -71,7 +75,7 @@ function checkFields(db: DB, fields: LayoutField[], before: LayoutField[] = []):
   }
 }
 /** Values typed before a field became secret are encrypted along with the change. */
-function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutField[]): void {
+export function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutField[]): void {
   for (const f of fields.filter((f) => f.type === 'secret' && before.some((b) => b.id === f.id && b.type !== 'secret'))) {
     for (const r of all<{ id: string; value: string }>(db, "SELECT id, value FROM asset_fields WHERE field_id = ? AND value <> ''", f.id)) run(db, 'UPDATE asset_fields SET value = ?, html = NULL, href = NULL, expiry_date = NULL WHERE id = ?', encryptSecret(r.value), r.id);
   }
@@ -98,8 +102,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const now = nowIso();
     const pos = (one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
     tx(db, () => {
-      db.prepare('INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, body.name, body.icon || 'circle', body.desc, pos, JSON.stringify(body.listColumns), JSON.stringify(body.fields), now, now, user.name);
+      db.prepare('INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category, singular) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, body.name, body.icon || 'circle', body.desc, pos, JSON.stringify(body.listColumns), JSON.stringify(body.fields), now, now, user.name, body.category ?? '', body.singular ?? '');
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name });
     });
     return rep.code(201).send(layoutJson(getLayout(db, id), 0));
@@ -118,8 +122,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     checkFields(db, body.fields, before);
     tx(db, () => {
       encryptNewSecrets(db, body.fields, before);
-      db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ? WHERE id = ?')
-        .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), id);
+      db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ?, category = COALESCE(?, category), singular = COALESCE(?, singular) WHERE id = ?')
+        .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), body.category ?? null, body.singular ?? null, id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name });
     });
     return layoutJson(getLayout(db, id));

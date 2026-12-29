@@ -24,16 +24,18 @@ interface VaultRow {
 }
 
 const optionalText = z.string().trim().max(2000, 'Keep it under 2000 characters').optional();
+/** Notes of other password managers can be long: recovery codes, keys, instructions. */
+const longText = z.string().trim().max(20_000, 'Keep it under 20,000 characters').optional();
 const optionalUrl = z.string().trim().url('Enter a full URL starting with http:// or https://').max(2000).optional();
 const entrySchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
   username: optionalText,
   password: z.string().max(2000, 'Keep it under 2000 characters').optional(),
   url: z.union([z.literal(''), optionalUrl]).optional(),
-  notes: optionalText,
+  notes: longText,
   folder: z.string().trim().max(120, 'Keep it under 120 characters').optional(),
 });
-const importSchema = z.object({ items: z.array(z.object({ name: z.string().trim().max(200), username: z.string().trim().max(2000).default(''), password: z.string().max(2000).default(''), url: z.string().trim().max(2000).default(''), notes: z.string().trim().max(2000).default(''), folder: z.string().trim().max(120).default('') })).min(1, 'No entries were found').max(5000, 'At most 5000 entries at once') });
+const importSchema = z.object({ items: z.array(z.object({ name: z.string().trim().max(200), username: z.string().trim().max(2000).default(''), password: z.string().max(2000).default(''), url: z.string().trim().max(2000).default(''), notes: z.string().trim().max(20_000).default(''), folder: z.string().trim().max(120).default('') })).min(1, 'No entries were found').max(5000, 'At most 5000 entries at once') });
 /** Other password managers also export "example.com" and "androidapp://…"; what is no web address is kept in the notes. */
 function webAddress(raw: string): { url: string; rest: string } {
   const url = /^https?:\/\//i.test(raw) ? raw : /^[\w-]+(\.[\w-]+)+([:/]\S*)?$/.test(raw) ? `https://${raw}` : '';
@@ -102,18 +104,18 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
     return reply.header('Cache-Control', 'no-store').send({ items: rows.map((r) => ({ folder: r.folder, name: r.name, username: r.username, password: decryptSecret(r.secret), url: r.url, notes: r.notes })) });
   });
 
-  /* An entry that is there already, with the same password, is left out, so a file can be read twice. */
+  /* An entry that is there already, alike in everything, is left out, so a file can be read twice. */
   app.post('/api/vault/import', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
-    const { items } = parse(importSchema, req.body), me = req.user!.id, now = nowIso(), key = (x: { name: string; username: string; url: string }, password: string) => JSON.stringify([x.name, x.username, x.url, password]);
+    const { items } = parse(importSchema, req.body), me = req.user!.id, now = nowIso(), key = (x: { name: string; username: string; url: string; notes: string; folder: string }, password: string) => JSON.stringify([x.name, x.username, x.url, x.notes, x.folder, password]);
     const have = new Set(all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ?', me).map((r) => key(r, decryptSecret(r.secret))));
     let added = 0, same = 0;
     tx(db, () => {
       for (const i of items) {
-        const { url, rest } = webAddress(i.url), row = { name: i.name || (url ? new URL(url).hostname : i.username) || 'Entry', username: i.username, url }, k = key(row, i.password);
+        const { url, rest } = webAddress(i.url), row = { name: i.name || (url ? new URL(url).hostname : i.username) || 'Entry', username: i.username, url, notes: [i.notes, rest].filter(Boolean).join('\n'), folder: i.folder }, k = key(row, i.password);
         if (have.has(k)) { same++; continue; }
         have.add(k); added++;
         db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(newId('vt'), row.name, me, row.username, encryptSecret(i.password), url, [i.notes, rest].filter(Boolean).join('\n'), i.folder, now, now, me);
+          .run(newId('vt'), row.name, me, row.username, encryptSecret(i.password), url, row.notes, row.folder, now, now, me);
       }
       if (added) log(db, req, { action: `imported ${added} entries into`, title: 'My Vault' });
     });

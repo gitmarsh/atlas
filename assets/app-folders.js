@@ -46,15 +46,16 @@
     Object.keys(HEAD).forEach(function (k) { HEAD[k].some(function (h) { var i = head.indexOf(h); if (i >= 0) at[k] = i; return i >= 0; }); });
     if (at.password === undefined && at.username === undefined) return { items: [], error: 'There is no column called “password” or “username”' };
     var items = rows.slice(1).map(function (r) { var o = {}; Object.keys(at).forEach(function (k) { o[k] = k === 'password' ? r[at[k]] || '' : (r[at[k]] || '').trim(); }); return o; }).filter(function (o) { return o.name || o.username || o.password; });
-    items.forEach(function (o) { if (!o.name) o.name = ''; o.name = o.name.slice(0, 200); if (o.folder) o.folder = o.folder.slice(0, 120); if (o.notes) o.notes = o.notes.slice(0, 2000); });
-    return { items: items, error: items.length ? '' : 'No entries were found' };
+    var MAX = { name: 200, username: 2000, password: 2000, url: 2000, notes: 20000, folder: 120 }, long = [];
+    items.forEach(function (o) { if (!o.name) o.name = ''; Object.keys(MAX).forEach(function (k) { if ((o[k] || '').length > MAX[k]) long.push('“' + (o.name || o.username).slice(0, 40) + '”: ' + k + ' is longer than ' + MAX[k].toLocaleString() + ' characters'); }); });
+    return { items: items, error: !items.length ? 'No entries were found' : long.length ? 'Shorten these first, nothing was imported. ' + long.slice(0, 5).join('; ') + (long.length > 5 ? ' and ' + (long.length - 5) + ' more' : '') : '' };
   };
   function importForm() {
     A.modal({ title: 'Import into My Vault', submit: 'Import', body: '<p>Choose a CSV file. Exports of Bitwarden, 1Password, LastPass, KeePass, Chrome, Firefox and Safari work as they are.</p><label class="field"><span>File</span><input type="file" id="vault-file" accept=".csv,text/csv" required></label><p class="note">Columns: name, username, password, url, notes, folder. Entries you already have are left out. The file holds readable passwords, so delete it afterwards.</p>',
       onSubmit: function () {
         var f = document.getElementById('vault-file').files[0]; if (!f) return false;
         f.text().then(function (text) {
-          var r = F.read(text); if (r.error) { A.toast(r.error); return; }
+          var r = F.read(text); if (r.error) { A.showErrors({ message: r.error }); return; }
           return Api.try(Api.post('/api/vault/import', { items: r.items }), null).then(function (x) { if (!x) return; A.closeModal(); A.toast(x.added + ' added' + (x.same ? ', ' + x.same + ' were there already' : '')); return A.loadRemote().then(function () { A.render(); }); });
         });
         return false;

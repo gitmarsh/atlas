@@ -114,6 +114,25 @@ describe('ninjaone devices', () => {
     expect(values(await asset('App server')).Location).toBe('HQ'); // cleared: NinjaOne fills it again; the typed name stays
   });
 
+  it('leaves a typed value alone even after NinjaOne reported the same for a while', async () => {
+    await sync(); await map(); await sync();
+    const a = await asset('SRV-APP01');
+    await edit(a.id, 'computer-assets', { Memory: '96 GB' });
+    for (const gb of [64, 96, 128]) { Object.assign(api.devices[0]!, { memory: { capacity: gb * GB } }); await sync(); expect(values(await asset('SRV-APP01')).Memory).toBe('96 GB'); }
+  });
+
+  it('cuts the ties to the old client when its organization is mapped to another one', async () => {
+    await sync(); await map(); await sync();
+    const a = await asset('SRV-APP01'), to = (await call('POST', '/api/companies', { name: 'Globex' })).body.id;
+    const p = (await call('POST', '/api/companies/exampleco/passwords', { name: 'Local admin', password: 'x', assetId: a.id })).body.id;
+    t.db.prepare("INSERT INTO portal_records (record_type, record_id) VALUES ('asset', ?)").run(a.id);
+    t.db.prepare("INSERT INTO rack_units (rack_id, unit, asset_id) VALUES ('ba17d9eddc78', 20, ?)").run(a.id);
+    await map({ companyId: to }); await sync();
+    expect((await asset('SRV-APP01')).company).toBe(to);
+    expect((await call('GET', `/api/passwords/${p}`)).body.assetId).toBeNull();
+    expect(t.db.prepare('SELECT (SELECT COUNT(*) FROM portal_records) + (SELECT COUNT(*) FROM rack_units WHERE asset_id = ?) AS n').get(a.id)).toEqual({ n: 0 });
+  });
+
   it('does not stamp an asset as updated for a new last user or free space', async () => {
     await sync(); await map(); await sync();
     const before = await asset('SRV-APP01');

@@ -30,6 +30,8 @@ async function loadCollectors(): Promise<Collector[]> {
   return out;
 }
 
+const ownPrefs = (db: DB, userId: string) => JSON.parse(one<{ prefs: string }>(db, 'SELECT prefs FROM users WHERE id = ?', userId)?.prefs || '{}') as Record<string, unknown>;
+
 /** Collections the foundation owns: user, instance, settings, prefs, flag types, flags, favorites, recents, activity, integrations. */
 const shared: Collector = (db, user) => {
   const userId = user.id, visible = recordFilter(db, user);
@@ -42,7 +44,8 @@ const shared: Collector = (db, user) => {
     passwordAccess: passwordAccess(db, user).clients,
     instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },
-    prefs: { theme: 'dark', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] } },
+    prefs: { theme: 'dark', cols: {}, collapsed: {}, visits: {}, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] }, ...ownPrefs(db, userId) },
+    prefsSaved: Object.keys(ownPrefs(db, userId)).length > 0,
     flagTypes: all(db, 'SELECT id, name, color FROM flag_types ORDER BY position'),
     flags: all<{ id: string; record_type: string; record_id: string; flag_type_id: string; description: string; created_by: string | null; created_at: string }>(db, 'SELECT * FROM flags ORDER BY created_at DESC')
       .filter((f) => visible(f.record_type, f.record_id))

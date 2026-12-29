@@ -71,7 +71,7 @@
       body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', sent.username || p.username) +
         A.pw.generator(p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet', sent.password) + A.pw.otpField(p, sent.otp) +
         A.field('URL', 'url', sent.url || p.url) +
-        folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>',
+        folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' + (p.synced.clients > 1 ? W(' <strong>It is one login for ' + p.synced.clients + ' clients, and changes for all of them.</strong>') : '') : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim(), assetId: d.assetId || null };
@@ -80,7 +80,7 @@
         if (d.target) { var t = JSON.parse(d.target); body.target = { integrationId: t[0], kind: t[1], id: t[2] }; }
         if (d.target || p.synced) A.toast('Saving to Bitwarden…');
         Api.try(n ? Api.post('/api/companies/' + encodeURIComponent(cid) + '/passwords', body) : Api.put('/api/passwords/' + encodeURIComponent(p.id), body), n ? 'Password created' : 'Password saved')
-              .then(function (r) { if (!r) return; A.closeModal(); if (n && A.oneMore(function () { passwordForm(null, cid); })) return; upsert('passwords', passwordRow(r)); A.render(); if (done) done(); });
+              .then(function (r) { if (!r) return; UI.reveal[r.id] = false; A.forgetPassword(r.id); A.closeModal(); upsert('passwords', passwordRow(r)); if (n && A.oneMore(function () { passwordForm(null, cid); })) return; if (n && !done) { go('#/passwords/' + r.id); return; } A.render(); if (done) done(); });
         return false; /* the dialog closes once the server has answered */
       } });
   }
@@ -126,15 +126,7 @@
       return false;
     } });
   }
-  function deleteRecord(type, id) {
-    var i = A.info(type, id); if (!i) return;
-    var back = parentHash(type, i.rec), link = i.rec.synced;
-    if (link && !link.writable) { A.toast('This password is managed in Bitwarden. Delete it there'); return; }
-    A.confirm('Permanent delete', 'Delete “' + i.name + '”? ' + (link ? 'It also moves to the trash in Bitwarden (' + link.name + ').' : 'This removes it from the server.'), 'Delete', function () {
-      Api.try(Api.del((type === 'password' ? '/api/passwords/' : type === 'article' ? '/api/articles/' : '/api/processes/') + encodeURIComponent(id)), 'Deleted')
-        .then(function (r) { if (!r) return; drop(type === 'password' ? 'passwords' : type === 'article' ? 'articles' : 'processes', id); go(back); });
-    });
-  }
+  function deleteRecord(type, id) { var i = A.info(type, id); if (i) A.askDelete(type, [id], parentHash(type, i.rec)); }
   function archiveArticles(ids, archived) {
     Api.try(Promise.all(ids.map(function (id) { return Api.post('/api/articles/' + encodeURIComponent(id) + '/archive', { archived: archived }); })), ids.length + (archived ? ' archived' : ' restored'))
       .then(function (rows) {
@@ -180,15 +172,16 @@
       case 'kbf-rename': renameFolder(d('company'), d('key')); break;
       case 'run-del':
         var run = A.find(A.db.runs, d('id')); if (!run) break;
-        Api.try(Api.del('/api/processes/' + encodeURIComponent(run.process) + '/runs/' + encodeURIComponent(run.id)), 'Run deleted').then(function (r) {
-          if (!r) return; drop('runs', run.id); p = A.find(A.db.processes, run.process); if (p) syncProcess(p); A.render();
+        p = A.find(A.db.processes, run.process); var ticked = Object.keys(run.done || {}).filter(function (k) { return run.done[k]; }).length;
+        A.confirm('Delete this run', 'Delete the run started ' + A.date(run.started, true) + ' by ' + run.by + '? ' + (ticked ? 'Its ' + ticked + (ticked === 1 ? ' ticked step goes' : ' ticked steps go') + ' with it.' : 'Nothing in it is ticked yet.') + ' This cannot be undone.', 'Delete', function () {
+          Api.try(Api.del('/api/processes/' + encodeURIComponent(run.process) + '/runs/' + encodeURIComponent(run.id)), 'Run deleted').then(function (r) { if (!r) return; drop('runs', run.id); if (p) syncProcess(p); A.render(); });
         });
         break;
       case 'reveal':
         var id = d('id');
         if (UI.reveal[id]) { UI.reveal[id] = false; delete revealed[id]; A.render(); break; }
         var pw = A.find(A.db.passwords, id); if (!pw) break;
-        if (!pw.hasPassword) { A.toast('No password is stored for this record'); break; }
+        if (!pw.hasPassword) { A.toast('No password is stored for this record', true); break; }
         Api.try(Api.get('/api/passwords/' + encodeURIComponent(id) + '/reveal'), null).then(function (r) { if (!r) return; revealed[id] = r.password || ''; UI.reveal[id] = true; A.pw.revealed(id); A.render(); });
         break;
     }
@@ -219,7 +212,7 @@
       else if (act === 'restore-articles') { e.stopPropagation(); e.preventDefault(); archiveArticles(ids, false); }
       else if (act === 'del-vault' && ids.length) {
         e.stopPropagation(); e.preventDefault();
-        A.confirm('Delete ' + ids.length + ' selected', 'This removes the selected entries from the server.', 'Delete', function () { deleteVault(ids); });
+        A.confirm('Delete ' + ids.length + (ids.length === 1 ? ' entry' : ' entries'), 'Delete ' + ids.slice(0, 8).map(function (id) { var v = A.find(A.db.vault, id); return '“' + (v ? v.name : '') + '”'; }).join(', ') + (ids.length > 8 ? ' and ' + (ids.length - 8) + ' more' : '') + ' for good? This cannot be undone.', 'Delete', function () { deleteVault(ids); });
       }
       return;
     }

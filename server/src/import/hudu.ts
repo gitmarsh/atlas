@@ -3,6 +3,7 @@
    and left as it is, so the import can be stopped, run again, or run while people work. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type FieldType, type LayoutField } from '../lib/asset-fields.js';
+import { encryptNewSecrets } from '../routes/asset-layouts.routes.js';
 import { cleanName, isImage, keepInlineImages, sniff, storeBytes } from '../lib/files.js';
 import { logActivity, RECORD_TABLES, type RecordType } from '../records.js';
 import { contains, ipNumber, parseCidr } from '../slices/cidr.js';
@@ -16,6 +17,8 @@ export interface HuduOptions { url: string; key: string; files: boolean; by: { i
 class Stopped extends Error {}
 const PAGE = 50, MIN_REST = 250, MAX_REST = 10_000, MAX_FILE = 30 * 1024 * 1024;
 
+/** Passwords and confidential values exactly as they are: a space at the end belongs to them. */
+const exact = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 const stamp = (v: unknown, fallback: string) => { const t = Date.parse(text(v)); return Number.isNaN(t) ? fallback : new Date(t).toISOString(); };
 /** Hudu sends descriptions of tasks in base64. Text that is not is left alone. */
@@ -29,6 +32,7 @@ export class HuduImport {
   readonly progress: Progress = { step: '', counts: {}, notes: [] };
   private origin: string;
   private source: string;
+  private confidential = new Set<string>();
   private left = new Map<string, { n: number; example: string }>();
   constructor(private db: DB, private o: HuduOptions, private stopped: () => boolean = () => false, private rest: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
     const u = new URL(o.url); this.origin = u.origin; this.source = u.host;
@@ -157,6 +161,15 @@ export class HuduImport {
           field = { id: newId('fld'), label, section, type, ...(listId ? { listId } : {}), wide: type === 'rich' || type === 'textarea', expiry: type === 'date' && f.expiration === true };
           fields.push(field); changed = true;
         }
+        if (HuduImport.TYPES[kind] === 'secret') {
+          this.confidential.add(field.id);
+          // Never the other way round: a field that is confidential in Hudu becomes secret here, with what it holds already.
+          if (field.type !== 'secret' && field.type !== 'asset') {
+            const before = [{ ...field }]; Object.assign(field, { type: 'secret', wide: false, expiry: false }); delete field.listId;
+            encryptNewSecrets(this.db, [field], before); changed = true;
+            this.progress.notes.push(`“${label}” in ${name} is a secret field now, because it is confidential in Hudu`);
+          }
+        }
         this.link('field', f.id, field.id);
       }
       const id = mine?.id ?? newId('lay'), now = nowIso();
@@ -209,6 +222,7 @@ export class HuduImport {
       for (const v of (a.fields ?? []) as Row[]) {
         const field = fields.find((f) => same(f.label, text(v.label)));
         if (!field || v.value === null || v.value === '' || v.value === undefined) continue;
+        if (this.confidential.has(field.id) && field.type !== 'secret') { this.skip('confidential values whose field in Atlas is a link to an asset', `${name}: ${field.label}`); continue; }
         if (field.type === 'asset') { const ids = this.tagged(v.value); if (ids.length) links.push({ field: field.id, ids }); if (ids.length > 1) this.skip('a field with several linked assets keeps the first', `${name}: ${field.label}`); continue; }
         values.set(field.id, await this.value(field, v.value));
       }
@@ -233,7 +247,7 @@ export class HuduImport {
   }
   private tagged(v: unknown): string[] { try { const list = typeof v === 'string' ? JSON.parse(v) : v; return (Array.isArray(list) ? list : [list]).map((x: Row) => String(x?.id ?? x)).filter(Boolean); } catch { return []; } }
   private async value(field: LayoutField, raw: unknown): Promise<{ value: string; html: string | null }> {
-    if (field.type === 'secret') return { value: encryptSecret(text(raw)), html: null };
+    if (field.type === 'secret') return { value: encryptSecret(exact(raw)), html: null };
     if (field.type === 'list') {
       const ids = /^\{.*"list_ids"/.test(text(raw)) ? ((JSON.parse(text(raw)) as { list_ids: unknown[] }).list_ids ?? []) : (raw as Row)?.list_ids;
       if (Array.isArray(ids)) return { value: ids.map((i) => this.local('list_item', i) ?? '').filter(Boolean).join(', '), html: null };
@@ -256,7 +270,7 @@ export class HuduImport {
         if (!mine) {
           const asset = p.passwordable_type === 'Asset' ? this.local('asset', p.passwordable_id) : undefined, url = [text(p.login_url), text(p.url)].find((u) => /^https?:\/\//.test(u) && !u.startsWith(this.origin)) ?? '', otp = text(p.otp_secret);
           run(this.db, 'INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, folder, otp, password_changed_at, created_at, updated_at, created_by, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            id, client, name, text(p.username), encryptSecret(text(p.password)), url, plainText(text(p.description)), asset && one(this.db, 'SELECT id FROM assets WHERE id = ? AND company_id = ?', asset, client) ? asset : null, text(p.password_folder_name), otp && parseOtp(otp) ? encryptSecret(otp) : '', stamp(p.updated_at, nowIso()), stamp(p.created_at, nowIso()), stamp(p.updated_at, nowIso()), this.o.by.id, p.archived ? nowIso() : null);
+            id, client, name, text(p.username), encryptSecret(exact(p.password)), url, plainText(text(p.description)), asset && one(this.db, 'SELECT id FROM assets WHERE id = ? AND company_id = ?', asset, client) ? asset : null, text(p.password_folder_name), otp && parseOtp(otp) ? encryptSecret(otp) : '', stamp(p.updated_at, nowIso()), stamp(p.created_at, nowIso()), stamp(p.updated_at, nowIso()), this.o.by.id, p.archived ? nowIso() : null);
           if (otp && !parseOtp(otp)) this.skip('one-time password keys that are not valid', name);
           if (p.in_portal === true) run(this.db, "INSERT OR IGNORE INTO portal_records (record_type, record_id) VALUES ('password', ?)", id);
           this.added('Passwords');

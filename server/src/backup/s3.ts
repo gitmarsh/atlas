@@ -44,9 +44,17 @@ export async function putText(t: S3Target, key: string, text: string): Promise<v
   await call(t, 'PUT', urlOf(t, key), sha(body), { stream: Readable.from([body]), size: body.length });
 }
 export const remove = (t: S3Target, key: string) => call(t, 'DELETE', urlOf(t, key));
-/** Names under a prefix, up to a thousand, in alphabetical order. */
+/** Names under a prefix, in alphabetical order. The storage hands them out in pages of a thousand. */
 export async function list(t: S3Target, prefix: string): Promise<string[]> {
-  const url = urlOf(t, '');
-  url.searchParams.set('list-type', '2'); url.searchParams.set('prefix', prefix);
-  return [...(await call(t, 'GET', url)).matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]!.replace(/&amp;/g, '&'));
+  const names: string[] = [];
+  for (let next: string | undefined = ''; next !== undefined;) {
+    const url = urlOf(t, '');
+    url.searchParams.set('list-type', '2'); url.searchParams.set('prefix', prefix);
+    if (next) url.searchParams.set('continuation-token', next);
+    const page = await call(t, 'GET', url), text = (v: string) => v.replace(/&amp;/g, '&').replace(/&#x2B;/gi, '+');
+    names.push(...[...page.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => text(m[1]!)));
+    const token = /<IsTruncated>true<\/IsTruncated>/.test(page) ? /<NextContinuationToken>([^<]+)</.exec(page)?.[1] : undefined;
+    next = token && text(token) !== next ? text(token) : undefined;
+  }
+  return names;
 }

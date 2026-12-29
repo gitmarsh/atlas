@@ -60,13 +60,6 @@ function load(db: RequestContext['db'], id: string): RackRow {
   return row;
 }
 
-function sameCompany(db: RequestContext['db'], rack: RackRow, assetId: string) {
-  // Only enforced once assets exist; the asset's company must match the rack's.
-  const row = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assets'").get();
-  if (!row) return;
-  const c = db.prepare('SELECT company_id FROM assets WHERE id = ?').get(assetId) as { company_id: string | null } | undefined;
-  if (c && c.company_id !== rack.company_id) throw ApiError.badRequest('Validation failed', { units: 'The asset belongs to another company' });
-}
 
 const racks: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
   const { db } = ctx;
@@ -144,9 +137,8 @@ const racks: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
       if (!!value.assetId === !!value.label) {
         throw ApiError.badRequest('Validation failed', { units: `Unit ${key} needs either an assetId or a label` });
       }
-      requireAsset(db, value.assetId ?? null);
+      requireAsset(db, value.assetId ?? null, row.company_id);
       if (value.assetId) {
-        sameCompany(db, row, value.assetId);
         const other = db.prepare('SELECT rack_id FROM rack_units WHERE asset_id = ? AND rack_id <> ?').get(value.assetId, row.id) as { rack_id: string } | undefined;
         if (other) throw conflict('This asset is already mounted in another rack');
       }

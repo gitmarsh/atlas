@@ -27,7 +27,7 @@
 .auth .field input:-webkit-autofill { -webkit-text-fill-color: #f1f5fa; caret-color: #f1f5fa; transition: background-color 99999s; }
 
 .auth .btn--primary { height: 49px; margin-top: 10px; border: 0; border-radius: 10px; color: #fff; font: inherit; font-size: 16.5px; font-weight: 600; letter-spacing: .02em;
-  background: radial-gradient(38% 2px at 50% 0, #fff1d2, rgba(255,170,80,0)), radial-gradient(38% 2px at 50% 100%, #ffe6b8, rgba(255,170,80,0)), linear-gradient(90deg, #a12b0a, #ad3610 17%, #bc4819 34%, #ca6828 60%, #d78b3e 77%, #e4b16c);
+  background: radial-gradient(38% 2px at 50% 0, #fff1d2, rgba(255,170,80,0)), radial-gradient(38% 2px at 50% 100%, #ffe6b8, rgba(255,170,80,0)), linear-gradient(90deg, #a12b0a, #ad3610 17%, #b34216 40%, #b4521b 66%, #c9782f 84%, #dfa65c);
   box-shadow: 0 0 18px rgba(232,112,34,.24), inset 0 0 0 1px rgba(255,170,104,.5); }
 .auth .btn--primary:hover { filter: brightness(1.08); }
 .auth .btn--primary:focus-visible { outline: 2px solid #9be6fb; outline-offset: 3px; }

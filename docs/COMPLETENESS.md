@@ -31,7 +31,7 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Secure notes
 
 ## 5. Everyday work
-- [x] Archive and restore for every record type (Museum)
+- [x] Archive and restore for every record type (Hudu's Museum, here: Archived)
 - [x] Move a record to another client
 - [x] Runs with an assignee and a due date; My Tasks
 - [x] Gold Standards, Leaderboard, Documentation Quality

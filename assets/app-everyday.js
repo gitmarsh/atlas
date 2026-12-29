@@ -1,4 +1,4 @@
-/* Archive (Museum), moving records, gold standards, documentation quality, leaderboard, my tasks and planned runs,
+/* The archive, moving records, gold standards, documentation quality, leaderboard, my tasks and planned runs,
    creating several records in a row. Server only. */
 (function () {
   'use strict';
@@ -44,7 +44,7 @@
     var m = /^archive:(\w+)$/.exec(act); if (m) { archive(ids.map(function (i) { return { type: m[1], id: i }; }), true, ids.length + ' archived'); return; }
     return bulk0 && bulk0(act, ids);
   };
-  /* Matches for the search when "Museum" is on. */
+  /* Archived records that match a search. */
   A.searchMuseum = function (q) {
     q = q.trim().toLowerCase(); if (!q) return [];
     return A.db.companies.reduce(function (out, c) { return out.concat(kept(c)); }, []).filter(function (m) { return m.name.toLowerCase().indexOf(q) >= 0; }).map(function (m) { var c = A.company(m.company); return { icon: 'folder', name: m.name, companyName: KIND[m.type] + (c ? ' · ' + c.name : ''), href: '#/c/' + m.company + '?museum' }; });
@@ -184,7 +184,7 @@
   A.extraClick = function (act, el, e) {
     var d = function (k) { return el.getAttribute('data-' + k); }, x;
     if (A.remote) switch (act) {
-      case 'rec-archive': x = rec(d('type'), d('id')); if (!x) return; A.confirm('Archive ' + x.name, 'Move “' + x.name + '” to the Museum? It disappears from lists and searches, and can be restored at any time.', 'Archive', function () { var c = d('type') === 'company' ? '#/c' : x.company ? '#/c/' + x.company : '#/kba'; location.hash = c; archive([{ type: d('type'), id: d('id') }], true, 'Archived ' + x.name); }); return;
+      case 'rec-archive': x = rec(d('type'), d('id')); if (!x) return; A.confirm('Archive ' + x.name, 'Move “' + x.name + '” to the archive? It disappears from lists and searches, and can be restored at any time.', 'Archive', function () { var c = d('type') === 'company' ? '#/c' : x.company ? '#/c/' + x.company : '#/kba'; location.hash = c; archive([{ type: d('type'), id: d('id') }], true, 'Archived ' + x.name); }); return;
       case 'museum-one': archive([{ type: d('type'), id: d('id') }], false, 'Restored'); return;
       case 'rec-move': moveForm(d('type'), d('id')); return;
       case 'rec-portal': x = !A.inPortal(d('type'), d('id')); var put = function () { Api.try(Api.put('/api/records/' + d('type') + '/' + enc(d('id')) + '/portal', { on: x }), x ? 'Shown in the portal now' : 'Hidden from the portal').then(function (r) { if (r) { A.closeModal(); reload(); } }); }; if (x && d('type') === 'password') A.confirm('Show in the client portal', W('Everybody of this client with a portal account will be able to read this password.'), 'Show it', put); else put(); return;

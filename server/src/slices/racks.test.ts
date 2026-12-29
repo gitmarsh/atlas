@@ -55,7 +55,7 @@ describe('racks', () => {
     const replaced = await put(t, `/api/racks/${rackB}/units`, { units: { '1': { assetId: 'new-server' } } });
     expect(replaced.json().units).toEqual({ '1': { assetId: 'new-server' } });
     const wrongCompany = await put(t, `/api/racks/${rackB}/units`, { units: { '2': { assetId: 'other-server' } } });
-    expect(wrongCompany.statusCode).toBe(400);
+    expect(wrongCompany.statusCode).toBe(404);
 
     for (const units of [{ '25': { label: 'x' } }, { '0': { label: 'x' } }, { '3': { assetId: 'a', label: 'b' } }, { '3': {} }]) {
       const r = await put(t, `/api/racks/${rackB}/units`, { units });
