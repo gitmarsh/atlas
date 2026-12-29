@@ -24,10 +24,16 @@ describe('secret encryption', () => {
     expect(a).not.toBe(b);
     process.env.ATLAS_SECRET = 'another-secret';
     resetSecretKey();
-    expect(decryptSecret(a)).toBe('');
-    expect(decryptSecret(encryptSecret('same'))).toBe('same');
+    // Saved before a secret was set: still readable, so setting one loses nothing.
+    expect(decryptSecret(a)).toBe('same');
+    const own = encryptSecret('same');
+    expect(decryptSecret(own)).toBe('same');
+    process.env.ATLAS_SECRET = 'a-third-secret';
+    resetSecretKey();
+    expect(decryptSecret(own)).toBe('');
     delete process.env.ATLAS_SECRET;
     resetSecretKey();
+    expect(decryptSecret(own)).toBe('');
     expect(decryptSecret(a)).toBe('same');
   });
 });

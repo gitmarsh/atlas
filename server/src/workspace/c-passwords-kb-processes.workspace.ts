@@ -2,6 +2,7 @@
    prototype's App.db shape (see assets/data.js and syncProcess in app-more.js). Secrets are never included. */
 import type { DB } from '../db.js';
 import type { Collections } from './registry.js';
+import { linkJson, passwordTargets } from '../integrations/password-sync.js';
 import { creatorName } from '../slices/shared.js';
 import { parseCidr, firstFree, utilization } from '../slices/cidr.js';
 
@@ -54,6 +55,7 @@ export default function collect(db: DB, userId: string): Collections {
       notes: p.notes,
       asset: p.asset_id ?? undefined,
       hasPassword: p.secret !== '',
+      synced: linkJson(db, p.id),
       created: p.created_at,
       updated: p.updated_at,
       createdBy: creator(p.created_by),
@@ -133,5 +135,5 @@ export default function collect(db: DB, userId: string): Collections {
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, units: map, utilization: Math.round((units.length / k.height) * 100) + '%', power: '0%', draw: '0%' };
   });
 
-  return { passwords, vault, articles, processes, runs, websites, networks, vlans, racks };
+  return { passwords, passwordTargets: passwordTargets(db), vault, articles, processes, runs, websites, networks, vlans, racks };
 }

@@ -7,6 +7,9 @@ import { all, one, run as sqlRun, tx, newId, nowIso, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { requireAdmin } from '../identity/shared.js';
+import { forgetVault } from '../integrations/bitwarden-cli.js';
+import { mapSources, sourcesJson } from '../integrations/password-sync.js';
+import { runSyncs } from '../integrations/sync.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
 import {
   adapterFor, contextFor, encryptCredentials, integrationJson, missingCredentials, nextRun, runJson,
@@ -114,6 +117,7 @@ const integrations: RoutePlugin = (app, ctx) => {
       db.prepare('DELETE FROM integrations WHERE id = ?').run(id);
       logActivity(db, { actorUserId: req.user!.id, action: 'deleted integration', title: existing.name });
     });
+    forgetVault(id);
     return { ok: true };
   });
 
@@ -142,49 +146,18 @@ const integrations: RoutePlugin = (app, ctx) => {
   app.post('/api/admin/integrations/:id/sync', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
     const body = parse(z.object({ sync: z.string().optional() }), req.body ?? {});
-    const provider = PROVIDERS.find((p) => p.code === row.provider);
-    if (!provider) throw ApiError.badRequest(`Unknown provider "${row.provider}"`);
-    const syncs = body.sync ? provider.syncs.filter((s) => s.key === body.sync) : provider.syncs;
-    if (!syncs.length) throw ApiError.badRequest('Unknown sync', { sync: 'No such sync for this provider' });
-    const missing = missingCredentials(row.provider, contextFor(row).credentials);
-    if (missing.length) throw ApiError.badRequest(`Missing credentials: ${missing.join(', ')}`, { credentials: missing.join(', ') });
-    if (row.status === 'paused') throw ApiError.badRequest('Integration is paused');
+    return { runs: await runSyncs(db, row, req.user!.id, body.sync) };
+  });
 
-    const adapter = adapterFor(row.provider);
-    const context = contextFor(row);
-    const results: Record<string, unknown>[] = [];
-    for (const s of syncs) {
-      const runId = newId('run');
-      const started = nowIso();
-      db.prepare('INSERT INTO integration_runs (id, integration_id, started_at, status, sync) VALUES (?, ?, ?, ?, ?)').run(runId, row.id, started, 'running', s.key);
-      let status = 'ok', error: string | null = null, fetched = 0, upserted = 0;
-      try {
-        const objects = await adapter.pull({ ...context, only: s.key }, s.key);
-        fetched = objects.length;
-        tx(db, () => {
-          const seen = nowIso();
-          for (const o of objects) {
-            upserted += sqlRun(db,
-              `INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
-               VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
-               ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`,
-              newId('obj'), row.id, o.kind, o.externalId, o.name, JSON.stringify(o.data), seen, seen);
-          }
-          db.prepare('UPDATE integration_runs SET finished_at = ?, status = ?, fetched = ?, upserted = ?, error = NULL WHERE id = ?').run(nowIso(), 'ok', fetched, upserted, runId);
-        });
-      } catch (e) {
-        status = 'error';
-        error = e instanceof Error ? e.message : String(e);
-        db.prepare('UPDATE integration_runs SET finished_at = ?, status = ?, error = ? WHERE id = ?').run(nowIso(), 'error', error, runId);
-      }
-      results.push(runJson({ id: runId, sync: s.key, status, started_at: started, finished_at: nowIso(), fetched, upserted, error }));
-    }
-    // One failed sync marks the connection, even when a later sync of the same run worked.
-    const failure = results.find((r) => r.status === 'error');
-    const after = { ...row, status: failure ? 'error' : 'active', last_run_at: nowIso() };
-    db.prepare('UPDATE integrations SET last_run_at = ?, last_error = ?, status = ?, next_run = ? WHERE id = ?').run(after.last_run_at, failure ? String(failure.error) : null, after.status, nextRun(after), row.id);
-    logActivity(db, { actorUserId: req.user!.id, action: 'ran integration', title: row.name });
-    return { runs: results };
+  /* Bitwarden collections and folders, and the client each belongs to. */
+  app.get('/api/admin/integrations/:id/sources', async (req) => ({ items: sourcesJson(db, getRow(db, (req.params as { id: string }).id).id) }));
+
+  app.put('/api/admin/integrations/:id/sources', async (req) => {
+    const row = getRow(db, (req.params as { id: string }).id);
+    const body = parse(z.object({ items: z.array(z.object({ kind: z.enum(['collection', 'folder']), id: z.string(), companyId: z.string().min(1).nullable() })).max(5000) }), req.body);
+    mapSources(db, row.id, body.items);
+    logActivity(db, { actorUserId: req.user!.id, action: 'changed the client mapping of', title: row.name });
+    return { items: sourcesJson(db, row.id) };
   });
 
   app.get('/api/admin/integrations/:id/objects', async (req) => {

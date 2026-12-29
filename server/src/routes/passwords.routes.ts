@@ -6,6 +6,7 @@ import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, type DB, all, one } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
+import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, pushEdit, type Fields } from '../integrations/password-sync.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { assetName as assetLabel, companyName, creatorName, log, meta, requireAsset, requireCompany, params, query } from '../slices/shared.js';
 
@@ -31,10 +32,12 @@ const createSchema = z.object({
   username: optionalText,
   password: z.string().max(2000, 'Keep it under 2000 characters').optional(),
   url: z.union([z.literal(''), optionalUrl]).optional(),
-  notes: optionalText,
+  notes: z.string().trim().max(10000, 'Keep it under 10000 characters').optional(),
   assetId: z.string().trim().min(1).nullable().optional(),
+  /** Create the login in Bitwarden too: one of GET /api/password-targets. */
+  target: z.object({ integrationId: z.string(), kind: z.enum(['collection', 'folder']), id: z.string() }).nullable().optional(),
 });
-const updateSchema = createSchema.partial();
+const updateSchema = createSchema.omit({ target: true }).partial();
 
 function present(db: DB, r: PasswordRow) {
   return {
@@ -47,6 +50,7 @@ function present(db: DB, r: PasswordRow) {
     assetId: r.asset_id,
     assetName: r.asset_id ? assetLabel(db, r.asset_id) : null,
     hasPassword: r.secret !== '',
+    synced: linkJson(db, r.id),
     ...meta(r, creatorName(db, r.created_by)),
   };
 }
@@ -71,12 +75,22 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     return { items: rows.map((r) => ({ ...present(db, r), companyName: companyName(db, r.company_id) ?? '' })) };
   });
 
+  app.get('/api/password-targets', async () => ({ items: passwordTargets(db) }));
+
   app.get('/api/passwords/:id', async (req) => present(db, load(db, params(req).id)));
 
   app.post('/api/companies/:cid/passwords', async (req, reply) => {
     const company = requireCompany(db, params(req).cid);
     const body = parse(createSchema, req.body);
     requireAsset(db, body.assetId ?? null);
+    if (body.target) {
+      const id = await pushCreate(db, company.id, body.target, { name: body.name, username: body.username ?? '', password: body.password ?? '', url: body.url ?? '', notes: body.notes ?? '' });
+      tx(db, () => {
+        db.prepare('UPDATE passwords SET asset_id = ?, created_by = ? WHERE id = ?').run(body.assetId ?? null, req.user!.id, id);
+        log(db, req, { action: 'created', title: body.name, record: { type: 'password', id }, companyId: company.id });
+      });
+      return reply.code(201).send(present(db, load(db, id)));
+    }
     const id = newId('pw');
     const now = nowIso();
     const row: PasswordRow = {
@@ -102,8 +116,16 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
 
   app.put('/api/passwords/:id', async (req) => {
     const body = parse(updateSchema, req.body);
-    const row = load(db, params(req).id);
+    let row = load(db, params(req).id);
     requireAsset(db, body.assetId ?? null);
+    const link = linkOf(db, row.id);
+    if (link) {
+      // The parent asset is Atlas's own; everything else belongs to Bitwarden, and only real changes go there.
+      const now: Fields = { name: row.name, username: row.username, password: decryptSecret(row.secret), url: row.url, notes: row.notes };
+      const change = Object.fromEntries((Object.keys(now) as (keyof Fields)[]).filter((k) => body[k] !== undefined && body[k] !== now[k]).map((k) => [k, body[k]])) as Partial<Fields>;
+      if (Object.keys(change).length) { await pushEdit(db, row.id, link, change); row = load(db, row.id); }
+      for (const k of Object.keys(now) as (keyof Fields)[]) delete body[k];
+    }
     if (body.assetId === undefined) body.assetId = row.asset_id;
     const next: PasswordRow = {
       ...row,
@@ -125,6 +147,8 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
 
   app.delete('/api/passwords/:id', async (req) => {
     const row = load(db, params(req).id);
+    const link = linkOf(db, row.id);
+    if (link) await pushDelete(db, link);
     tx(db, () => {
       db.prepare('DELETE FROM passwords WHERE id = ?').run(row.id);
       removeRecordMeta(db, 'password', row.id);

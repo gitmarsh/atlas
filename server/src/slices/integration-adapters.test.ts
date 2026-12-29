@@ -15,7 +15,7 @@ function stub(answer: (c: Call) => unknown): Call[] {
   });
   return calls;
 }
-const ctx = (code: string, credentials: Record<string, string>, baseUrl?: string) => ({ provider: code, baseUrl: baseUrl ?? PROVIDERS.find((p) => p.code === code)!.baseUrl, config: {}, credentials });
+const ctx = (code: string, credentials: Record<string, string>, baseUrl?: string) => ({ id: 'int-test', provider: code, baseUrl: baseUrl ?? PROVIDERS.find((p) => p.code === code)!.baseUrl, config: {}, credentials });
 const pull = async (c: ReturnType<typeof ctx>, key: string) => (await ADAPTERS[c.provider]!.pull(c, key)).map((o) => [o.kind, o.externalId, o.name]);
 const app = (id: string) => ({ clientId: id, clientSecret: 's' });
 
@@ -25,7 +25,7 @@ describe('integration adapters', () => {
   it('sends credentials to the vendors own hosts only', () => {
     expect(Object.fromEntries(PROVIDERS.map((p) => [p.code, new URL(p.baseUrl).host]))).toEqual({
       'datto-bcdr': 'api.datto.com', 'slide-bcdr': 'api.slide.tech', meraki: 'api.meraki.com', 'microsoft-365': 'graph.microsoft.com',
-      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'api.bitwarden.com',
+      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'vault.bitwarden.com',
     });
   });
 
@@ -63,17 +63,6 @@ describe('integration adapters', () => {
     const calls = stub(({ url }) => (url.pathname === '/ws/oauth/token' ? { access_token: 't' } : url.pathname === '/v2/queries/software' ? { cursor: { name: 'x' }, results: [{ deviceId: 7, name: 'Chrome', version: '1' }] } : undefined));
     expect(await pull(ctx('ninjaone', app('ninja')), 'software')).toEqual([['software', '7:Chrome:1', 'Chrome']]);
     expect(new URLSearchParams(calls[0]!.body).get('scope')).toBe('monitoring');
-  });
-
-  it('Bitwarden: identity host for cloud and self-hosted, continuation tokens', async () => {
-    const calls = stub(({ url }) => {
-      if (url.pathname.endsWith('/connect/token')) return { access_token: 't' };
-      return url.searchParams.get('continuationToken') ? { data: [{ id: 'm2', email: 'b@x.io' }] } : { data: [{ id: 'm1', name: 'Ann' }], continuationToken: 'n' };
-    });
-    expect(await pull(ctx('bitwarden', app('organization.1')), 'members')).toEqual([['member', 'm1', 'Ann'], ['member', 'm2', 'b@x.io']]);
-    expect(calls[0]!.url.href).toBe('https://identity.bitwarden.com/connect/token');
-    await ADAPTERS.bitwarden!.test(ctx('bitwarden', app('organization.2'), 'https://vault.lan/api')).catch(() => {});
-    expect(calls.some((c) => c.url.href === 'https://vault.lan/identity/connect/token')).toBe(true);
   });
 
   it('Azure: lists VMs per subscription, follows nextLink, refuses one on another host', async () => {

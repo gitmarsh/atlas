@@ -137,17 +137,17 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'bitwarden', name: 'Bitwarden', category: 'secrets',
-    blurb: 'Pull organization members and collections. Vault items are end-to-end encrypted and not in this API.',
-    baseUrl: 'https://api.bitwarden.com',
+    blurb: 'Keep client passwords in step with Bitwarden or Vaultwarden, per collection or folder.',
+    baseUrl: 'https://vault.bitwarden.com',
     auth: { kind: 'clientSecret', fields: [
-      { key: 'clientId', label: 'Organization API client ID' },
-      { key: 'clientSecret', label: 'Organization API client secret', secret: true },
+      { key: 'clientId', label: 'Personal API key: client ID', placeholder: 'user.…' },
+      { key: 'clientSecret', label: 'Personal API key: client secret', secret: true },
+      { key: 'masterPassword', label: 'Master password of that account', secret: true },
     ] },
     syncs: [
-      { key: 'collections', label: 'Collections', kinds: ['collection'], mapsTo: ['article'] },
-      { key: 'members', label: 'Members', kinds: ['member'], mapsTo: ['asset'] },
+      { key: 'passwords', label: 'Passwords', kinds: ['password'], mapsTo: ['password'] },
     ],
-    docs: 'https://bitwarden.com/help/public-api/',
+    docs: 'https://bitwarden.com/help/personal-api-key/',
   },
 ];
 

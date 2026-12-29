@@ -198,20 +198,40 @@ Model (`011_integrations.sql`):
 Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/admin/integrations`,
 `GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
 `status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
-Responses never include credentials (`hasCredentials`, `missingCredentials` instead). Sync runs are
-synchronous in phase 1 (manual trigger); the scheduler and object mapping are the next step.
+Responses never include credentials (`hasCredentials`, `missingCredentials` instead). `sync.ts` runs
+syncs, by hand or from the scheduler that `server.ts` starts (every minute it runs each connection whose hourly or
+daily time has come). Mapping the other providers' objects onto records is the next step.
 
 Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide and
 NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because the official spec sits behind the
 Partner Portal). None has run against a live tenant yet. Limits to know:
 
-- Bitwarden's Public API exposes members and collections, never vault items; those need the Vault Management API.
+- Bitwarden syncs passwords through the official CLI; see "Password sync" below.
 - NinjaOne defaults to the US region; set `config.baseUrl` for `us2`, `eu`, `ca` or `oc`.
 - OAuth tokens are cached per token URL, client id **and** secret, so one app registration used for several
   tenants never shares a token.
 - Slide agent passphrases are dropped before storing. `integration_objects.data` is not encrypted, so an adapter
   must strip any secret it pulls.
 - A next-page link on another host, or the same page twice in a row, fails the sync.
+
+### Password sync (Bitwarden, Vaultwarden)
+
+Vault items are end-to-end encrypted, so no Bitwarden web API returns them. `integrations/bitwarden-cli.ts` runs the
+official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies the result (`040_password_sync.sql`).
+
+- **Setup**: `bw` on the server's `PATH` (or `ATLAS_BW_PATH`), and `ATLAS_SECRET` set; the connection refuses to work
+  under the built-in development key. Credentials: a Bitwarden user's personal API key plus its master password. Use a
+  dedicated account that sees only the collections Atlas needs. For a private CA, set `NODE_EXTRA_CA_CERTS`.
+- **Mapping**: `GET/PUT /api/admin/integrations/:id/sources` gives each collection or folder a client. Unmapped ones
+  import nothing. A connection scoped to one client imports everything into it.
+- **Bitwarden wins**: a sync adds, updates and removes copies. An empty answer from Bitwarden fails the run instead of
+  removing copies. Items with master password re-prompt are skipped, as are non-login items. TOTP seeds, custom
+  fields and attachments are not copied.
+- **Write-back** (`config.push`, off by default): `PUT` / `DELETE /api/passwords/:id` and `POST` with a `target` from
+  `GET /api/password-targets` change Bitwarden first and Atlas only if that worked. Without it, synced records answer
+  409 to everything but a new parent asset. An item that changed in Bitwarden since the last sync also answers 409.
+- **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
+  `bw` cannot see the host's `/tmp`, so do not put it there.
 
 ## Not in phase 1 (integrate after the slices land)
 

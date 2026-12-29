@@ -46,6 +46,7 @@ export function contextFor(row: IntegrationRow): ConnectContext {
   const provider = providerByCode(row.provider);
   const config = configOf(row);
   return {
+    id: row.id,
     provider: row.provider,
     baseUrl: String(config.baseUrl || provider?.baseUrl || ''),
     config,
@@ -70,16 +71,17 @@ export function missingCredentials(code: string, have: Record<string, string>): 
 }
 
 export function nextRun(row: IntegrationRow): string | null {
-  if (row.status !== 'active' || row.schedule === 'manual') return null;
-  const base = row.last_run_at ? Date.parse(row.last_run_at) : Date.now();
-  const step = row.schedule === 'hourly' ? 3600e3 : 86400e3;
-  return new Date(base + step).toISOString();
+  if (row.status === 'paused' || row.schedule === 'manual' || missingCredentials(row.provider, credentialsOf(row)).length) return null;
+  if (!row.last_run_at) return new Date().toISOString();
+  return new Date(Date.parse(row.last_run_at) + (row.schedule === 'hourly' ? 3600e3 : 86400e3)).toISOString();
 }
 
 export function integrationJson(db: DB, row: IntegrationRow): Record<string, unknown> {
   const provider = providerByCode(row.provider);
   const objects = (db.prepare('SELECT kind, COUNT(*) n FROM integration_objects WHERE integration_id = ? GROUP BY kind').all(row.id) as { kind: string; n: number }[])
     .reduce<Record<string, number>>((acc, r) => { acc[r.kind] = r.n; return acc; }, {});
+  const passwords = (db.prepare('SELECT COUNT(*) n FROM password_links WHERE integration_id = ?').get(row.id) as { n: number }).n;
+  if (passwords) objects.password = passwords;
   return {
     id: row.id,
     name: row.name,
@@ -100,7 +102,7 @@ export function integrationJson(db: DB, row: IntegrationRow): Record<string, unk
 }
 
 export function runJson(r: Record<string, unknown>): Record<string, unknown> {
-  return { id: r.id, sync: r.sync, status: r.status, startedAt: r.started_at, finishedAt: r.finished_at, fetched: r.fetched, upserted: r.upserted, error: r.error };
+  return { id: r.id, sync: r.sync, status: r.status, startedAt: r.started_at, finishedAt: r.finished_at, fetched: r.fetched, upserted: r.upserted, error: r.error, note: r.note ?? null };
 }
 
 export { PROVIDERS };

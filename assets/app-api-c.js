@@ -19,7 +19,7 @@
   function drop(coll, id) { var list = A.db[coll]; if (list) A.db[coll] = list.filter(function (x) { return x.id !== id; }); }
   function go(hash) { if (location.hash === hash) A.render(); else location.hash = hash; }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
-  function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
+  function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {} }; }
@@ -60,16 +60,27 @@
   function passwordForm(p, cid) {
     var n = !p; p = p || {};
     var assets = A.db.assets.filter(function (a) { return a.company === cid; }).map(function (a) { return [a.id, a.name]; });
+    var assetField = '<label class="field"><span>Parent asset</span><select name="assetId">' + opt('', 'None', p.asset || '') + assets.map(function (a) { return opt(a[0], a[1], p.asset || ''); }).join('') + '</select></label>';
+    if (p.synced && !p.synced.writable) {   /* a read-only copy: only the link to an asset is Atlas's own */
+      A.modal({ title: 'Edit ' + p.name, submit: 'Save', body: '<p class="note">This password is managed in Bitwarden (' + esc(p.synced.name) + '). Change it there and it updates here on the next sync.</p>' + assetField,
+        onSubmit: function (d) {
+          Api.try(Api.put('/api/passwords/' + encodeURIComponent(p.id), { assetId: d.assetId || null }), 'Password saved').then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
+          return false;
+        } });
+      return;
+    }
+    var targets = n ? (A.db.passwordTargets || []).filter(function (t) { return t.company === cid; }) : [], key = function (t) { return JSON.stringify([t.integrationId, t.kind, t.id]); };
     A.modal({ title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', p.username) +
+      body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', p.username) +
         '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password" placeholder="' + (p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet') + '"></label>' +
         A.field('URL', 'url', p.url) +
-        '<label class="field"><span>Parent asset</span><select name="assetId">' + opt('', 'None', p.asset || '') + assets.map(function (a) { return opt(a[0], a[1], p.asset || ''); }).join('') + '</select></label>' +
-        A.field('Notes', 'notes', p.notes, { type: 'textarea' }) + '<p class="note">The password is encrypted on the server and only shown through the eye icon on the record.</p>',
+        assetField + A.field('Notes', 'notes', p.notes, { type: 'textarea' }) + '<p class="note">' + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), assetId: d.assetId || null };
         if (d.password) body.password = d.password;
+        if (d.target) { var t = JSON.parse(d.target); body.target = { integrationId: t[0], kind: t[1], id: t[2] }; }
+        if (d.target || p.synced) A.toast('Saving to Bitwarden…');
         Api.try(n ? Api.post('/api/companies/' + encodeURIComponent(cid) + '/passwords', body) : Api.put('/api/passwords/' + encodeURIComponent(p.id), body), n ? 'Password created' : 'Password saved')
           .then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
         return false; /* the dialog closes once the server has answered */
@@ -120,8 +131,9 @@
   }
   function deleteRecord(type, id) {
     var i = A.info(type, id); if (!i) return;
-    var back = parentHash(type, i.rec);
-    A.confirm('Permanent delete', 'Delete “' + i.name + '”? This removes it from the server.', 'Delete', function () {
+    var back = parentHash(type, i.rec), link = i.rec.synced;
+    if (link && !link.writable) { A.toast('This password is managed in Bitwarden. Delete it there'); return; }
+    A.confirm('Permanent delete', 'Delete “' + i.name + '”? ' + (link ? 'It also moves to the trash in Bitwarden (' + link.name + ').' : 'This removes it from the server.'), 'Delete', function () {
       Api.try(Api.del((type === 'password' ? '/api/passwords/' : type === 'article' ? '/api/articles/' : '/api/processes/') + encodeURIComponent(id)), 'Deleted')
         .then(function (r) { if (!r) return; drop(type === 'password' ? 'passwords' : type === 'article' ? 'articles' : 'processes', id); go(back); });
     });
