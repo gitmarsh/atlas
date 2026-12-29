@@ -204,6 +204,8 @@
   A.extraChange = function (act, el) {
     if (!remote()) return prevChange && prevChange(act, el);
     var k = el.getAttribute('data-key');
+    if (act === 'idle-minutes') { patchSettings('security', { idleMinutes: +el.value }, 'Saved'); return; }
+    if (act === 'sharing') { patchSettings('security', { sharing: el.checked }, el.checked ? 'Sharing outside Atlas is allowed' : 'Sharing outside Atlas is off; existing links stopped working'); return; }
     if (act === 'pwned-check') { patchSettings('security', { pwnedCheck: el.checked }, el.checked ? 'Passwords will be checked in the next few minutes' : 'Check turned off').then(reload); return; }
     if (act === 'csp') { var csp = Object.assign({}, A.db.settings.csp); csp[k] = el.checked; patchSettings('security', { csp: csp }); return; }
     if (act === 'accent') { var p = {}; p[k] = el.value; patchSettings('design', p); return; }

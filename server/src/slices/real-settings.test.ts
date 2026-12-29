@@ -85,3 +85,53 @@ describe('settings that do what they say', () => {
     expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).json().templates).toEqual([]);
   });
 });
+
+describe('idle sign-out and the sharing switch', () => {
+  let t: TestApp;
+  beforeEach(async () => { t = await makeTestApp(); });
+  afterEach(async () => { await t.close(); });
+  const set = (payload: object) => t.asAdmin({ method: 'PUT', url: '/api/admin/settings/security', payload });
+  const idleFor = (minutes: number) => t.db.prepare('UPDATE sessions SET last_seen_at = ?').run(new Date(Date.now() - minutes * 60_000).toISOString());
+  const status = async () => (await t.asAdmin({ method: 'GET', url: '/api/workspace' })).statusCode;
+
+  it('ends a session that was not used for the chosen time, and only then', async () => {
+    idleFor(6 * 24 * 60);
+    expect(await status()).toBe(200); // a week unless set otherwise
+    expect((await set({ idleMinutes: 15 })).statusCode).toBe(200);
+    idleFor(14);
+    expect(await status()).toBe(200);
+    idleFor(14); // the request above counted as use
+    expect(await status()).toBe(200);
+    idleFor(16);
+    expect([await status(), await status()]).toEqual([401, 401]);
+  });
+
+  it('refuses a time that would lock everyone out', async () => {
+    expect((await set({ idleMinutes: 0 })).statusCode).toBe(400);
+    expect((await set({ idleMinutes: 99999 })).statusCode).toBe(400);
+  });
+
+  it('stops new and existing links while sharing is off', async () => {
+    const id = (await t.asAdmin({ method: 'POST', url: '/api/companies/exampleco/passwords', payload: { name: 'A', password: 'x' } })).json().id;
+    const make = () => t.asAdmin({ method: 'POST', url: `/api/passwords/${id}/links`, payload: { kind: 'share', fields: ['password'], hours: 1 } });
+    const token = (await make()).json().path.split('#')[1], look = async () => (await t.anon({ method: 'POST', url: '/api/public/link', payload: { token } })).statusCode;
+    expect(await look()).toBe(200);
+    await set({ sharing: false });
+    expect([await look(), (await t.anon({ method: 'POST', url: '/api/public/link/open', payload: { token } })).statusCode, (await make()).statusCode]).toEqual([404, 404, 403]);
+    await set({ sharing: true });
+    expect(await look()).toBe(200);
+  });
+});
+
+describe('layouts matched to Hudu', () => {
+  it('has the fields of the originals, and expiry dates that reach Expirations', async () => {
+    const t = await makeTestApp();
+    const get = async (id: string) => (await t.asAdmin({ method: 'GET', url: '/api/asset-layouts' })).json().items.find((l: { id: string }) => l.id === id);
+    expect((await get('firewalls')).fields.map((f: { label: string }) => f.label)).toEqual(['Manufacturer', 'Model', 'Firmware Version', 'Serial Number', 'Management IP', 'HA Pair', 'License Expiration', 'Notes']);
+    expect((await get('hyper-visor')).fields.length).toBeGreaterThan(0);
+    const field = (await get('firewalls')).fields.find((f: { label: string }) => f.label === 'License Expiration');
+    await t.asAdmin({ method: 'POST', url: '/api/companies/exampleco/assets', payload: { layoutId: 'firewalls', name: 'FW', fields: [{ fieldId: field.id, value: '2030-05-01' }] } });
+    expect((await t.asAdmin({ method: 'GET', url: '/api/expirations' })).json().items).toContainEqual(expect.objectContaining({ assetName: 'FW', type: 'License Expiration', date: '2030-05-01' }));
+    await t.close();
+  });
+});

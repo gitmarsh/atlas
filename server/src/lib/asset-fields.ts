@@ -28,7 +28,7 @@ export interface Layout {
 }
 
 /** Labels the prototype treats as expiration dates. */
-export const EXPIRY_LABELS = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expires', 'Lease End Date', 'Expires'];
+export const EXPIRY_LABELS = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expiration', 'Expiration Date'];
 
 export const layoutFieldSchema = z.object({
   id: z.string().trim().min(1, 'Field id is required'),

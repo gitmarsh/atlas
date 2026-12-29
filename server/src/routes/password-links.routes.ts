@@ -7,6 +7,7 @@ import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { passwordAccess } from '../identity/access.js';
+import { getSettings } from '../identity/shared.js';
 import { logActivity } from '../records.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
@@ -59,7 +60,10 @@ const links: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
     return { items: all<ShareRow>(db, 'SELECT * FROM password_shares WHERE password_id = ? ORDER BY created_at DESC', p.id).map(out) };
   });
 
+  const sharing = () => getSettings<{ sharing?: boolean }>(db, 'security')?.sharing !== false;
+
   app.post('/api/passwords/:id/links', async (req, reply) => {
+    if (!sharing()) throw ApiError.forbidden('An administrator turned off sharing outside Atlas');
     const p = password(req), body = parse(createSchema, req.body), user = req.user!;
     sweep();
     if (one<{ n: number }>(db, 'SELECT COUNT(*) n FROM password_shares WHERE password_id = ?', p.id)!.n >= PER_PASSWORD) throw ApiError.badRequest('This password has too many links. Delete some first');
@@ -93,7 +97,7 @@ const links: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
   // One answer for unknown, used and expired links, so that trying tokens teaches nothing.
   const open = (token: string, kind?: 'share' | 'request'): { s: ShareRow; p: PasswordRow } => {
     const s = one<ShareRow>(db, 'SELECT * FROM password_shares WHERE token_hash = ? AND expires_at > ?', hash(token), nowIso());
-    if (!s || (kind && s.kind !== kind) || (s.once && s.uses > 0) || s.submission) throw new ApiError(404, 'not_found', 'This link has expired or was already used');
+    if (!sharing() || !s || (kind && s.kind !== kind) || (s.once && s.uses > 0) || s.submission) throw new ApiError(404, 'not_found', 'This link has expired or was already used');
     return { s, p: one<PasswordRow>(db, 'SELECT id, company_id, name, username, secret, url, notes, otp FROM passwords WHERE id = ?', s.password_id)! };
   };
 

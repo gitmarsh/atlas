@@ -87,6 +87,7 @@
   };
   var LABEL = { username: 'Username', password: 'Password', url: 'URL', notes: 'Notes', otp: 'One-time code' };
   P.panel = function (p) {
+    if (A.db.settings.sharing === false) return '';
     var list = links[p.id]; if (!list) { load(p.id); list = []; }
     var section = function (kind, title, empty, button) {
       var mine = list.filter(function (l) { return l.kind === kind; });

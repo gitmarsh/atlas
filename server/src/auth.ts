@@ -41,12 +41,12 @@ export function deleteSession(db: DBLike, token: string): void {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash(token));
 }
 
-/** Looks the token up, loads the user, touches the session. Returns null when unknown or expired. */
-export function userForToken(db: DBLike, token: string): SessionUser | null {
+/** Looks the token up, loads the user, touches the session. Null when unknown, expired, or unused for `idleMinutes`. */
+export function userForToken(db: DBLike, token: string, idleMinutes: number): SessionUser | null {
   const row = db.prepare(
     `SELECT u.id, u.name, u.role, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = ? AND s.expires_at > ?`,
-  ).get(tokenHash(token), nowIso()) as SessionUser | undefined;
+     WHERE s.id = ? AND s.expires_at > ? AND s.last_seen_at > ?`,
+  ).get(tokenHash(token), nowIso(), new Date(Date.now() - idleMinutes * 60_000).toISOString()) as SessionUser | undefined;
   if (row) db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso(), tokenHash(token));
   return row ?? null;
 }

@@ -27,6 +27,10 @@ export const securitySchema = z.object({
   csp: z.object({ frame: z.boolean(), media: z.boolean(), style: z.boolean(), script: z.boolean() }),
   /** Look passwords up in Have I Been Pwned (see slices/pwned.ts). */
   pwnedCheck: z.boolean().default(false),
+  /** Links that share or request a login with someone outside. Off: none can be made and the existing ones stop working. */
+  sharing: z.boolean().default(true),
+  /** Signed out after this long without using Atlas. */
+  idleMinutes: z.number().int().min(5, 'At least 5 minutes').max(10080, 'At most a week').default(10080),
   frames: z.array(z.string().trim().regex(frameText, 'Enter a source starting with https://')).max(200),
 });
 
