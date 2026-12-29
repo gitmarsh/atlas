@@ -68,7 +68,10 @@ export const standardsSchema = z.object({
   rules: z.array(z.object({ kind: z.enum(['layout', 'passwords', 'articles', 'processes', 'websites', 'networks', 'photos']), layoutId: z.string().optional(), min: z.number().int().min(1).max(1000), fields: z.array(z.string()).max(100).default([]) })).max(200),
 });
 
+const portalSchema = z.object({ layouts: z.array(z.string()).max(500) });
+
 const sections: Record<string, SectionDef> = {
+  portal: { schema: portalSchema, patchSchema: portalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   standards: { schema: standardsSchema, patchSchema: standardsSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   general: { schema: generalSchema, patchSchema: generalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   security: {

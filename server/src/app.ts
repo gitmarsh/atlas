@@ -17,6 +17,8 @@ import { seedDatabase } from './seed/seed-database.js';
 
 export interface RequestContext {
   db: DB;
+  /** Every route there is, for the API description and for tests that must not miss one. */
+  routes: { method: string; url: string }[];
   /** Paths served without a session. Add to it from a plugin before `ready`. */
   publicPaths: Set<string>;
   /** Installed by the identity slice before `ready`; the auth hook asks it about `X-API-Key` when no session was found. */
@@ -52,10 +54,11 @@ const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
   const db = openDb(dbPath);
-  const ctx: RequestContext = { db, publicPaths: new Set(['/api/health', '/api/auth/login']) };
+  const ctx: RequestContext = { db, routes: [], publicPaths: new Set(['/api/health', '/api/auth/login']) };
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024, trustProxy: process.env.ATLAS_TRUST_PROXY || false });
   app.ctx = ctx;
+  app.addHook('onRoute', (r) => { for (const method of [r.method].flat()) if (method !== 'HEAD' && r.url.startsWith('/api/')) ctx.routes.push({ method, url: r.url }); });
   await app.register(cookie);
   if (opts.serveStatic !== false) {
     // Only the page and its assets: the repository root also holds the database and the server's source.
@@ -64,6 +67,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     app.get('/', (_req, reply) => reply.sendFile('index.html', web));
     app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
     app.get('/article.html', (_req, reply) => reply.header('Referrer-Policy', 'no-referrer').sendFile('article.html', web));
+    app.get('/portal.html', (_req, reply) => reply.sendFile('portal.html', web));
     app.get('/share.html', (_req, reply) => reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').sendFile('share.html', web));
   }
 
@@ -71,7 +75,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   /* Scripts only from Atlas itself: an article or note with HTML in it cannot run anything. Pages may embed only the
      frame sources listed in Admin > Security, and nobody may embed Atlas. */
-  const PAGES = new Set(['/', '/index.html', '/share.html', '/article.html']);
+  const PAGES = new Set(['/', '/index.html', '/share.html', '/article.html', '/portal.html']);
   app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');
@@ -95,6 +99,8 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       throw new ApiError(403, 'two_factor_required', 'Your administrator requires two-factor sign-in. Sign in again to set it up');
     }
     if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);
+    // An account of the client portal reaches its own pages and nothing else, whatever routes there are.
+    if (req.user?.role === 'portal' && !/^\/api\/(portal|auth)(\/|$)/.test(path) && !ctx.publicPaths.has(path)) throw new ApiError(403, 'portal_only', 'This account can only use the client portal');
     if (!req.user && !ctx.publicPaths.has(path)) {
       throw new ApiError(401, 'unauthorized', 'Sign in to continue');
     }

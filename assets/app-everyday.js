@@ -14,8 +14,9 @@
   /* ================= the "more" menu of a record ================= */
   A.recordMore = function (type, id) {
     var R = 'data-type="' + type + '" data-id="' + esc(id) + '"', gold = A.goldOf(type, id), item = function (act, ic, label, cls) { return '<button type="button" class="menu__item ' + (cls || '') + '" data-act="' + act + '" ' + R + '>' + icon(ic) + label + '</button>'; };
-    return item('rec-gold', 'star', gold ? 'No longer a gold standard' : 'Make a gold standard') + (type === 'company' ? '' : item('rec-move', 'store', W('Move to another client'))) + item('rec-archive', 'folder', 'Archive');
+    return item('rec-gold', 'star', gold ? 'No longer a gold standard' : 'Make a gold standard') + (type === 'company' ? '' : item('rec-move', 'store', W('Move to another client'))) + item('rec-archive', 'folder', 'Archive') + (type === 'password' || type === 'asset' ? item('rec-portal', 'eye', A.inPortal(type, id) ? 'Hide from the client portal' : 'Show in the client portal') : '');
   };
+  A.inPortal = function (type, id) { return (A.db.portal && A.db.portal.records || []).some(function (r) { return r.type === type && r.id === id; }); };
   /* Edit and a menu, for the records that have no flags or favorites (website, network, rack, process). */
   A.kindButtons = function (kind, id) {
     var R = 'data-kind="' + kind + '" data-id="' + esc(id) + '"';
@@ -159,6 +160,18 @@
   document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#modal-form button[type=submit]'); if (b) again = b.hasAttribute('data-again'); }, true);
   A.oneMore = function (open) { if (!again) return false; again = false; reload().then(open); return true; };
 
+  /* ================= Admin > Client Portal ================= */
+  var admin0 = V.admin;
+  V.admin = function (key) {
+    if (!A.remote || key !== 'portal') return admin0(key);
+    var p = A.db.portal, people = A.db.users.filter(function (u) { return u.roleId === 'portal'; }), one = function (r) { var x = rec(r.type, r.id), c = x && A.company(x.company); return x ? '<li><div>' + icon(r.type === 'password' ? 'key' : 'circle', 'icon--sm') + '<span class="grow">' + H.link(HREF[r.type] + r.id, x.name) + '<span class="s">' + esc(c ? c.name : '') + '</span></span>' + btn('Hide', 'rec-portal', 'data-type="' + r.type + '" data-id="' + esc(r.id) + '"', 'eyeoff') + '</div></li>' : ''; };
+    var main = H.listHead([['Admin', '#/admin'], ['Client Portal']], 'eye', 'Client Portal', W('A page of their own where people of a client see what you share with them. They reach nothing else.'), '') + '<div class="settings">' +
+      '<section class="card"><h2>How it works</h2><ol style="padding-left:20px;list-style:decimal"><li>Give somebody an account with the role <strong>Client portal</strong> under ' + H.link('#/admin/users', 'Users') + '.</li><li>They sign in at the same address as you and land in the portal.</li><li>They see the ' + W('portal overview of their client') + ', articles marked “' + W('Show it in the client portal') + '”, and what you choose below.</li></ol><p class="muted" style="margin-top:12px">' + people.length + (people.length === 1 ? ' person has' : ' people have') + ' a portal account.</p></section>' +
+      '<section class="card"><h2>Assets</h2><p class="muted" style="margin-bottom:12px">' + W('Every asset of these layouts is shown to its client. Secret fields never are.') + '</p><div class="boxes">' + A.db.layouts.map(function (l) { return '<label class="check"><input type="checkbox" data-act="portal-layout" value="' + esc(l.id) + '"' + (p.layouts.indexOf(l.id) >= 0 ? ' checked' : '') + '>' + esc(l.name) + '</label>'; }).join('') + '</div></section>' +
+      '<section class="card"><h2>Single passwords and assets</h2><p class="muted" style="margin-bottom:12px">Add them with “Show in the client portal” in the menu of the record.</p>' + (p.records.length ? '<ul class="rows">' + p.records.map(one).join('') + '</ul>' : '<p class="muted">None</p>') + '</section></div>';
+    return { nav: 'admin', title: 'Client Portal', html: H.shell(H.adminSidebar('portal'), main) };
+  };
+
   /* ================= hooks ================= */
   var global0 = V.global;
   V.global = function (key, sub) {
@@ -174,6 +187,7 @@
       case 'rec-archive': x = rec(d('type'), d('id')); if (!x) return; A.confirm('Archive ' + x.name, 'Move “' + x.name + '” to the Museum? It disappears from lists and searches, and can be restored at any time.', 'Archive', function () { var c = d('type') === 'company' ? '#/c' : x.company ? '#/c/' + x.company : '#/kba'; location.hash = c; archive([{ type: d('type'), id: d('id') }], true, 'Archived ' + x.name); }); return;
       case 'museum-one': archive([{ type: d('type'), id: d('id') }], false, 'Restored'); return;
       case 'rec-move': moveForm(d('type'), d('id')); return;
+      case 'rec-portal': x = !A.inPortal(d('type'), d('id')); var put = function () { Api.try(Api.put('/api/records/' + d('type') + '/' + enc(d('id')) + '/portal', { on: x }), x ? 'Shown in the portal now' : 'Hidden from the portal').then(function (r) { if (r) { A.closeModal(); reload(); } }); }; if (x && d('type') === 'password') A.confirm('Show in the client portal', W('Everybody of this client with a portal account will be able to read this password.'), 'Show it', put); else put(); return;
       case 'rec-gold': goldToggle(d('type'), d('id')); return;
       case 'std-edit': standardsForm(); return;
       case 'std-add': document.getElementById('std-list').insertAdjacentHTML('beforeend', standardRow(blankRule())); return;
@@ -186,6 +200,7 @@
   };
   var change0 = A.extraChange;
   A.extraChange = function (act, el) {
+    if (act === 'portal-layout') { var on = A.db.portal.layouts.filter(function (x) { return x !== el.value; }); if (el.checked) on.push(el.value); Api.try(Api.put('/api/admin/settings/portal', { layouts: on }), 'Saved').then(function (r) { if (r) { A.db.portal.layouts = r.layouts; A.render(); } }); return; }
     if (act !== 'std-kind') return change0 && change0(act, el);
     var m = /^l:(.*)$/.exec(el.value), li = el.closest('.std-row'); li.outerHTML = standardRow({ kind: m ? 'layout' : el.value, layoutId: m && m[1], min: +li.querySelector('[data-part=min]').value || 1, fields: [] });
   };

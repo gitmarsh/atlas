@@ -107,7 +107,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
       throw new ApiError(401, 'invalid_credentials', 'Wrong email or password');
     }
     const sso = ssoSettings(db);
-    if (sso.enabled && sso.only && user.role !== 'admin') throw new ApiError(403, 'sso_only', `Use ${sso.label} to sign in`);
+    if (sso.enabled && sso.only && user.role === 'user') throw new ApiError(403, 'sso_only', `Use ${sso.label} to sign in`);
     if (twoFactor.twoFactorOn(db, user.id)) {
       if (!body.code) throw new ApiError(401, 'otp_required', 'Enter the code from your authenticator app');
       const used = twoFactor.verify(db, user.id, body.code);

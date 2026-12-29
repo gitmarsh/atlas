@@ -88,6 +88,7 @@ export function removeRecordMeta(db: DB, type: RecordType, id: string): void {
   db.prepare('DELETE FROM flags WHERE record_type = ? AND record_id = ?').run(type, id);
   deleteFilesOf(db, type, id);
   db.prepare('DELETE FROM record_labels WHERE record_type = ? AND record_id = ?').run(type, id);
+  db.prepare('DELETE FROM portal_records WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM gold_standards WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM favorites WHERE record_type = ? AND record_id = ?').run(type, id);
   db.prepare('DELETE FROM recents WHERE record_type = ? AND record_id = ?').run(type, id);

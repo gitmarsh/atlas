@@ -24,7 +24,7 @@
     els = els ? (els.length === undefined ? [els] : Array.prototype.slice.call(els)) : [];
     els.forEach(function (el) { if (el.checked) out.push(el.value); }); return out;
   }
-  var ROLE = [['admin', 'Super admin'], ['user', 'User']];
+  var ROLE = [['admin', 'Super admin'], ['user', 'User'], ['portal', 'Client portal']];
   /* Closes the modal once the request succeeded, then reloads and renders. */
   function saved(r) { if (r) { A.closeModal(); return reload(); } }
 
@@ -35,7 +35,7 @@
       A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
-          { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' },
+          { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role', get: function (u) { var c = u.portalCompany && A.company(u.portalCompany); return u.role + (c ? ' · ' + c.name : ''); } },
           { key: 'signin', label: 'Sign-in', get: function (u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : 'Password only'; }, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">Password only</span>'; } },
           { key: 'last', label: 'Last login', html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
@@ -46,11 +46,12 @@
     var n = !u; u = u || { role: 'user', groupIds: [] };
     A.modal({ title: n ? 'Invite user' : 'Edit ' + u.name, submit: n ? 'Invite' : 'Save',
       body: A.field('Full name', 'name', u.name, { required: true }) + A.field('Email', 'email', u.email, { required: true }) +
-        A.field('Role', 'role', u.roleId || u.role, { type: 'select', options: ROLE }) +
-        '<div class="field"><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
+        '<label class="field"><span>Role</span><select name="role" data-act="user-role">' + ROLE.map(function (r) { return '<option value="' + r[0] + '"' + (r[0] === (u.roleId || u.role) ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></label>' +
+        '<div id="user-client"' + (u.roleId === 'portal' ? '' : ' hidden') + '>' + A.field(W('Client whose portal they see'), 'companyId', u.portalCompany || '', { type: 'select', options: [['', '—']].concat(A.db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return [c.id, c.name]; })) }) + '</div>' +
+        '<div class="field" id="user-groups"' + (u.roleId === 'portal' ? ' hidden' : '') + '><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
         (n ? A.field('Password (leave it empty to send an invitation)', 'password', '') : ''),
       onSubmit: function (d) {
-        var body = { name: d.name.trim(), email: d.email.trim(), role: d.role, groupIds: checkedIds(document.getElementById('modal-form'), 'groups') };
+        var body = { name: d.name.trim(), email: d.email.trim(), role: d.role, companyId: d.role === 'portal' ? d.companyId || null : null, groupIds: checkedIds(document.getElementById('modal-form'), 'groups') };
         if (n && d.password) body.password = d.password;
         if (!body.name || !body.email) return false;
         Api.try(Api[n ? 'post' : 'put']('/api/admin/users' + (n ? '' : '/' + u.id), body), n ? 'Created ' + body.name : 'Saved ' + body.name).then(function (r) { if (!r) return; return Promise.resolve(saved(r)).then(function () { if (r.invitation) A.showInvite(r.invitation, r); }); });
@@ -185,6 +186,7 @@
   A.extraChange = function (act, el) {
     if (!remote()) return prevChange && prevChange(act, el);
     var k = el.getAttribute('data-key');
+    if (act === 'user-role') { document.getElementById('user-client').hidden = el.value !== 'portal'; document.getElementById('user-groups').hidden = el.value === 'portal'; return; }
     if (act === 'tool-on') { var hid = (A.db.settings.hidden || []).filter(function (x) { return x !== k; }); if (!el.checked) hid.push(k); patchSettings('general', { hidden: hid }, 'Saved'); return; }
     if (act === 'idle-minutes') { patchSettings('security', { idleMinutes: +el.value }, 'Saved'); return; }
     if (act === 'sharing') { patchSettings('security', { sharing: el.checked }, el.checked ? 'Sharing outside Atlas is allowed' : 'Sharing outside Atlas is off; existing links stopped working'); return; }

@@ -16,10 +16,18 @@ const userSchema = z.object({
   email: emailSchema,
   role: roleSchema.default('user'),
   groupIds: z.array(z.string().min(1)).max(200).optional(),
+  /** For role `portal`: whose portal this person sees. */
+  companyId: z.string().nullable().optional(),
   /** Optional; without it the user is invited and cannot sign in until a password is set. */
   password: z.string().min(8, 'Use at least 8 characters').max(200).optional(),
 });
 const userPatch = userSchema.partial();
+/** The client of a portal account; nobody else has one. */
+function portalCompany(db: DB, role: string, companyId: string | null | undefined): string | null {
+  if (role !== 'portal') return null;
+  if (!companyId || !one(db, 'SELECT id FROM companies WHERE id = ?', companyId)) throw ApiError.badRequest('Validation failed', { companyId: 'Choose the client whose portal this person sees' });
+  return companyId;
+}
 const passwordSchema = z.object({ password: z.string().min(8, 'Use at least 8 characters').max(200) });
 
 function writeGroups(db: DB, userId: string, groupIds: string[] | undefined): void {
@@ -56,11 +64,11 @@ const users: RoutePlugin = (app, ctx) => {
   app.post('/api/admin/users', async (req) => {
     const body = parse(userSchema, req.body);
     assertEmailFree(db, body.email);
-    const id = newId('usr');
+    const company = portalCompany(db, body.role, body.companyId), id = newId('usr');
     const hash = body.password ? await hashPassword(body.password) : '!';
     tx(db, () => {
-      db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(id, body.email, body.name, body.role, hash, nowIso(), nowIso());
+      db.prepare('INSERT INTO users (id, email, name, role, portal_company_id, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, body.email, body.name, body.role, company, hash, nowIso(), nowIso());
       writeGroups(db, id, body.groupIds);
       logActivity(db, { actorUserId: req.user!.id, action: body.password ? 'created user' : 'invited user', title: body.name });
     });
@@ -81,10 +89,13 @@ const users: RoutePlugin = (app, ctx) => {
     if (existing.role === 'admin' && nextRole !== 'admin' && countAdmins(db, id) === 0) {
       throw ApiError.badRequest('Cannot demote the last administrator', { role: 'At least one administrator is required' });
     }
+    const company = portalCompany(db, nextRole, body.companyId === undefined ? one<{ c: string | null }>(db, 'SELECT portal_company_id AS c FROM users WHERE id = ?', id)?.c : body.companyId);
     const hash = body.password ? await hashPassword(body.password) : null;
     tx(db, () => {
-      db.prepare('UPDATE users SET name = ?, email = ?, role = ?, password_hash = COALESCE(?, password_hash), updated_at = ? WHERE id = ?')
-        .run(body.name ?? existing.name, body.email ?? existing.email, nextRole, hash, nowIso(), id);
+      db.prepare('UPDATE users SET name = ?, email = ?, role = ?, portal_company_id = ?, password_hash = COALESCE(?, password_hash), updated_at = ? WHERE id = ?')
+        .run(body.name ?? existing.name, body.email ?? existing.email, nextRole, company, hash, nowIso(), id);
+      // What an open session may see follows the role at the next request; keys made before a demotion do not.
+      if (nextRole === 'portal') db.prepare('DELETE FROM api_keys WHERE created_by = ?').run(id);
       writeGroups(db, id, body.groupIds);
       logActivity(db, { actorUserId: req.user!.id, action: 'updated user', title: body.name ?? existing.name });
     });
