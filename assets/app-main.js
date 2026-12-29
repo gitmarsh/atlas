@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A = window.App, V = A.views, UI = A.ui, esc = A.esc;
-  var root, CUR = null, navigated = true;
+  var root, wanted = '', CUR = null, navigated = true;
 
   /* ---------- routing ---------- */
   function route() {
@@ -45,8 +45,9 @@
   }
   A.render = function () {
     var p = route();
-    if (!A.signedIn() && p[0] !== 'login') { location.hash = '#/login'; return; }
-    if (A.signedIn() && p[0] === 'login') { location.hash = '#/dashboard'; return; }
+    /* Remembers the address a new tab was opened with until it is known whether there is a session. */
+    if (!A.signedIn() && p[0] !== 'login') { wanted = location.hash; location.hash = '#/login'; return; }
+    if (A.signedIn() && p[0] === 'login') { location.hash = wanted || '#/dashboard'; wanted = ''; return; }
     if (navigated) {
       var r = recordOf(p);
       if (r && A.info(r.type, r.id)) A.visit(r.type, r.id);
@@ -198,7 +199,7 @@
   }
   function deleteRecord(type, id) {
     var i = A.info(type, id); if (!i) return;
-    A.confirm('Permanent delete', 'Delete “' + i.name + '”? This removes it from the prototype data in this browser.', 'Delete', function () {
+    A.confirm('Permanent delete', 'Delete “' + i.name + '”? ' + (A.remote ? 'This cannot be undone.' : 'This removes it from the prototype data in this browser.'), 'Delete', function () {
       var back = parentHash(i);
       if (type === 'company') ['assets', 'passwords', 'articles', 'processes', 'websites', 'networks', 'racks', 'photos'].forEach(function (k) { A.db[k] = A.db[k].filter(function (r) { return r.company !== id; }); });
       A.removeRecord(type, id); A.log('deleted', i.name);
@@ -219,7 +220,7 @@
     if (act === 'archive-clients') { db.companies.forEach(function (c) { if (ids.indexOf(c.id) >= 0) c.archived = !c.archived; }); return done(); }
     if (act === 'restore-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = false; }); A.toast(ids.length + ' restored'); return done(); }
     if (act === 'archive-articles') { db.articles.forEach(function (a) { if (ids.indexOf(a.id) >= 0) a.archived = true; }); A.toast(ids.length + ' archived'); return done(); }
-    A.confirm('Delete ' + ids.length + ' selected', 'This removes the selected items from the prototype data in this browser.', 'Delete', function () {
+    A.confirm('Delete ' + ids.length + ' selected', A.remote ? 'This cannot be undone.' : 'This removes the selected items from the prototype data in this browser.', 'Delete', function () {
       if (act === 'del-flags') db.flags = db.flags.filter(function (f) { return ids.indexOf(f.id) < 0; });
       else if (act === 'del-vault') db.vault = db.vault.filter(function (v) { return ids.indexOf(v.id) < 0; });
       else if (act.indexOf('del:') === 0) ids.forEach(function (id) { A.removeRecord(act.slice(4), id); });
@@ -243,7 +244,7 @@
       case 'modal-close': A.closeModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
       case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
-      case 'signout': A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
+      case 'signout': wanted = ''; A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
       case 'shortcuts': closeMenus(); shortcuts(); break;
       case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
@@ -286,6 +287,7 @@
       case 't-filters': st = A.tstate(d('table')); st.open = !st.open; A.render(); break;
       case 't-clear': st = A.tstate(d('table')); st.filters = {}; st.q = ''; st.alpha = ''; A.render(); break;
       case 't-alpha': A.tstate(d('table')).alpha = d('key'); A.render(); break;
+      case 't-page': st = A.tstate(d('table')); st.page = (st.page || 0) + (+d('key')); A.render(); break;
       case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
       case 't-bulk': bulk(d('table'), d('key')); break;
       case 'adv-tab': UI.adv.tab = d('key'); A.render(); break;
@@ -304,6 +306,7 @@
         if (!el.checked) hidden.push(k);
         db.prefs.cols[t] = hidden; A.save(); A.render(); break;
       case 't-filter': st.filters[k] = el.value; A.render(); break;
+      case 't-size': db.prefs.pageSize = +el.value; A.save(); A.render(); break;
       case 't-row': st.sel[k] = el.checked; A.render(); break;
       case 't-all':
         var boxes = document.querySelectorAll('[data-act="t-row"][data-table="' + t + '"]');
@@ -337,7 +340,7 @@
         // Real sign-in: the server checks the password, then the workspace loads for that user.
         Api.post('/api/auth/login', { email: A.loginEmail || '', password: pass ? pass.value : '' }).then(function (r) {
           A.setSignedIn(true);
-          A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; location.hash = '#/dashboard'; A.render(); });
+          A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; A.render(); });
         }, function (e) { A.toast(e.message || 'Sign in failed'); });
         return;
       }
@@ -377,7 +380,8 @@
     if (stored && stored.prefs) A.db.prefs = stored.prefs;
     Api.probe().then(function (remote) {
       A.remote = remote;
-      if (remote) A.loadRemote().then(function () { A.render(); }); else A.render();
+      /* The server knows whether this browser has a session; a new tab does not have to ask again. */
+      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); A.render(); }); else A.render();
     });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);

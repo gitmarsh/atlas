@@ -5,6 +5,7 @@ import { z, type ZodObject, type ZodRawShape, type ZodType } from 'zod';
 import type { RoutePlugin } from '../app.js';
 import { tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
+import { checkIpSettings } from '../identity/ip.js';
 import { logActivity } from '../records.js';
 import { getSettings, requireAdmin, saveSettings, settingsWithDefaults } from '../identity/shared.js';
 
@@ -24,6 +25,8 @@ export const securitySchema = z.object({
   ipControl: z.boolean(),
   ips: z.array(z.object({ ip: z.string().trim().regex(ipText, 'Enter an IP address or CIDR range'), desc: z.string().trim().max(200).default('') })).max(200),
   csp: z.object({ frame: z.boolean(), media: z.boolean(), style: z.boolean(), script: z.boolean() }),
+  /** Look passwords up in Have I Been Pwned (see slices/pwned.ts). */
+  pwnedCheck: z.boolean().default(false),
   frames: z.array(z.string().trim().regex(frameText, 'Enter a source starting with https://')).max(200),
 });
 
@@ -86,6 +89,7 @@ const settings: RoutePlugin = (app, ctx) => {
     const patch = parse(def.patchSchema as unknown as Loose, req.body);
     const next = parse(def.schema as unknown as Loose, def.merge(settingsWithDefaults<Record<string, unknown>>(db, section), patch));
     def.validate?.(next);
+    if (section === 'security') checkIpSettings(req, next as { ipControl: boolean; ips: { ip: string }[] });
     tx(db, () => {
       saveSettings(db, section, next, req.user!.id);
       logActivity(db, { actorUserId: req.user!.id, action: 'updated settings', title: `Admin › ${section} settings` });

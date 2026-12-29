@@ -4,11 +4,13 @@ import type { SessionUser } from '../auth.js';
 import type { DB } from '../db.js';
 import { passwordAccess } from '../identity/access.js';
 import type { Collections } from './registry.js';
+import { templateJson, type TemplateRow } from '../routes/process-templates.routes.js';
+import { pwnedCheckOn } from '../slices/pwned.js';
 import { linkJson, passwordTargets } from '../integrations/password-sync.js';
 import { creatorName } from '../slices/shared.js';
 import { parseCidr, firstFree, utilization } from '../slices/cidr.js';
 
-interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; created_at: string; updated_at: string; created_by: string | null }
+interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; otp: string; folder: string; pwned_count: number | null; password_changed_at: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; created_at: string; updated_at: string; created_by: string | null }
 interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; created_at: string; updated_at: string; created_by: string | null }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
@@ -47,6 +49,9 @@ export default function collect(db: DB, user: SessionUser): Collections {
   const access = passwordAccess(db, user);
   const creator = (id: string | null) => creatorName(db, id);
 
+  const pwned = pwnedCheckOn(db);
+  const templates = (db.prepare('SELECT * FROM process_templates ORDER BY name COLLATE NOCASE').all() as unknown as TemplateRow[]).map(templateJson);
+  const received = new Set((db.prepare("SELECT DISTINCT password_id FROM password_shares WHERE submission <> ''").all() as { password_id: string }[]).map((r) => r.password_id));
   const passwords = db.prepare('SELECT * FROM passwords ORDER BY name COLLATE NOCASE').all().filter((r) => access.has((r as unknown as PasswordRow).company_id)).map((r) => {
     const p = r as unknown as PasswordRow;
     return {
@@ -58,6 +63,11 @@ export default function collect(db: DB, user: SessionUser): Collections {
       notes: p.notes,
       asset: p.asset_id ?? undefined,
       hasPassword: p.secret !== '',
+      hasOtp: p.otp !== '',
+      folder: p.folder,
+      ...(pwned ? { pwned: p.pwned_count } : {}),
+      passwordChanged: p.password_changed_at,
+      received: received.has(p.id),
       synced: linkJson(db, p.id),
       created: p.created_at,
       updated: p.updated_at,
@@ -138,5 +148,5 @@ export default function collect(db: DB, user: SessionUser): Collections {
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, units: map, utilization: Math.round((units.length / k.height) * 100) + '%', power: '0%', draw: '0%' };
   });
 
-  return { passwords, passwordTargets: passwordTargets(db).filter((t) => access.has(t.company)), vault, articles, processes, runs, websites, networks, vlans, racks };
+  return { templates, passwords, passwordTargets: passwordTargets(db).filter((t) => access.has(t.company)), vault, articles, processes, runs, websites, networks, vlans, racks };
 }

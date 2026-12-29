@@ -237,9 +237,9 @@ describe('slice A — identity & admin', () => {
     const badIp = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/security', payload: { ips: [{ ip: 'not an ip', desc: '' }] } });
     expect(badIp.statusCode).toBe(400);
     expect(badIp.json().error.details['ips.0.ip']).toBeTruthy();
-    const withIps = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/security', payload: { ipControl: true, ips: [{ ip: '10.10.10.0/24', desc: 'office' }] } });
+    const withIps = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/security', payload: { ipControl: true, ips: [{ ip: '10.10.10.0/24', desc: 'office' }, { ip: '127.0.0.1', desc: '' }] } });
     expect(withIps.statusCode).toBe(200);
-    expect(withIps.json().ips).toEqual([{ ip: '10.10.10.0/24', desc: 'office' }]);
+    expect(withIps.json().ips).toEqual([{ ip: '10.10.10.0/24', desc: 'office' }, { ip: '127.0.0.1', desc: '' }]);
     const badFrame = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/security', payload: { frames: ['http://insecure.example'] } });
     expect(badFrame.statusCode).toBe(400);
     const colour = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/design', payload: { accentDark: '#7db7ff' } });

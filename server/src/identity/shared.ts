@@ -104,7 +104,7 @@ export function defaultSettings(section: string, frameSources: string[] = []): R
     case 'general':
       return { instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' };
     case 'security':
-      return { ipControl: false, ips: [], csp: { frame: true, media: true, style: true, script: true }, frames: frameSources };
+      return { ipControl: false, ips: [], pwnedCheck: false, csp: { frame: true, media: true, style: true, script: true }, frames: frameSources };
     case 'design':
       return { accentLight: '', accentDark: '' };
     default:

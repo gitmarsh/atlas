@@ -236,7 +236,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   /* ---------- documentation quality ---------- */
   app.get('/api/global/documentation-quality', async () => {
     if (!tableExists(db, 'companies')) return { layouts: [], items: [] };
-    const layouts = all<{ id: string; name: string }>(db, 'SELECT id, name FROM asset_layouts ORDER BY position, name');
+    const layouts = all<{ id: string; name: string }>(db, 'SELECT id, name FROM asset_layouts ORDER BY name COLLATE NOCASE');
     const counts = all<{ company_id: string; layout_id: string; n: number }>(db, 'SELECT company_id, layout_id, COUNT(*) n FROM assets GROUP BY company_id, layout_id');
     const byCompany = new Map<string, Map<string, number>>();
     for (const c of counts) {

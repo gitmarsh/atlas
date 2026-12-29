@@ -220,12 +220,14 @@
   /* ---------- admin: asset layouts (create / edit / delete; the prototype's table was read-only) ---------- */
   var ICONS = ['circle', 'tool', 'laptop', 'hdd', 'mobile', 'cloud', 'database', 'key', 'lock', 'globe', 'network', 'rack', 'file', 'alert', 'battery', 'umbrella', 'wrench', 'video', 'phone', 'camera', 'store', 'book'];
   var TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'];
-  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End'];
+  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expires', 'Lease End Date', 'Expires'];
   function fieldLines(fields) { return (fields || []).map(function (f) { return [f.label, f.type, f.section || '', f.wide ? 'wide' : ''].join(' | '); }).join('\n'); }
-  function parseFields(text) {
+  /* A field that keeps its label keeps its id, so the values assets already hold stay attached to it. */
+  function parseFields(text, before) {
     return String(text || '').split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean).map(function (line, i) {
       var p = line.split('|').map(function (s) { return s.trim(); });
-      return { id: 'fld_' + App.uid(i) + '_' + i, label: p[0], type: TYPES.indexOf(p[1]) >= 0 ? p[1] : 'text', section: p[2] || null, wide: p[1] === 'textarea' || /^(wide|1|yes)$/i.test(p[3] || ''), expiry: EXPIRY.indexOf(p[0]) >= 0 };
+      var old = (before || []).filter(function (f) { return f.label.toLowerCase() === p[0].toLowerCase(); })[0];
+      return { id: old ? old.id : 'fld_' + App.uid(i) + '_' + i, label: p[0], type: TYPES.indexOf(p[1]) >= 0 ? p[1] : 'text', section: p[2] || null, wide: p[1] === 'textarea' || /^(wide|1|yes)$/i.test(p[3] || ''), expiry: old ? !!old.expiry : EXPIRY.indexOf(p[0]) >= 0 };
     });
   }
   function layoutForm(l) {
@@ -236,7 +238,7 @@
       A.field('List columns (field labels, comma separated)', 'cols', (l.cols || []).join(', ')) +
       A.field('Fields, one per line: Label | type (' + TYPES.join('/') + ') | section | wide', 'fields', fieldLines(l.fields), { type: 'textarea' }) + note(SAVED),
       onSubmit: function (d) {
-        var fields = parseFields(d.fields), labels = {};
+        var fields = parseFields(d.fields, l.fields), labels = {};
         for (var i = 0; i < fields.length; i++) { var k = fields[i].label.toLowerCase(); if (!k) { A.toast('Every field needs a label'); return false; } if (labels[k]) { A.toast('Two fields share the label “' + fields[i].label + '”'); return false; } labels[k] = 1; }
         var body = { name: d.name.trim(), icon: d.icon, desc: d.desc.trim(), listColumns: d.cols.split(',').map(function (s) { return s.trim(); }).filter(Boolean), fields: fields };
         if (!body.name) return false;

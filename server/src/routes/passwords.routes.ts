@@ -10,6 +10,7 @@ import { passwordAccess, requirePasswordAccess } from '../identity/access.js';
 import { removeRecordMeta } from '../records.js';
 import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, pushEdit, type Fields } from '../integrations/password-sync.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
+import { otpCode, parseOtp } from '../slices/totp.js';
 import { assetName as assetLabel, companyName, creatorName, log, meta, requireAsset, requireCompany, params, query } from '../slices/shared.js';
 
 interface PasswordRow {
@@ -21,6 +22,9 @@ interface PasswordRow {
   url: string;
   notes: string;
   asset_id: string | null;
+  folder: string;
+  otp: string;
+  password_changed_at: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -36,6 +40,10 @@ const createSchema = z.object({
   url: z.union([z.literal(''), optionalUrl]).optional(),
   notes: z.string().trim().max(10000, 'Keep it under 10000 characters').optional(),
   assetId: z.string().trim().min(1).nullable().optional(),
+  /** Atlas's own, like the parent asset: a synced password keeps its folder here. */
+  folder: z.string().trim().max(120, 'Keep it under 120 characters').optional(),
+  /** One-time password key: Base32 or an otpauth:// address; empty removes it. Kept in Atlas, never sent to Bitwarden. */
+  otp: z.string().trim().max(1000).refine((v) => v === '' || parseOtp(v) !== null, 'Enter the Base32 key (A to Z, 2 to 7) or the otpauth:// address').optional(),
   /** Create the login in Bitwarden too: one of GET /api/password-targets. */
   target: z.object({ integrationId: z.string(), kind: z.enum(['collection', 'folder']), id: z.string() }).nullable().optional(),
 });
@@ -49,9 +57,12 @@ function present(db: DB, r: PasswordRow) {
     username: r.username,
     url: r.url,
     notes: r.notes,
+    folder: r.folder,
     assetId: r.asset_id,
     assetName: r.asset_id ? assetLabel(db, r.asset_id) : null,
     hasPassword: r.secret !== '',
+    hasOtp: r.otp !== '',
+    passwordChanged: r.password_changed_at,
     synced: linkJson(db, r.id),
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -94,7 +105,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     if (body.target) {
       const id = await pushCreate(db, company.id, body.target, { name: body.name, username: body.username ?? '', password: body.password ?? '', url: body.url ?? '', notes: body.notes ?? '' });
       tx(db, () => {
-        db.prepare('UPDATE passwords SET asset_id = ?, created_by = ? WHERE id = ?').run(body.assetId ?? null, req.user!.id, id);
+        db.prepare('UPDATE passwords SET asset_id = ?, folder = ?, otp = ?, created_by = ? WHERE id = ?').run(body.assetId ?? null, body.folder ?? '', encryptSecret(body.otp ?? ''), req.user!.id, id);
         log(db, req, { action: 'created', title: body.name, record: { type: 'password', id }, companyId: company.id });
       });
       return reply.code(201).send(present(db, load(db, id, req.user!)));
@@ -110,13 +121,16 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
       url: body.url ?? '',
       notes: body.notes ?? '',
       asset_id: body.assetId ?? null,
+      folder: body.folder ?? '',
+      otp: encryptSecret(body.otp ?? ''),
+      password_changed_at: body.password ? now : null,
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
-      db.prepare('INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.company_id, row.name, row.username, row.secret, row.url, row.notes, row.asset_id, row.created_at, row.updated_at, row.created_by);
+      db.prepare('INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, folder, otp, password_changed_at, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.company_id, row.name, row.username, row.secret, row.url, row.notes, row.asset_id, row.folder, row.otp, row.password_changed_at, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'password', id }, companyId: company.id });
     });
     return reply.code(201).send(present(db, row));
@@ -143,11 +157,14 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
       url: body.url ?? row.url,
       notes: body.notes ?? row.notes,
       asset_id: body.assetId ?? null,
+      folder: body.folder ?? row.folder,
+      otp: body.otp !== undefined ? encryptSecret(body.otp) : row.otp,
+      password_changed_at: body.password !== undefined && body.password !== decryptSecret(row.secret) ? nowIso() : row.password_changed_at,
       updated_at: nowIso(),
     };
     tx(db, () => {
-      db.prepare('UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, asset_id = ?, updated_at = ? WHERE id = ?')
-        .run(next.name, next.username, next.secret, next.url, next.notes, next.asset_id, next.updated_at, next.id);
+      db.prepare('UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, asset_id = ?, folder = ?, otp = ?, password_changed_at = ?, updated_at = ? WHERE id = ?')
+        .run(next.name, next.username, next.secret, next.url, next.notes, next.asset_id, next.folder, next.otp, next.password_changed_at, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'password', id: next.id }, companyId: next.company_id });
     });
     return present(db, next);
@@ -163,6 +180,13 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
       log(db, req, { action: 'deleted', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id });
     });
     return { ok: true };
+  });
+
+  /** The current code only; the key itself never leaves the server again. */
+  app.get('/api/passwords/:id/otp', async (req) => {
+    const row = load(db, params(req).id, req.user!), otp = parseOtp(decryptSecret(row.otp));
+    if (!otp) throw ApiError.notFound('One-time password');
+    return otpCode(otp);
   });
 
   app.get('/api/passwords/:id/reveal', async (req) => {

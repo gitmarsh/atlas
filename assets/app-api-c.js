@@ -19,7 +19,7 @@
   function drop(coll, id) { var list = A.db[coll]; if (list) A.db[coll] = list.filter(function (x) { return x.id !== id; }); }
   function go(hash) { if (location.hash === hash) A.render(); else location.hash = hash; }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
-  function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
+  function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder, pwned: r.pwned == null ? null : r.pwned, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, hasOtp: !!r.hasOtp, passwordChanged: r.passwordChanged, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {} }; }
@@ -57,32 +57,39 @@
   }
 
   /* ---------- forms ---------- */
-  function passwordForm(p, cid) {
-    var n = !p; p = p || {};
+  /* Folders exist by being used, like those of the knowledge base; the client's others are suggested. */
+  function folderField(p, cid) {
+    var seen = {}; A.db.passwords.forEach(function (x) { if (x.company === cid && x.folder) seen[x.folder] = 1; });
+    return '<label class="field"><span>Folder</span><input type="text" name="folder" list="pw-folders" value="' + esc(p.folder || '') + '"><datalist id="pw-folders">' + Object.keys(seen).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>';
+  }
+  /* `sent` holds values that arrived through a request link; `done` runs once they are saved. */
+  function passwordForm(p, cid, sent, done) {
+    var n = !p; p = p || {}; sent = sent || {};
     var assets = A.db.assets.filter(function (a) { return a.company === cid; }).map(function (a) { return [a.id, a.name]; });
     var assetField = '<label class="field"><span>Parent asset</span><select name="assetId">' + opt('', 'None', p.asset || '') + assets.map(function (a) { return opt(a[0], a[1], p.asset || ''); }).join('') + '</select></label>';
     if (p.synced && !p.synced.writable) {   /* a read-only copy: only the link to an asset is Atlas's own */
-      A.modal({ title: 'Edit ' + p.name, submit: 'Save', body: '<p class="note">This password is managed in Bitwarden (' + esc(p.synced.name) + '). Change it there and it updates here on the next sync.</p>' + assetField,
+      A.modal({ title: 'Edit ' + p.name, submit: 'Save', body: '<p class="note">This password is managed in Bitwarden (' + esc(p.synced.name) + '). Change it there and it updates here on the next sync.</p>' + folderField(p, cid) + assetField,
         onSubmit: function (d) {
-          Api.try(Api.put('/api/passwords/' + encodeURIComponent(p.id), { assetId: d.assetId || null }), 'Password saved').then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
+          Api.try(Api.put('/api/passwords/' + encodeURIComponent(p.id), { folder: d.folder.trim(), assetId: d.assetId || null }), 'Password saved').then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
           return false;
         } });
       return;
     }
     var targets = n ? (A.db.passwordTargets || []).filter(function (t) { return t.company === cid; }) : [], key = function (t) { return JSON.stringify([t.integrationId, t.kind, t.id]); };
     A.modal({ title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
-      body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', p.username) +
-        '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password" placeholder="' + (p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet') + '"></label>' +
-        A.field('URL', 'url', p.url) +
-        assetField + A.field('Notes', 'notes', p.notes, { type: 'textarea' }) + '<p class="note">' + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>',
+      body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', sent.username || p.username) +
+        A.pw.generator(p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet', sent.password) + A.pw.otpField(p, sent.otp) +
+        A.field('URL', 'url', sent.url || p.url) +
+        folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), assetId: d.assetId || null };
+        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim(), assetId: d.assetId || null };
         if (d.password) body.password = d.password;
+        if (d.otpRemove) body.otp = ''; else if (d.otp.trim()) body.otp = d.otp.trim();
         if (d.target) { var t = JSON.parse(d.target); body.target = { integrationId: t[0], kind: t[1], id: t[2] }; }
         if (d.target || p.synced) A.toast('Saving to Bitwarden…');
         Api.try(n ? Api.post('/api/companies/' + encodeURIComponent(cid) + '/passwords', body) : Api.put('/api/passwords/' + encodeURIComponent(p.id), body), n ? 'Password created' : 'Password saved')
-          .then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
+              .then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); if (done) done(); });
         return false; /* the dialog closes once the server has answered */
       } });
   }
@@ -193,10 +200,10 @@
         break;
       case 'reveal':
         var id = d('id');
-        if (UI.reveal[id]) { UI.reveal[id] = false; A.render(); break; }
+        if (UI.reveal[id]) { UI.reveal[id] = false; delete revealed[id]; A.render(); break; }
         var pw = A.find(A.db.passwords, id); if (!pw) break;
         if (!pw.hasPassword) { A.toast('No password is stored for this record'); break; }
-        Api.try(Api.get('/api/passwords/' + encodeURIComponent(id) + '/reveal'), null).then(function (r) { if (!r) return; revealed[id] = r.password || ''; UI.reveal[id] = true; A.render(); });
+        Api.try(Api.get('/api/passwords/' + encodeURIComponent(id) + '/reveal'), null).then(function (r) { if (!r) return; revealed[id] = r.password || ''; UI.reveal[id] = true; A.pw.revealed(id); A.render(); });
         break;
     }
   }
@@ -256,4 +263,7 @@
     if (remote() && UI.reveal[id] && revealed[id] != null) A.db.passwordNote = revealed[id];
     try { return passwordView(id); } finally { A.db.passwordNote = note; }
   };
+  A.passwordForm = passwordForm;
+  A.revealedPassword = function (id) { return revealed[id] || ''; };
+  A.forgetPassword = function (id) { delete revealed[id]; };
 })();

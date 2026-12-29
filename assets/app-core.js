@@ -42,10 +42,12 @@
   };
   App.uid = function (p) { return (p || 'id') + '-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); };
   App.now = function () { return new Date().toISOString(); };
+  /* "2026-05-30" means that day here, not midnight UTC, which west of London is still the 29th. */
+  function when(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso); return m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(iso); }
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   App.date = function (iso, withTime) {
     if (!iso) return '—';
-    var d = new Date(iso);
+    var d = when(iso);
     if (isNaN(d)) return esc(iso);
     var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
     if (withTime) {
@@ -55,7 +57,7 @@
     return s;
   };
   App.ago = function (iso) {
-    var s = (Date.now() - new Date(iso).getTime()) / 1000;
+    var s = (Date.now() - when(iso).getTime()) / 1000;
     if (isNaN(s)) return '';
     if (s < 60) return 'less than a minute ago';
     var units = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
@@ -64,7 +66,7 @@
     }
     return '';
   };
-  App.daysUntil = function (iso) { return Math.round((new Date(iso).getTime() - Date.now()) / 86400000); };
+  App.daysUntil = function (iso) { var now = new Date(); return Math.round((when(iso).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000); };
   App.daysLabel = function (iso) { var n = App.daysUntil(iso); return n >= 0 ? n + ' days from now' : Math.abs(n) + ' days ago'; };
   App.initials = function (name) { return String(name || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); };
   App.find = function (list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };
@@ -285,7 +287,14 @@
         return String(x).localeCompare(String(y), undefined, { numeric: true }) * st.dir;
       });
     }
-    var selectable = !!cfg.bulk, ids = rows.map(cfg.rowId), nSel = ids.filter(function (i) { return st.sel[i]; }).length;
+    var found = rows.length, sizes = [25, 50, 100], size = App.db.prefs.pageSize || 25;
+    /* A new search, filter or sort starts at the first page again. */
+    var view = JSON.stringify([st.q, st.alpha, st.filters, st.sort, st.dir, size]);
+    if (st.view !== view) { st.view = view; st.page = 0; }
+    st.page = Math.min(st.page || 0, Math.max(0, Math.ceil(found / size) - 1));
+    var from = st.page * size, selectable = !!cfg.bulk, selected = rows.map(cfg.rowId).filter(function (i) { return st.sel[i]; }).length;
+    rows = rows.slice(from, from + size);
+    var ids = rows.map(cfg.rowId), nSel = ids.filter(function (i) { return st.sel[i]; }).length;
     var T = ' data-table="' + cfg.id + '"';
     var h = '<div class="toolbar">';
     if (cfg.search !== false) h += '<label class="toolbar__search">' + icon('search', 'icon--sm') + '<span class="sr-only">Search this list</span><input type="search" id="tq-' + cfg.id + '" placeholder="Search" value="' + esc(st.q) + '" data-act="t-search"' + T + '></label>';
@@ -321,9 +330,11 @@
       cols.forEach(function (c) { h += '<td' + (c.clip ? ' class="clip"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table><div class="table-foot"><span>' + rows.length + ' of ' + cfg.rows.length + '</span></div></div>';
-    if (selectable && nSel) {
-      h += '<div class="bulkbar" role="status"><span>' + nSel + ' selected</span>' + cfg.bulk.map(function (b) {
+    h += '</tbody></table><div class="table-foot"><span>' + (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : '') + '</span>' +
+      (found > sizes[0] ? '<span class="btn-group"><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="-1"' + (st.page ? '' : ' disabled') + '>Previous</button><span>Page ' + (st.page + 1) + ' of ' + Math.ceil(found / size) + '</span><button type="button" class="btn btn--ghost" data-act="t-page"' + T + ' data-key="1"' + (from + size < found ? '' : ' disabled') + '>Next</button>' +
+        '<label>Rows <select class="input" style="display:inline-block;width:auto" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label></span>' : '') + '</div></div>';
+    if (selectable && selected) {
+      h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';
       }).join('') + '<button type="button" class="btn btn--ghost" data-act="t-unsel"' + T + ' aria-label="Clear selection" style="color:inherit">' + icon('x', 'icon--sm') + '</button></div>';
     }

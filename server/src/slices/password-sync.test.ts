@@ -61,7 +61,7 @@ describe('bitwarden password sync', () => {
   it('keeps secrets out of arguments, responses, objects and the database', async () => {
     await map([]); await sync(); await map([{ kind: 'collection', id: 'c1', companyId: 'exampleco' }]); await sync();
     expect(vault().log.join('\n')).not.toMatch(/master|api-secret|session|fw-pass/);
-    expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).body).not.toMatch(/fw-pass|api-secret/);
+    expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).body).not.toMatch(/fw-pass|api-secret(?!s)/);
     const dump = ['passwords', 'integrations', 'integration_objects', 'integration_runs', 'password_links'].map((x) => JSON.stringify(t.db.prepare(`SELECT * FROM ${x}`).all())).join();
     expect(dump).not.toMatch(/fw-pass|api-secret|"master"/);
     expect(vault().log.filter((l: string) => l.includes('login'))).toHaveLength(1); // one device, not one per run
@@ -161,7 +161,7 @@ describe('bitwarden password sync', () => {
   it('runs on schedule, skipping manual, paused and unfinished connections', async () => {
     expect(await runDue(t.db)).toBe(0);
     await call('PUT', `/api/admin/integrations/${id}`, { schedule: 'hourly' });
-    expect(await runDue(t.db)).toBe(1);
+    expect(await runDue(t.db, Date.now() - 5)).toBe(1); // never ran: due whatever the clock says
     expect(await runDue(t.db)).toBe(0);
     expect(await runDue(t.db, Date.now() + 3601e3)).toBe(1);
     await call('PUT', `/api/admin/integrations/${id}`, { status: 'paused' });

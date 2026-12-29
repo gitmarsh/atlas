@@ -13,10 +13,12 @@ describe('workspace: companies, layouts, assets, expirations, relations (slice B
     expect(ws.companies.length).toBe(1);
     expect(ws.companies[0]).toMatchObject({ id: 'exampleco', name: 'ExampleCo', type: 'Client', idNumber: 'EC-001', city: 'Austin', archived: false });
     expect(ws.companies[0].notes).toContain('<h3>Hours of Operation</h3>');
-    expect(ws.layouts.length).toBe(20);
-    expect(ws.layouts[0]).toMatchObject({ id: 'applications', name: 'Applications', icon: 'tool' });
-    expect(ws.layouts[0].cols).toEqual(['Category', 'Version', 'Importance']);
-    expect(ws.layouts[0].fields.length).toBeGreaterThan(0);
+    expect(ws.layouts.length).toBe(34);
+    const apps = ws.layouts.find((l: { id: string }) => l.id === 'applications');
+    expect(ws.layouts[0].id).toBe('active-directory-identity'); // by name
+    expect(apps).toMatchObject({ id: 'applications', name: 'Applications', icon: 'tool' });
+    expect(apps.cols).toEqual(['Category', 'Version', 'Importance']);
+    expect(apps.fields.length).toBeGreaterThan(0);
     expect(ws.assets.length).toBe(22);
     const backup = ws.assets.find((a: { layout: string }) => a.layout === 'backup');
     expect(backup).toMatchObject({ id: '0b4fa68fe6bf', company: 'exampleco', name: 'Nightly Server Backup', createdBy: 'HuduBot' });

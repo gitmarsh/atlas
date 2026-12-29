@@ -29,7 +29,16 @@ export interface Context {
 const COMPUTER: LayoutSpec = { id: 'computer-assets', name: 'Computer Assets', icon: 'laptop', desc: 'Track computers and servers', listColumns: ['Model', 'Service tag', 'Operating system'] };
 const VM: LayoutSpec = { id: 'virtual-machines', name: 'Virtual Machines', icon: 'cloud', desc: 'Track virtual machines and their hosts', listColumns: ['Host Server', 'Operating System', 'vCPUs'] };
 const MOBILE: LayoutSpec = { id: 'mobile-devices', name: 'Mobile Devices', icon: 'mobile', desc: 'Track phones, tablets, and hotspots', listColumns: ['Make / Model', 'Serial Number', 'Phone Number'] };
-const NETWORK: LayoutSpec = { id: 'network-devices', name: 'Network Devices', icon: 'network', desc: 'Track switches, routers, firewalls, access points and printers', listColumns: ['Device type', 'IP address', 'MAC address'] };
+const NETWORK: LayoutSpec = { id: 'network-devices', name: 'Network Devices', icon: 'network', desc: 'Track routers and other network equipment', listColumns: ['Device type', 'IP address', 'MAC address'] };
+/** Device classes with a layout of their own (080_more_layouts.sql). */
+const BY_CLASS: Record<string, LayoutSpec> = {
+  NMS_FIREWALL: { id: 'firewalls', name: 'Firewalls', icon: 'lock', desc: 'Document firewalls, firmware and management access', listColumns: ['Model', 'WAN IP', 'Firmware'] },
+  NMS_SWITCH: { id: 'switches', name: 'Switches', icon: 'network', desc: 'Document switch models, port counts, and firmware', listColumns: ['Model', 'IP address', 'Ports'] },
+  NMS_WAP: { id: 'wireless', name: 'Wireless', icon: 'signal', desc: 'Document access points, SSIDs, and wireless networks', listColumns: ['Model', 'SSID', 'Location'] },
+  NMS_PRINTER: { id: 'printing', name: 'Printing', icon: 'print', desc: 'Document printers, copiers and print servers', listColumns: ['Model', 'IP address', 'Location'] },
+};
+const HOST: LayoutSpec = { id: 'hyper-visor', name: 'Hyper Visor', icon: 'database', desc: 'Document virtualization hosts and clusters', listColumns: ['Platform', 'Model', 'IP address'] };
+for (const c of ['VMWARE_VM_HOST', 'HYPERV_VMM_HOST', 'NMS_VM_HOST']) BY_CLASS[c] = HOST;
 
 /** Monitors and collectors, not equipment. */
 const NOT_ASSETS = new Set(['CLOUD_MONITOR_TARGET', 'NMS_DIAL_MANAGER', 'NMS_IPSLA', 'NMS_NETWORK_MANAGEMENT_AGENT']);
@@ -44,9 +53,10 @@ export function isAsset(d: NinjaDevice): boolean {
 }
 function layoutOf(d: NinjaDevice): LayoutSpec {
   const c = d.nodeClass ?? '';
+  if (BY_CLASS[c]) return BY_CLASS[c]!;
   if (/_VM_GUEST$|_VMM_GUEST$/.test(c) || c === 'NMS_VIRTUAL_MACHINE') return VM;
   if (/^(ANDROID|AOSP|APPLE_)/.test(c)) return MOBILE;
-  if (/^NMS_/.test(c) && !['NMS_COMPUTER', 'NMS_SERVER', 'NMS_VM_HOST'].includes(c)) return NETWORK;
+  if (/^NMS_/.test(c) && !['NMS_COMPUTER', 'NMS_SERVER'].includes(c)) return NETWORK;
   return d.system?.virtualMachine ? VM : COMPUTER;
 }
 function typeName(c: string): string {

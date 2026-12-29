@@ -9,7 +9,7 @@ export default function seedNetworks({ db, seed, adminUserId }: SeedContext): vo
     const patched = n.id === 'net-1';
     ins.run(
       text(n.id), text(n.company), text(n.name), text(n.cidr), text(n.description), text(n.vlan),
-      patched ? 'Primary office network. Device discovery is not part of this prototype.' : text(n.notes),
+      patched ? 'Primary office network.' : text(n.notes),
       patched ? 4 : 0, at, at, adminUserId,
     );
   }

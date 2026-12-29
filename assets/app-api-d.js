@@ -70,9 +70,13 @@
         var h = int(v.height), s = int(v.start); if (isNaN(h) || isNaN(s)) throw new Error('Height and starting unit must be whole numbers');
         return { name: v.name.trim(), height: h, start: s };
       } },
+    template: { label: 'Process template', coll: 'templates', path: 'admin/process-templates',
+      body: function (r) { return KINDS.process.body({ name: r.name, desc: r.desc, tasks: r.tasks, isTemplate: true }); }, read: function (v) { return KINDS.process.read(v); } },
     process: { label: 'Process', coll: 'processes', path: 'processes', section: 'processes',
       body: function (r) {
-        return A.field('Name', 'name', r.name, { required: true }) + area('Description', 'desc', r.desc) + area('Tasks', 'tasks', D.tasksToText(r.tasks)) +
+        var list = !r.id && !r.isTemplate ? A.db.templates || [] : [];
+        return (list.length ? '<label class="field"><span>Start from</span><select data-act="tpl-pick"><option value="">An empty checklist</option>' + list.map(function (t) { return '<option value="' + A.esc(t.id) + '">' + A.esc(t.name) + '</option>'; }).join('') + '</select></label>' : '') +
+          A.field('Name', 'name', r.name, { required: true }) + area('Description', 'desc', r.desc) + area('Tasks', 'tasks', D.tasksToText(r.tasks)) +
           note('One task per line. Start a line with “- ” for a subtask and “> ” for the task’s description.' + (r.runs ? ' Ticks in existing runs follow a subtask’s position, so add new ones at the end.' : ''));
       },
       read: function (v) { return { name: v.name.trim(), desc: v.desc.trim(), tasks: D.textToTasks(v.tasks) }; } }
@@ -85,8 +89,8 @@
     A.modal({ title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', body: k.body(r),
       onSubmit: function (v) {
         var body; try { body = k.read(v); } catch (e) { A.toast(e.message); return false; }
-        commit(n ? Api.post('/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body), k.label + (n ? ' created' : ' saved'), function (row) {
-          if (!n) return;
+        commit(n ? Api.post(kind === 'template' ? '/api/' + k.path : '/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body), k.label + (n ? ' created' : ' saved'), function (row) {
+          if (!n || kind === 'template') return;
           if (kind === 'vlan') UI.tabs.ipam = 'vlans'; else go('#/' + k.path + '/' + row.id);
         });
         return false;
@@ -162,6 +166,13 @@
       case 'copy-secret': copySecret(kind, d('id')); break;
       default: return prevClick && prevClick(act, el, e);
     }
+  };
+
+  var prevChange = A.extraChange;
+  A.extraChange = function (act, el) {
+    if (act !== 'tpl-pick') return prevChange && prevChange(act, el);
+    var t = A.find(A.db.templates, el.value), f = document.getElementById('modal-form').elements;
+    f.name.value = t ? t.name : ''; f.desc.value = t ? t.desc : ''; f.tasks.value = t ? D.tasksToText(t.tasks) : '';
   };
 
   /* Bulk delete of websites (app-main.js calls A.removeRecord once per selected row). */

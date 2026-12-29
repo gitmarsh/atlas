@@ -17,7 +17,7 @@ const taskSchema = z.object({
   desc: z.string().trim().max(2000, 'Keep it under 2000 characters').default(''),
   subs: z.array(z.string().trim().min(1).max(500, 'Keep it under 500 characters')).default([]),
 });
-const processSchema = z.object({
+export const processSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
   desc: z.string().trim().max(5000, 'Keep it under 5000 characters').default(''),
   tasks: z.array(taskSchema).max(200, 'Too many tasks').default([]),
