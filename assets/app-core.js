@@ -291,6 +291,12 @@
   App.focusKey = function (el) { if (!el || !el.closest || !el.closest('#app')) return null; var s = sign(el); return { tag: el.tagName, sig: s, at: likes(el.tagName, s).indexOf(el) }; };
   App.refocus = function (key) { var l = key ? likes(key.tag, key.sig) : [], el = l[key && key.at] || l[0]; if (el) el.focus({ preventScroll: true }); return !!el; };
 
+  /* An address the way it stands on a letter: street and suite, then city, state and postal code, then the country. */
+  App.addressLines = function (c) {
+    var parts = function (s) { return String(s || '').split(/\s*\n\s*/).map(function (x) { return x.trim().replace(/,$/, ''); }).filter(Boolean); };
+    return [parts(c.address).concat(parts(c.address2)), parts([c.city, [c.state, c.zip].filter(Boolean).join(' ')].filter(Boolean).join('\n')), parts(c.country)].filter(function (l) { return l.length; });
+  };
+
   /* ---------- modal ---------- */
   var modalCb = null, lastFocus = null, lastKey = null, before = '';
   function entered(form) { return [].map.call(form.elements, function (x) { return x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.type === 'file' ? x.files.length : x.value; }).join('\u0001'); }
