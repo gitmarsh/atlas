@@ -1,0 +1,235 @@
+/* Slice A — identity & admin wired to the backend: users, groups, lists, settings (general / security / design),
+   API keys, profile, sign-out and the sign-in copy. Loaded after app-more.js; every hook wraps the previous one and
+   only acts when a server answers (App.remote). Without a server the prototype keeps its local behaviour. */
+(function () {
+  'use strict';
+  var A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon;
+  var btn = H.btn;
+  var remote = function () { return !!A.remote; };
+  /* Reloads the workspace (the server is the source of truth after every mutation) and renders. */
+  function reload() { return A.loadRemote().then(function () { A.render(); }); }
+  function byId(list, id) { return A.find(list, id); }
+  function patchSettings(section, patch, okText) {
+    return Api.try(Api.put('/api/admin/settings/' + section, patch), okText).then(function (s) {
+      if (!s) return null;
+      Object.assign(A.db.settings, s); if (section === 'general') A.db.instance = s.instance;
+      A.render(); return s;
+    });
+  }
+  function checks(name, rows, checked) {
+    return rows.map(function (r) { return '<label class="check"><input type="checkbox" name="' + name + '" value="' + esc(r.id) + '"' + (checked.indexOf(r.id) >= 0 ? ' checked' : '') + '>' + esc(r.name) + '</label>'; }).join('');
+  }
+  function checkedIds(form, name) {
+    var out = [], els = form.elements[name];
+    els = els ? (els.length === undefined ? [els] : Array.prototype.slice.call(els)) : [];
+    els.forEach(function (el) { if (el.checked) out.push(el.value); }); return out;
+  }
+  var ROLE = [['admin', 'Super admin'], ['user', 'User']];
+  /* Closes the modal once the request succeeded, then reloads and renders. */
+  function saved(r) { if (r) { A.closeModal(); return reload(); } }
+
+  /* ================= Admin › Users ================= */
+  function usersPage() {
+    var db = A.db, b = function (l, act, id, ic, cls, label) { return '<button type="button" class="btn btn--ghost btn--icon ' + (cls || '') + '" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="' + esc(label || l) + '">' + icon(ic, 'icon--sm') + '</button>'; };
+    var main = H.listHead([['Admin', '#/admin'], ['Users']], 'user', 'Users', 'Invite and manage your users', btn('Invite user', 'user-new', '', 'plus', 'btn--primary')) +
+      A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.id; },
+        columns: [
+          { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
+          { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' },
+          { key: 'last', label: 'Last login', html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
+          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
+        ] });
+    return { nav: 'admin', title: 'Users', html: H.shell(H.adminSidebar('users'), main) };
+  }
+  function userForm(u) {
+    var n = !u; u = u || { role: 'user', groupIds: [] };
+    A.modal({ title: n ? 'Invite user' : 'Edit ' + u.name, submit: n ? 'Invite' : 'Save',
+      body: A.field('Full name', 'name', u.name, { required: true }) + A.field('Email', 'email', u.email, { required: true }) +
+        A.field('Role', 'role', u.role, { type: 'select', options: ROLE }) +
+        '<div class="field"><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
+        (n ? A.field('Password (optional; without one the user cannot sign in until you set one)', 'password', '') : ''),
+      onSubmit: function (d) {
+        var body = { name: d.name.trim(), email: d.email.trim(), role: d.role, groupIds: checkedIds(document.getElementById('modal-form'), 'groups') };
+        if (n && d.password) body.password = d.password;
+        if (!body.name || !body.email) return false;
+        Api.try(Api[n ? 'post' : 'put']('/api/admin/users' + (n ? '' : '/' + u.id), body), n ? 'Invited ' + body.name : 'Saved ' + body.name).then(saved);
+        return false; /* the modal closes once the request has finished, not before */
+      } });
+  }
+  function userPassword(u) {
+    A.modal({ title: 'Set password for ' + u.name, submit: 'Set password', body: A.field('New password (at least 8 characters)', 'password', '', { required: true }) +
+      '<p class="note">Their other sessions are signed out.</p>',
+      onSubmit: function (d) {
+        Api.try(Api.post('/api/admin/users/' + u.id + '/password', { password: d.password }), 'Password set for ' + u.name).then(function (r) { if (r) A.closeModal(); });
+        return false;
+      } });
+  }
+
+  /* ================= Admin › Groups and Lists (the "simple" admin pages) ================= */
+  function groupForm() {
+    A.modal({ title: 'New Group', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field('List type', 'type', 'allow', { type: 'select', options: [['allow', 'Allow'], ['deny', 'Deny']] }) +
+      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, []) : '<span class="muted">No users yet</span>') + '</div>',
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        Api.try(Api.post('/api/admin/groups', { name: d.name.trim(), type: d.type, memberIds: checkedIds(document.getElementById('modal-form'), 'members') }), 'Created group ' + d.name.trim()).then(saved);
+        return false;
+      } });
+  }
+  function listForm() {
+    A.modal({ title: 'New list', submit: 'Create', body: A.field('Name', 'name', '', { required: true }),
+      onSubmit: function (d) {
+        if (!d.name.trim()) return false;
+        Api.try(Api.post('/api/admin/lists', { name: d.name.trim(), items: 0 }), 'Created list ' + d.name.trim()).then(saved);
+        return false;
+      } });
+  }
+
+  /* ================= Admin › API Keys ================= */
+  function apiKeysPage() {
+    var db = A.db;
+    var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', 'Extend with a simple REST API', btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
+      '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Generate API Keys</h2><p class="muted">Use the REST API to automate your documentation processes and to customize assets, articles, and more. Send the key as an <span class="mono">X-API-Key</span> header.</p></section>' +
+      A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'No API keys yet',
+        columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },
+          { key: 'created', label: 'Date Created', html: function (k) { return A.date(k.created, true); } }, { key: 'used', label: 'Last Used', html: function (k) { return k.used ? A.date(k.used, true) : '<span class="muted">Never</span>'; } },
+          { key: 'expires', label: 'Expires', html: function (k) { return k.expires ? A.date(k.expires) : '<span class="muted">Never</span>'; } },
+          { key: 'actions', label: '', sort: false, hide: false, html: function (k) { return '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="key-del" data-id="' + esc(k.id) + '" aria-label="Revoke ' + esc(k.name) + '">' + icon('trash', 'icon--sm') + '</button>'; } }] });
+    return { nav: 'admin', title: 'API Keys', html: H.shell(H.adminSidebar('api-keys'), main) };
+  }
+  function keyForm() {
+    var opts = [['all', 'All clients']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
+    A.modal({ title: 'New API Key', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field('Client scope', 'scope', 'all', { type: 'select', options: opts }) +
+      A.field('Allowed IP addresses (comma separated; empty allows any)', 'ips', '') + A.field('Expires (YYYY-MM-DD, optional)', 'expires', ''),
+      onSubmit: function (d) {
+        var body = { name: d.name.trim(), scope: d.scope, ips: d.ips.split(',').map(function (s) { return s.trim(); }).filter(Boolean), expires: d.expires.trim() || null };
+        if (!body.name) return false;
+        Api.try(Api.post('/api/admin/api-keys', body), null).then(function (r) {
+          if (!r) return;
+          A.closeModal();
+          /* Shown once; the modal lives outside #app, so the re-render after the reload leaves it open. */
+          A.modal({ title: 'API key created', cancel: 'Done', body: '<p>Copy the key now. It is shown only this once.</p><p><span class="secret"><span class="mono">' + esc(r.key) + '</span></p>' +
+            '<button type="button" class="btn" data-act="copy" data-text="' + esc(r.key) + '">' + icon('copy', 'icon--sm') + 'Copy</button>' });
+          return reload();
+        });
+        return false;
+      } });
+  }
+
+  /* ================= profile ================= */
+  function profileForm() {
+    var u = A.db.user;
+    A.modal({ title: 'Edit profile', body: A.field('Full name', 'name', u.name, { required: true }) + '<p class="note">The avatar shows your initials.</p>',
+      onSubmit: function (d) {
+        var n = d.name.trim().replace(/\s+/g, ' '); if (!n) return false;
+        Api.try(Api.put('/api/auth/profile', { name: n }), 'Profile updated').then(saved);
+        return false;
+      } });
+  }
+
+  /* ================= views: users, API keys and the sign-in copy ================= */
+  var admin0 = V.admin;
+  V.admin = function (key) {
+    if (remote() && key === 'users') return usersPage();
+    if (remote() && key === 'api-keys') return apiKeysPage();
+    return admin0(key);
+  };
+  var login0 = V.login;
+  V.login = function (step) {
+    var v = login0(step);
+    if (remote()) v.html = v.html.replace('<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p>', '<p class="note">Sign in with your Atlas account.</p>')
+      .replace('<p class="note"><strong>Prototype.</strong> Nothing you type is checked, sent or stored. Any password opens the dashboard.</p>', '<p class="note">Forgot your password? Ask an administrator to set a new one.</p>');
+    return v;
+  };
+
+  /* ================= hooks ================= */
+  var HANDLED = ['user-new', 'user-edit', 'user-del', 'user-pass', 'key-new', 'key-del', 'profile', 'settings-save', 'ip-set', 'ip-add', 'ip-del', 'frame-add', 'frame-del', 'accent-reset'];
+  var prevClick = A.extraClick;
+  A.extraClick = function (act, el, e) {
+    if (!remote()) return prevClick && prevClick(act, el, e);
+    var d = function (k) { return el.getAttribute('data-' + k); }, s = A.db.settings, key = d('key');
+    if (act === 'simple-new' && key === 'groups') return groupForm();
+    if (act === 'simple-new' && key === 'lists') return listForm();
+    if (HANDLED.indexOf(act) < 0) return prevClick && prevClick(act, el, e);
+    switch (act) {
+      case 'user-new': userForm(null); break;
+      case 'user-edit': { var u = byId(A.db.users, d('id')); if (u) userForm(u); break; }
+      case 'user-pass': { var up = byId(A.db.users, d('id')); if (up) userPassword(up); break; }
+      case 'user-del':
+        var ud = byId(A.db.users, d('id')); if (!ud) break;
+        A.confirm('Delete user', 'Delete “' + ud.name + '” (' + ud.email + ')? Their sessions end and they lose access.', 'Delete', function () {
+          Api.try(Api.del('/api/admin/users/' + ud.id), 'Deleted ' + ud.name).then(saved);
+        });
+        break;
+      case 'key-new': keyForm(); break;
+      case 'key-del':
+        var k = byId(A.db.apiKeys, d('id')); if (!k) break;
+        A.confirm('Revoke API key', 'Revoke “' + k.name + '”? Scripts using it stop working straight away.', 'Revoke', function () {
+          Api.try(Api.del('/api/admin/api-keys/' + k.id), 'Revoked ' + k.name).then(saved);
+        });
+        break;
+      case 'profile': profileForm(); break;
+      case 'settings-save': {
+        var val = function (k2) { var x = document.getElementById('set-' + k2); return x ? x.value.trim() : ''; };
+        if (!val('business')) { A.toast('Business name cannot be empty'); break; }
+        patchSettings('general', { instance: val('business'), singular: val('singular'), plural: val('plural'), weekStart: val('weekStart'), timezone: val('timezone') }, 'Settings saved');
+        break;
+      }
+      case 'ip-set':
+        if (d('key') === 'on' && !s.ips.length) { A.toast('Add at least one IP address first'); A.render(); break; }
+        patchSettings('security', { ipControl: d('key') === 'on' }); break;
+      case 'ip-add':
+        A.modal({ title: 'New IP Address', submit: 'Add', body: A.field('Allowed IP address', 'ip', '', { required: true }) + A.field('Description', 'desc', ''),
+          onSubmit: function (v) {
+            if (!/^[0-9a-fA-F:.\/]+$/.test(v.ip.trim())) { A.toast('Enter an IP address or CIDR range'); return false; }
+            var ips = s.ips.concat([{ ip: v.ip.trim(), desc: v.desc.trim() }]);
+            Api.try(Api.put('/api/admin/settings/security', { ips: ips, ipControl: s.ipControl }), 'Added ' + v.ip.trim()).then(function (r) { if (r) { Object.assign(s, r); A.closeModal(); A.render(); } });
+            return false;
+          } });
+        break;
+      case 'ip-del':
+        patchSettings('security', { ips: s.ips.filter(function (x, i) { return i !== +key; }), ipControl: s.ips.length > 1 }, 'Removed address'); break;
+      case 'frame-add':
+        A.modal({ title: 'Add Frame Source', submit: 'Add', body: A.field('Source', 'src', 'https://', { required: true }),
+          onSubmit: function (v) {
+            if (!/^https:\/\/\S+$/.test(v.src.trim())) { A.toast('Enter a source starting with https://'); return false; }
+            Api.try(Api.put('/api/admin/settings/security', { frames: s.frames.concat([v.src.trim()]) }), 'Added frame source').then(function (r) { if (r) { Object.assign(s, r); A.closeModal(); A.render(); } });
+            return false;
+          } });
+        break;
+      case 'frame-del': patchSettings('security', { frames: s.frames.filter(function (x, i) { return i !== +key; }) }); break;
+      case 'accent-reset': patchSettings('design', { accentLight: '', accentDark: '' }, 'Colours reset'); break;
+    }
+  };
+
+  var prevChange = A.extraChange;
+  A.extraChange = function (act, el) {
+    if (!remote()) return prevChange && prevChange(act, el);
+    var k = el.getAttribute('data-key');
+    if (act === 'csp') { var csp = Object.assign({}, A.db.settings.csp); csp[k] = el.checked; patchSettings('security', { csp: csp }); return; }
+    if (act === 'accent') { var p = {}; p[k] = el.value; patchSettings('design', p); return; }
+    return prevChange && prevChange(act, el);
+  };
+
+  var prevBulk = A.extraBulk;
+  A.extraBulk = function (act, ids) {
+    if (!remote() || ids.length === 0) return prevBulk && prevBulk(act, ids);
+    if (act === 'simple-del:groups') {
+      Api.try(Promise.all(ids.map(function (id) { return Api.del('/api/admin/groups/' + id); })), ids.length === 1 ? 'Deleted group' : 'Deleted ' + ids.length + ' groups').then(saved);
+      return;
+    }
+    if (act === 'simple-del:lists') {
+      Api.try(Api.post('/api/admin/lists/bulk-delete', { ids: ids }), 'Deleted ' + ids.length + ' lists').then(saved);
+      return;
+    }
+    return prevBulk && prevBulk(act, ids);
+  };
+
+  /* Sign-out ends the server session too; "Reset demo data" reloads the workspace instead of the seed. */
+  var prevSignedIn = A.setSignedIn;
+  A.setSignedIn = function (v) {
+    if (!v && A.signedIn() && remote()) Api.post('/api/auth/logout').catch(function () {});
+    return prevSignedIn(v);
+  };
+  var prevReset = A.reset;
+  A.reset = function () { if (remote()) return reload(); return prevReset(); };
+})();
