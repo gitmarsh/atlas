@@ -11,6 +11,7 @@ import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
 import { SESSION_COOKIE, tokenHash, userForToken, type SessionUser } from './auth.js';
 import { mustSetUp } from './identity/two-factor.js';
+import { requireScope } from './identity/scope.js';
 import { requireAllowedIp } from './identity/ip.js';
 import { getSettings } from './identity/shared.js';
 import { seedDatabase } from './seed/seed-database.js';
@@ -105,6 +106,8 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
       throw new ApiError(401, 'unauthorized', 'Sign in to continue');
     }
   });
+
+  app.addHook('preHandler', async (req) => requireScope(db, req));
 
   app.setNotFoundHandler((_req, reply) => {
     sendError(reply, new ApiError(404, 'not_found', 'No such endpoint'));

@@ -178,7 +178,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const q = parse(z.object({ archived: z.enum(['true', 'false', 'all']).default('false') }), req.query);
     const where = q.archived === 'all' ? '' : q.archived === 'true' ? 'WHERE archived = 1' : 'WHERE archived = 0';
     const rows = all<CompanyRow>(db, `SELECT ${COMPANY_COLS} FROM companies ${where} ORDER BY name COLLATE NOCASE`);
-    return { items: rows.map((r) => companyJson(db, r)) };
+    return { items: rows.filter((r) => !req.user!.scope || r.id === req.user!.scope).map((r) => companyJson(db, r)) };
   });
 
   app.post('/api/companies', LARGE, async (req, rep: FastifyReply) => {

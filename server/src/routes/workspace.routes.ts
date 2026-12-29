@@ -32,6 +32,7 @@ const workspace: RoutePlugin = (app, ctx) => {
     const push = (type: RecordType | 'company', row: { id: string; name: string; company_id?: string | null }) => {
       if (q.scope && q.scope !== type) return;
       if (q.companyId && row.company_id !== q.companyId) return;
+      if (req.user!.scope && (type === 'company' ? row.id : row.company_id) !== req.user!.scope) return;
       (out[type] ??= []).push({ type, id: row.id, name: row.name, companyId: row.company_id ?? null });
     };
     if (has('companies')) all<{ id: string; name: string; city?: string; id_number?: string }>(db, 'SELECT id, name, city, id_number FROM companies').forEach((c) => { if (hit(c.name) || (deep && (hit(c.city) || hit(c.id_number)))) push('company', c); });

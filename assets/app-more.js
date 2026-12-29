@@ -370,8 +370,8 @@
       row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
       row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export'))) +
       row('CSV Export', W('Download a copy of your data in a CSV format for one or all clients.'), btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
-      H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
-      '<p class="note">The files never contain password values.</p></div>';
+      (A.remote ? A.backupCard() : '') + H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
+      '<p class="note">' + (A.remote ? 'CSV files' : 'The files') + ' never contain password values.' + (A.remote ? ' Everything about one client as a PDF: “Handoff document” in the menu of the client.' : '') + '</p></div>';
   }
   function exportCsv(kind, cid) {
     var db = A.db, keep = function (r) { return !cid || (kind === 'companies' ? r.id === cid : r.company === cid); }, cn = function (r) { var c = A.company(r.company); return c ? c.name : ''; }, rows;

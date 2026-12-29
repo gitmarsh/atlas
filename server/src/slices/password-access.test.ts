@@ -93,7 +93,7 @@ describe('password access', () => {
     const { key } = (await admin('POST', '/api/admin/api-keys', { name: 'Acme only', scope: acme })).body;
     const call = async (url: string, method: M = 'GET', payload?: object) => { const r = await t.anon({ method, url, headers: { 'x-api-key': key }, ...(payload ? { payload } : {}) }); return { status: r.statusCode, text: r.body }; };
     expect((await call(`/api/passwords/${acmePw}/reveal`)).text).toContain('acme-secret');
-    expect((await call(`/api/passwords/${pw}/reveal`)).status).toBe(404);
+    expect((await call(`/api/passwords/${pw}/reveal`)).status).toBe(403);
     expect((await call('/api/workspace')).text).not.toMatch(/zebra/i);
     expect((await call('/api/admin/api-keys', 'POST', { name: 'Wider' })).status).toBe(403);
     expect((await call('/api/admin/flag-types')).status).toBe(403);

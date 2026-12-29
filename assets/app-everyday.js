@@ -14,7 +14,7 @@
   /* ================= the "more" menu of a record ================= */
   A.recordMore = function (type, id) {
     var R = 'data-type="' + type + '" data-id="' + esc(id) + '"', gold = A.goldOf(type, id), item = function (act, ic, label, cls) { return '<button type="button" class="menu__item ' + (cls || '') + '" data-act="' + act + '" ' + R + '>' + icon(ic) + label + '</button>'; };
-    return item('rec-gold', 'star', gold ? 'No longer a gold standard' : 'Make a gold standard') + (type === 'company' ? '' : item('rec-move', 'store', W('Move to another client'))) + item('rec-archive', 'folder', 'Archive') + (type === 'password' || type === 'asset' ? item('rec-portal', 'eye', A.inPortal(type, id) ? 'Hide from the client portal' : 'Show in the client portal') : '');
+    return (type === 'company' ? item('handoff', 'file', 'Handoff document (PDF)') : type === 'asset' ? item('qr-one', 'grid', 'QR label') : '') + item('rec-gold', 'star', gold ? 'No longer a gold standard' : 'Make a gold standard') + (type === 'company' ? '' : item('rec-move', 'store', W('Move to another client'))) + item('rec-archive', 'folder', 'Archive') + (type === 'password' || type === 'asset' ? item('rec-portal', 'eye', A.inPortal(type, id) ? 'Hide from the client portal' : 'Show in the client portal') : '');
   };
   A.inPortal = function (type, id) { return (A.db.portal && A.db.portal.records || []).some(function (r) { return r.type === type && r.id === id; }); };
   /* Edit and a menu, for the records that have no flags or favorites (website, network, rack, process). */

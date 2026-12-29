@@ -85,7 +85,7 @@
   /* ================= Admin › API Keys ================= */
   function apiKeysPage() {
     var db = A.db;
-    var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', 'Extend with a simple REST API', btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
+    var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', 'Extend with a simple REST API', '<a class="btn" href="#/admin/api-docs">' + icon('book', 'icon--sm') + 'Reference</a>' + btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
       '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Generate API Keys</h2><p class="muted">Use the REST API to automate your documentation processes and to customize assets, articles, and more. Send the key as an <span class="mono">X-API-Key</span> header.</p></section>' +
       A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'No API keys yet',
         columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },

@@ -43,6 +43,7 @@
       case 'admin':
         if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
         return V.admin(p[1]);
+      case 'labels': return A.remote ? V.labels() : V.dashboard();
       case 'tasks': return A.remote ? V.tasks() : V.dashboard();
       case 'profile': return A.remote ? V.profile() : V.dashboard();
       case 'search': return V.search();

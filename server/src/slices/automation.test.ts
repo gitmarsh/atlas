@@ -236,10 +236,10 @@ describe('website monitoring', () => {
 describe('secure notes', () => {
   const open = (path: string, token: string) => t.anon({ method: 'POST', url: `/api/public/note${path}`, payload: { token } });
   it('can be read once and leaves nothing behind', async () => {
-    const n = (await post(t, '/api/notes', { title: 'Wi-Fi', text: 'pass <b>123</b>', hours: 24 })).json(), token = n.path.split('#')[1];
-    expect(JSON.stringify(t.db.prepare('SELECT * FROM secure_notes').all())).not.toContain('123');
+    const n = (await post(t, '/api/notes', { title: 'Wi-Fi', text: 'pass <b>open-sesame</b>', hours: 24 })).json(), token = n.path.split('#')[1];
+    expect(JSON.stringify(t.db.prepare('SELECT * FROM secure_notes').all())).not.toContain('sesame');
     expect([(await open('', token)).json().once, (await open('', token)).statusCode]).toEqual([true, 200]);
-    expect((await open('/open', token)).json()).toEqual({ name: 'Wi-Fi', text: 'pass <b>123</b>' });
+    expect((await open('/open', token)).json()).toEqual({ name: 'Wi-Fi', text: 'pass <b>open-sesame</b>' });
     expect((await open('/open', token)).statusCode).toBe(404);
     expect(t.db.prepare('SELECT body FROM secure_notes').get()).toEqual({ body: '' });
     expect((await get(t, '/api/notes')).json().items[0]).toMatchObject({ title: 'Wi-Fi', readable: false, opened: expect.any(String) });
