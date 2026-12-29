@@ -58,4 +58,12 @@ describe('workspace: slice C collections', () => {
     expect(ws.processes.find((p: { id: string }) => p.id === '3c7602507009').runs).toBe(2);
     expect(ws.articles.find((a: { id: string }) => a.id === 'f60e8fa0aa38').archived).toBe(true);
   });
+
+  it('carries VLANs, subnets and the tracked address count', async () => {
+    const vlan = (await t.asAdmin({ method: 'POST', url: '/api/companies/exampleco/vlans', payload: { name: 'Voice', tag: 20 } })).json();
+    const sub = (await t.asAdmin({ method: 'POST', url: '/api/networks/net-1/subnets', payload: { cidr: '192.168.1.16/28', name: 'Printers' } })).json();
+    const ws = (await t.asAdmin({ method: 'GET', url: '/api/workspace' })).json();
+    expect(ws.vlans).toEqual([expect.objectContaining({ id: vlan.id, company: 'exampleco', name: 'Voice', tag: 20 })]);
+    expect(ws.networks[0]).toMatchObject({ subnets: 1, tracked: 4, assigned: 20, subnetItems: [{ id: sub.id, cidr: '192.168.1.16/28', name: 'Printers' }] });
+  });
 });

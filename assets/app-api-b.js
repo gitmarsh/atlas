@@ -45,7 +45,7 @@
     }
     if (act === 'del-flags') {
       A.confirm('Remove flags', 'Remove the ' + ids.length + ' selected flags?', 'Remove', function () {
-        var all = ids.map(function (id) { return Api.del('/api/flags/' + id).catch(function (e) { A.toast(e.message || 'Request failed'); return null; }); });
+        var all = ids.map(function (id) { return Api.del('/api/flags/' + id).then(function () { return true; }).catch(function (e) { A.toast(e.message || 'Request failed'); return null; }); });
         Api.try(Promise.all(all).then(function (rows) { return rows.filter(Boolean).length; }), null).then(function (n) {
           if (!n) return reload();
           A.db.flags = without(A.db.flags, ids); A.tstate(tableId).sel = {}; A.toast(n + (n === 1 ? ' flag' : ' flags') + ' removed'); A.render();
@@ -139,7 +139,7 @@
   /* ---------- relations (related items) ---------- */
   function same(x, type, id) { return x.type === type && x.id === id; }
   function relAdd(type, id) {
-    var db = A.db, have = db.relations.filter(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean), opts = [];
+    var db = A.db, have = db.relations.map(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean), opts = [];
     [['company', db.companies], ['asset', db.assets], ['password', db.passwords || []], ['article', db.articles || []]].forEach(function (g) {
       g[1].forEach(function (r) {
         if (same({ type: g[0], id: r.id }, type, id) || have.some(function (h) { return same(h, g[0], r.id); })) return;

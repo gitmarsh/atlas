@@ -114,14 +114,16 @@ export default function collect(db: DB, userId: string): Collections {
   const networks = db.prepare('SELECT * FROM networks ORDER BY name COLLATE NOCASE').all().map((r) => {
     const n = r as { id: string; company_id: string; name: string; cidr: string; description: string; vlan: string; notes: string; assigned: number };
     const info = parseCidr(n.cidr);
-    const subs = db.prepare('SELECT cidr FROM network_subnets WHERE network_id = ?').all(n.id) as { cidr: string }[];
+    const subs = db.prepare('SELECT id, cidr, name, description FROM network_subnets WHERE network_id = ? ORDER BY cidr').all(n.id) as { id: string; cidr: string; name: string; description: string }[];
     const assigned = info ? Math.min(n.assigned + subs.reduce((s, x) => s + (parseCidr(x.cidr)?.total ?? 0), 0), info.total) : n.assigned;
     const usable = info ? info.usable : 0, first = info ? firstFree(info, assigned) : null;
     return {
       id: n.id, company: n.company_id, cidr: n.cidr, name: n.name, description: n.description, vlan: n.vlan, notes: n.notes,
-      subnets: subs.length, assigned, firstFree: first ? first : '', utilization: utilization(assigned, usable) + '%',
+      subnets: subs.length, subnetItems: subs, tracked: n.assigned, assigned, firstFree: first ? first : '', utilization: utilization(assigned, usable) + '%',
     };
   });
+
+  const vlans = db.prepare('SELECT id, company_id AS company, name, tag, description, notes FROM vlans ORDER BY tag').all();
 
   const racks = db.prepare('SELECT * FROM racks ORDER BY name COLLATE NOCASE').all().map((r) => {
     const k = r as { id: string; company_id: string; name: string; height: number; start: number };
@@ -131,5 +133,5 @@ export default function collect(db: DB, userId: string): Collections {
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, units: map, utilization: Math.round((units.length / k.height) * 100) + '%', power: '0%', draw: '0%' };
   });
 
-  return { passwords, vault, articles, processes, runs, websites, networks, racks };
+  return { passwords, vault, articles, processes, runs, websites, networks, vlans, racks };
 }

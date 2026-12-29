@@ -66,12 +66,14 @@
   }
 
   /* ================= Admin › Groups and Lists (the "simple" admin pages) ================= */
-  function groupForm() {
-    A.modal({ title: 'New Group', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field('List type', 'type', 'allow', { type: 'select', options: [['allow', 'Allow'], ['deny', 'Deny']] }) +
-      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, []) : '<span class="muted">No users yet</span>') + '</div>',
+  function groupForm(g) {
+    var n = !g; g = g || { name: '', type: 'Allow', memberIds: [] };
+    A.modal({ title: n ? 'New Group' : 'Edit ' + g.name, submit: n ? 'Create' : 'Save', body: A.field('Name', 'name', g.name, { required: true }) + A.field('List type', 'type', g.type.toLowerCase(), { type: 'select', options: [['allow', 'Allow'], ['deny', 'Deny']] }) +
+      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, g.memberIds) : '<span class="muted">No users yet</span>') + '</div>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        Api.try(Api.post('/api/admin/groups', { name: d.name.trim(), type: d.type, memberIds: checkedIds(document.getElementById('modal-form'), 'members') }), 'Created group ' + d.name.trim()).then(saved);
+        var body = { name: d.name.trim(), type: d.type, memberIds: checkedIds(document.getElementById('modal-form'), 'members') };
+        Api.try(n ? Api.post('/api/admin/groups', body) : Api.put('/api/admin/groups/' + g.id, body), (n ? 'Created group ' : 'Saved group ') + body.name).then(saved);
         return false;
       } });
   }
@@ -142,15 +144,16 @@
   };
 
   /* ================= hooks ================= */
-  var HANDLED = ['user-new', 'user-edit', 'user-del', 'user-pass', 'key-new', 'key-del', 'profile', 'settings-save', 'ip-set', 'ip-add', 'ip-del', 'frame-add', 'frame-del', 'accent-reset'];
+  var HANDLED = ['group-edit', 'user-new', 'user-edit', 'user-del', 'user-pass', 'key-new', 'key-del', 'profile', 'settings-save', 'ip-set', 'ip-add', 'ip-del', 'frame-add', 'frame-del', 'accent-reset'];
   var prevClick = A.extraClick;
   A.extraClick = function (act, el, e) {
     if (!remote()) return prevClick && prevClick(act, el, e);
     var d = function (k) { return el.getAttribute('data-' + k); }, s = A.db.settings, key = d('key');
-    if (act === 'simple-new' && key === 'groups') return groupForm();
+    if (act === 'simple-new' && key === 'groups') return groupForm(null);
     if (act === 'simple-new' && key === 'lists') return listForm();
     if (HANDLED.indexOf(act) < 0) return prevClick && prevClick(act, el, e);
     switch (act) {
+      case 'group-edit': { var g = byId(A.db.groups, d('id')); if (g) groupForm(g); break; }
       case 'user-new': userForm(null); break;
       case 'user-edit': { var u = byId(A.db.users, d('id')); if (u) userForm(u); break; }
       case 'user-pass': { var up = byId(A.db.users, d('id')); if (up) userPassword(up); break; }

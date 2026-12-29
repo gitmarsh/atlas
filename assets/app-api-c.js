@@ -95,16 +95,17 @@
         return false;
       } });
   }
-  function vaultForm() {
-    A.modal({ title: 'New Vault Entry', submit: 'Create',
-      body: A.field('Name', 'name', '', { required: true }) + A.field('Username', 'username', '') +
-        '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password"></label>' +
-        A.field('URL', 'url', '') + A.field('Notes', 'notes', '', { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
+  function vaultForm(v) {
+    var n = !v; v = v || {};
+    A.modal({ title: n ? 'New Vault Entry' : 'Edit ' + v.name, submit: n ? 'Create' : 'Save',
+      body: A.field('Name', 'name', v.name, { required: true }) + A.field('Username', 'username', v.username) +
+        '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password"' + (v.hasPassword ? ' placeholder="Leave blank to keep the current one"' : '') + '></label>' +
+        A.field('URL', 'url', v.url) + A.field('Notes', 'notes', v.notes, { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim() };
         if (d.password) body.password = d.password;
-        Api.try(Api.post('/api/vault', body), 'Vault entry created').then(function (r) { if (!r) return; A.closeModal(); upsert('vault', vaultRow(r)); A.render(); });
+        Api.try(n ? Api.post('/api/vault', body) : Api.put('/api/vault/' + encodeURIComponent(v.id), body), n ? 'Vault entry created' : 'Vault entry saved').then(function (r) { if (!r) return; A.closeModal(); upsert('vault', vaultRow(r)); A.render(); });
         return false;
       } });
   }
@@ -142,6 +143,8 @@
     });
   }
 
+  A.vaultForm = vaultForm;
+
   /* ---------- clicks ---------- */
   /* Acts app-main.js answers in its own switch (new-password, new-article, new-vault, rec-edit, rec-del,
      reveal) never reach A.extraClick, so they are intercepted in the capture phase when a server is in
@@ -159,10 +162,10 @@
     switch (act) {
       case 'new-password': e.preventDefault(); passwordForm(null, d('company')); break;
       case 'new-article': e.preventDefault(); articleForm(null, d('company')); break;
-      case 'new-vault': vaultForm(); break;
+      case 'new-vault': vaultForm(null); break;
       case 'rec-edit':
         i = A.info(d('type'), d('id')); if (!i) break;
-        if (i.type === 'password') passwordForm(i.rec, i.rec.company); else if (i.type === 'article') articleForm(i.rec, i.rec.company); else if (i.type === 'process') A.toast('Editing a process is not available yet');
+        if (i.type === 'password') passwordForm(i.rec, i.rec.company); else if (i.type === 'article') articleForm(i.rec, i.rec.company); else if (i.type === 'process') A.apiD.form('process', i.rec);
         break;
       case 'rec-del': deleteRecord(d('type'), d('id')); break;
       case 'kbf-rename': renameFolder(d('company'), d('key')); break;

@@ -199,13 +199,19 @@ Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/
 `GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
 `status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
 Responses never include credentials (`hasCredentials`, `missingCredentials` instead). Sync runs are
-synchronous in phase 1 (manual trigger); the scheduler, object mapping and paging past the first
-page are the next step.
+synchronous in phase 1 (manual trigger); the scheduler and object mapping are the next step.
 
-Adapter status: Meraki, Microsoft 365 and Azure follow the documented public APIs. NinjaOne, Pax8,
-Bitwarden, Datto and Slide follow the published shapes but need a live tenant to confirm paths,
-scopes and region base URLs (`config.baseUrl` overrides the default; Datto / Slide also accept
-`*Path` overrides). Each adapter's comment says what to verify.
+Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide and
+NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because the official spec sits behind the
+Partner Portal). None has run against a live tenant yet. Limits to know:
+
+- Bitwarden's Public API exposes members and collections, never vault items; those need the Vault Management API.
+- NinjaOne defaults to the US region; set `config.baseUrl` for `us2`, `eu`, `ca` or `oc`.
+- OAuth tokens are cached per token URL, client id **and** secret, so one app registration used for several
+  tenants never shares a token.
+- Slide agent passphrases are dropped before storing. `integration_objects.data` is not encrypted, so an adapter
+  must strip any secret it pulls.
+- A next-page link on another host, or the same page twice in a row, fails the sync.
 
 ## Not in phase 1 (integrate after the slices land)
 
@@ -239,3 +245,11 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   recents, relations, record deletes (company / asset), bulk archive and CSV import, plus a create / edit / delete
   editor for asset layouts at `#/admin/asset-layouts`. `app-main.js` only gained one-line guards that call it.
 - Modal forms stay open until the server answers, so a validation error keeps what was typed.
+
+### Remaining mutations and integrations
+
+- `assets/app-api-d.js` (`App.apiD`): websites, networks and subnets, VLANs, racks and units, processes, asset
+  comments, copying a stored password. Its buttons are drawn with `H.serverBtn` / `H.editButtons`, which render
+  nothing in the standalone prototype. Each change reloads the workspace.
+- `assets/app-api-admin.js`: Admin > Integrations (connect, edit, test, sync, runs, pulled objects, pause, delete)
+  and the full activity log.

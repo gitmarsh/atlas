@@ -164,6 +164,7 @@
       } });
   }
   function websiteForm(cid) {
+    if (A.remote && A.apiD) return A.apiD.form('website', null, cid);
     A.modal({ title: 'New Website', submit: 'Create', body: A.field('URL', 'name', 'https://', { required: true }) + A.field('Notes', 'notes', '', { type: 'textarea' }) + HINT,
       onSubmit: function (d) {
         if (!/^https?:\/\/\S+/.test(d.name.trim())) { A.toast('Enter a full address starting with http:// or https://'); return false; }
