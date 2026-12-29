@@ -384,10 +384,10 @@
       columns: withClient([
         { key: 'name', label: 'Name', html: function (p) { return link('#/passwords/' + p.id, p.name) + (p.synced ? ' <span class="muted" title="Synced with Bitwarden (' + esc(p.synced.name) + ')">' + icon('sync', 'icon--sm') + '<span class="sr-only">Synced with Bitwarden</span></span>' : ''); } },
         { key: 'username', label: 'Username', html: function (p) { return '<span class="secret"><span class="mono">' + esc(p.username) + '</span>' + (A.remote ? '' : '<button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button>') + '</span>'; } },
-        { key: 'parent', label: 'Parent', get: function (p) { var a = p.asset && A.asset(p.asset); return a ? a.name : ''; }, html: function (p) { var a = p.asset && A.asset(p.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
+        { key: 'parent', label: 'Parent', low: 2, get: function (p) { var a = p.asset && A.asset(p.asset); return a ? a.name : ''; }, html: function (p) { var a = p.asset && A.asset(p.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
         filed ? { key: 'folder', label: 'Folder' } : null,
         A.remote && !A.db.settings.pwnedCheck ? null : { key: 'pwned', label: 'Pwned', get: function (p) { return A.remote ? (!p.hasPassword ? '' : p.pwned == null ? 'Not checked' : p.pwned) : 0; } },
-        { key: 'notes', label: 'Notes', clip: true },
+        { key: 'notes', label: 'Notes', clip: true, low: 1 },
         flagCol('password'),
         A.remote ? { key: 'actions', label: '', sort: false, hide: false, html: function (p) { return A.copyButtons(p); } } : null
       ].filter(Boolean), global) });
@@ -397,8 +397,8 @@
     var cols = [{ key: 'name', label: 'Name', html: function (a) { return link('#/a/' + a.id, a.name); } }];
     (layout.cols || []).forEach(function (label, i) { cols.push({ key: 'f' + i, label: label, clip: true, get: function (a) { return text(a, label, true); }, html: function (a) { return esc(text(a, label)) || '<span class="muted">—</span>'; } }); });
     cols.push(flagCol('asset'),
-      { key: 'created', label: 'Created', get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
-      { key: 'updated', label: 'Last Updated', get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
+      { key: 'created', label: 'Created', low: 1, get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
+      { key: 'updated', label: 'Last Updated', low: 2, get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
     return A.table({ id: id, rows: rows, empty: layout.desc ? layout.desc + '.' : 'Nothing here yet', add: cid ? btn('New ' + (A.singular ? A.singular(layout) : layout.name), 'new-asset', 'data-company="' + cid + '" data-layout="' + layout.id + '"', 'plus') : '', rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: (A.remote ? [{ label: 'QR labels', act: 'labels' }, { label: 'Archive', act: 'archive:asset' }] : []).concat([{ label: 'Delete', act: 'del:asset' }]),
       filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return text(a, label); } }; }), labelFilter('asset')) });
   }
@@ -407,8 +407,8 @@
       columns: withClient([
         { key: 'name', label: 'Name', html: function (a) { return link('#/kba/' + a.id, a.name); } },
         { key: 'folder', label: 'Folder' },
-        { key: 'created', label: 'Created', html: function (a) { return A.date(a.created, true); } },
-        { key: 'updated', label: 'Last Updated', html: function (a) { return A.date(a.updated, true); } },
+        { key: 'created', label: 'Created', low: 1, html: function (a) { return A.date(a.created, true); } },
+        { key: 'updated', label: 'Last Updated', low: 2, html: function (a) { return A.date(a.updated, true); } },
         flagCol('article'),
         { key: 'public', label: 'Public', get: function (a) { return a.public ? 'Yes' : 'No'; } }
       ], global) });
@@ -623,7 +623,7 @@
           { key: 'date', label: 'Date Flagged', html: function (f) { return A.date(f.date); } },
           { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } },
           { key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; }, html: function (f) { return A.flagPills([f]); } },
-          { key: 'desc', label: 'Description', clip: true }, { key: 'by', label: 'User' }
+          { key: 'desc', label: 'Description', clip: true, low: 1 }, { key: 'by', label: 'User', low: 2 }
         ], filters: [{ key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; } }, { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } }] });
       else if (key === 'process-completion') main = head + A.table({ id: 'g-proc', rows: db.processes, rowId: function (p) { return p.id; },
         columns: [{ key: 'name', label: 'Process Name', html: function (p) { return link('#/processes/' + p.id, p.name); } }, clientCol(), { key: 'runs', label: 'Number of Runs' }, { key: 'complete', label: '% Run Completed', html: function (p) { return p.complete + '%'; } }, { key: 'created', label: 'Created', html: function (p) { return A.date(p.created); } }] });

@@ -431,7 +431,7 @@
     h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + (cfg.cls ? ' ' + cfg.cls : '') + (App.db.prefs.compact ? ' data--compact' : '') + '"><thead><tr>';
     if (selectable) h += '<th class="sel"><label><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></label></th>';
     cols.forEach(function (c) {
-      h += '<th' + (c.label ? '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
+      h += '<th' + (c.label ? c.low ? ' class="low-' + c.low + '"' : '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
         '<span class="dir' + (st.sort === c.key ? ' is-on' : '') + '">' + icon(st.sort !== c.key ? 'sort' : st.dir > 0 ? 'up' : 'chev', 'icon--sm') + '</span></button>') + '</th>';
     });
     h += '</tr></thead><tbody>';
@@ -439,10 +439,10 @@
     rows.forEach(function (r) {
       var id = cfg.rowId(r);
       h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select ' + esc(val(cfg.columns[0], r) || 'row') + '" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
-      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip ? ' class="clip"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip || c.low ? ' class="' + (c.clip ? 'clip ' : '') + (c.low ? 'low-' + c.low : '') + '"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
       h += '</tr>';
     });
-    h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '</span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
+    h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '<span class="tight-note"> · less important columns are hidden while the window is this narrow</span></span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';
     if (selectable && selected) {
       h += '<div class="bulkbar" role="status"><span>' + selected + ' selected</span>' + cfg.bulk.map(function (b) {
         return '<button type="button" class="btn" data-act="t-bulk"' + T + ' data-key="' + b.act + '">' + esc(b.label) + '</button>';

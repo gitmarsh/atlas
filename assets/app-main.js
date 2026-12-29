@@ -73,8 +73,16 @@
     else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
     navigated = false; widths();
   };
-  /* Tables that do not fit scroll sideways, and only those. */
-  function widths() { [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) { w.classList.remove('is-wide'); var t = w.firstElementChild; if (t && t.offsetWidth > w.clientWidth + 1) w.classList.add('is-wide'); }); }
+  /* What a table does when it does not fit. */
+  function widths() {
+    [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) {
+      var t = w.firstElementChild, over = function () { return t && t.offsetWidth > w.clientWidth + 1; }; w.classList.remove('is-wide', 'tight-1', 'tight-2');
+      /* First the columns that matter least step aside, then the ones after them. Only then it scrolls. */
+      if (over() && t.querySelector('.low-1')) w.classList.add('tight-1');
+      if (over() && t.querySelector('.low-2')) w.classList.add('tight-1', 'tight-2');
+      if (over()) w.classList.add('is-wide');
+    });
+  }
   window.addEventListener('resize', widths);
   window.addEventListener('scroll', function () { if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 

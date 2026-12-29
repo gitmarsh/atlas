@@ -631,3 +631,6 @@ table.data--compact th, table.data--compact td { padding-top: 2px; padding-botto
   table.data--pw .sel { grid-row: 1 / span 3; } table.data--pw [data-col="name"] { padding-top: var(--s2); font-weight: 650; } table.data--pw [data-col="username"], table.data--pw [data-col="client"] { grid-column: 2; } table.data--pw .acts { grid-column: 3; grid-row: 1 / span 3; width: auto; }
 }
 @media (hover: none) { .kbd, .search-panel__foot { display: none; } }
+
+.tight-1 .low-1, .tight-2 .low-2, .tight-note { display: none; } .tight-1 .tight-note { display: inline; }
+.acts:has(.menu:not([hidden])) { z-index: 20 !important; }
