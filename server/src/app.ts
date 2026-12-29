@@ -54,7 +54,11 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   app.ctx = ctx;
   await app.register(cookie);
   if (opts.serveStatic !== false) {
-    await app.register(fastifyStatic, { root: resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), prefix: '/', index: ['index.html'], redirect: false });
+    // Only the page and its assets: the repository root also holds the database and the server's source.
+    const web = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+    await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
+    app.get('/', (_req, reply) => reply.sendFile('index.html', web));
+    app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
   }
 
   if (opts.seed !== false) await seedDatabase(db);
@@ -83,7 +87,11 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (err && typeof err === 'object' && (err as { code?: string }).code === 'FST_ERR_VALIDATION') {
       return sendError(reply, ApiError.badRequest('Malformed request body'));
     }
-    const anyErr = err as { code?: string; message?: string };
+    const anyErr = err as { code?: string; message?: string; statusCode?: number };
+    // Fastify's own refusals: malformed JSON, a body over the limit, a forbidden static path.
+    if (anyErr?.statusCode && anyErr.statusCode >= 400 && anyErr.statusCode < 500) {
+      return sendError(reply, new ApiError(anyErr.statusCode, 'bad_request', anyErr.message ?? 'Bad request'));
+    }
     if (anyErr?.code?.startsWith('SQLITE_CONSTRAINT')) {
       return sendError(reply, ApiError.badRequest('The record conflicts with existing data'));
     }

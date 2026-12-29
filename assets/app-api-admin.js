@@ -19,7 +19,7 @@
   function pill(text, style) { return '<span class="pill"' + (style ? ' style="' + style + '"' : '') + '>' + esc(text) + '</span>'; }
   function busyText(i, kind, text) { return S.busy[i.id] === kind ? text + '…' : text; }
   function note(text) { return '<p class="note">' + text + '</p>'; }
-  function act(l, a, attrs, ic, cls, label, disabled) { return '<button type="button" class="btn btn--ghost btn--icon ' + (cls || '') + '" data-act="' + a + '" ' + attrs + (disabled ? ' disabled aria-disabled="true"' : '') + ' aria-label="' + esc(label || l) + '"' + (l ? ' title="' + esc(l) + '"' : '') + '>' + (ic ? icon(ic, 'icon--sm') : '') + (l ? '<span class="small muted">' + esc(l) + '</span>' : '') + '</button>'; }
+  function act(l, a, attrs, ic, cls, label, disabled) { return '<button type="button" class="btn btn--ghost ' + (l ? '' : 'btn--icon ') + (cls || '') + '" data-act="' + a + '" ' + attrs + (disabled ? ' disabled aria-disabled="true"' : '') + ' aria-label="' + esc(label || l) + '" title="' + esc(label || l) + '">' + (ic ? icon(ic, 'icon--sm') : '') + esc(l) + '</button>'; }
   function ref(id) { return 'data-id="' + esc(id) + '"'; }
   function reloadWorkspace() { return A.loadRemote().then(function () { A.render(); }); }
   /* Reloads the connection list, then the workspace (the header menu and dashboard block read db.integrations). */
@@ -60,7 +60,7 @@
         { key: 'objects', label: 'Objects pulled', get: function (i) { return objectsText(i.objects); }, clip: true },
         { key: 'actions', label: '', sort: false, hide: false, html: function (i) {
           var busy = S.busy[i.id];
-          return '<span class="btn-group">' + ib(i, 'Edit', 'int-edit', 'edit') +
+          return '<span class="btn-group" style="flex-wrap:nowrap">' + ib(i, 'Edit', 'int-edit', 'edit') +
             act(busyText(i, 'test', 'Test'), 'int-test', ref(i.id), 'check', '', '', !!busy) +
             act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') +
             ib(i, '', 'int-runs', 'clock', '', 'Runs of ' + i.name) + ib(i, '', 'int-objects', 'database', '', 'Objects pulled by ' + i.name) +
