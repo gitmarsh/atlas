@@ -80,7 +80,7 @@
     var groups = {};
     core.forEach(function (p) { (groups[p.category] = groups[p.category] || []).push(coreCard(p)); });
     planned.forEach(function (p) { (groups['Planned: ' + p.cat] = groups['Planned: ' + p.cat] || []).push(plannedCard(p)); });
-    var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. NinjaOne devices become assets and Bitwarden logins become passwords; what the others pull is stored but not turned into records yet.',
+    var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
       btn('Connect a provider', 'int-new', '', 'plus', 'btn--primary')) +
       '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
       '<label class="toolbar__search" style="margin:12px 0">' + icon('search', 'icon--sm') + '<span class="sr-only">Search integrations</span><input type="search" id="integ-q" placeholder="Search integrations" value="' + esc(UI_integQ() || '') + '" data-act="integ-q"></label>' +

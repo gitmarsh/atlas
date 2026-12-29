@@ -102,7 +102,7 @@
           '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="link-del" data-id="' + esc(p.id) + '" data-key="' + esc(l.id) + '" aria-label="Delete link">' + icon('trash', 'icon--sm') + '</button></div></li>';
       }).join('') + '</ul>' : '<p class="muted">' + empty + '</p>', H.btn(button, 'link-new', 'data-id="' + esc(p.id) + '" data-kind="' + kind + '"', 'plus', 'btn--ghost'));
     };
-    return '<div style="max-width:880px;margin-top:16px">' + section('share', 'Share password via link', 'Let someone without an account see parts of this login once.', 'Share') +
+    return '<div class="measure" style="margin-top:16px">' + section('share', 'Share password via link', 'Let someone without an account see parts of this login once.', 'Share') +
       (p.synced && !p.synced.writable ? '' : section('request', 'Request password via link', 'Ask someone without an account to send you this login.', 'Request')) + '</div>';
   };
   function load(id) {
