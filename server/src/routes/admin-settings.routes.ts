@@ -19,6 +19,8 @@ export const generalSchema = z.object({
   plural: z.string().trim().min(1, 'Enter a plural name').max(60),
   weekStart: z.enum(['Sunday', 'Monday']),
   timezone: z.string().trim().min(1).max(120),
+  /** The address people open Atlas with; used in mails and for single sign-on. */
+  publicUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://').optional(),
 });
 
 export const securitySchema = z.object({

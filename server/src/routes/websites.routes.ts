@@ -1,9 +1,10 @@
-/* Websites (slice C): monitored site records per company. No live checks in phase 1; monitoring
-   results arrive through PUT (status / checked / expiry dates) and are stored as given. */
+/* Websites (slice C). Atlas checks the ones with `monitor` itself (automation/monitor.ts); results of another monitor can
+   come in through PUT (status, checked, expiry dates). */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
-import { newId, nowIso, tx, all, one } from '../db.js';
+import { checkSite, uptime } from '../automation/monitor.js';
+import { newId, nowIso, tx, all, one, run } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
 import { companyName, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
@@ -18,6 +19,9 @@ interface WebsiteRow {
   checked_at: string | null;
   domain_expires: string | null;
   ssl_expires: string | null;
+  monitor: number;
+  state: string;
+  details: string;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -28,10 +32,11 @@ const notes = z.string().trim().max(5000, 'Keep it under 5000 characters').defau
 const timestamp = z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).nullable();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-08-12').nullable();
 
-const createSchema = z.object({ name: url, notes });
+const createSchema = z.object({ name: url, notes, monitor: z.boolean().default(false) });
 const updateSchema = z.object({
   name: url.optional(),
   notes: notes.optional(),
+  monitor: z.boolean().optional(),
   status: z.string().trim().max(200, 'Keep it under 200 characters').optional(),
   monitored: timestamp.optional(),
   checked: timestamp.optional(),
@@ -50,6 +55,8 @@ function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) 
     checked: r.checked_at,
     domainExpires: r.domain_expires,
     sslExpires: r.ssl_expires,
+    monitor: r.monitor === 1,
+    state: r.state,
     ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -90,13 +97,16 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       checked_at: null,
       domain_expires: null,
       ssl_expires: null,
+      monitor: body.monitor ? 1 : 0,
+      state: '',
+      details: '{}',
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
-      db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.company_id, row.name, row.notes, row.status, row.monitored_at, row.checked_at, row.domain_expires, row.ssl_expires, row.created_at, row.updated_at, row.created_by);
+      db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, monitor, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.company_id, row.name, row.notes, row.status, row.monitored_at, row.checked_at, row.domain_expires, row.ssl_expires, row.monitor, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'website', id }, companyId: company.id });
     });
     return reply.code(201).send(present(db, row, false));
@@ -116,14 +126,26 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       checked_at: body.checked !== undefined ? body.checked : row.checked_at,
       domain_expires: body.domainExpires !== undefined ? body.domainExpires : row.domain_expires,
       ssl_expires: body.sslExpires !== undefined ? body.sslExpires : row.ssl_expires,
+      monitor: body.monitor === undefined ? row.monitor : body.monitor ? 1 : 0,
       updated_at: nowIso(),
     };
     tx(db, () => {
-      db.prepare('UPDATE websites SET name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
-        .run(next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
+      // What was measured belongs to the old address.
+      if (next.name !== row.name) { run(db, "UPDATE websites SET state = '', fails = 0, details = '{}', details_at = NULL, domain_at = NULL WHERE id = ?", row.id); run(db, 'DELETE FROM website_checks WHERE website_id = ?', row.id); }
+      db.prepare('UPDATE websites SET monitor = ?, name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
+        .run(next.monitor, next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'website', id: next.id }, companyId: next.company_id });
     });
     return present(db, next, true);
+  });
+
+  app.get('/api/websites/:id/uptime', async (req) => uptime(db, load(db, params(req).id).id));
+
+  /** A check by hand, with everything there is to know. */
+  app.post('/api/websites/:id/check', async (req) => {
+    const row = load(db, params(req).id);
+    await checkSite(db, row.id, undefined, true);
+    return { ...present(db, load(db, row.id), true), details: JSON.parse(load(db, row.id).details) };
   });
 
   app.delete('/api/websites/:id', async (req) => {

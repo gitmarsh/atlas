@@ -24,8 +24,12 @@ export interface SsoSettings {
   only: boolean;
 }
 export const SSO_DEFAULTS: SsoSettings = { enabled: false, label: 'single sign-on', issuer: '', clientId: '', clientSecret: '', publicUrl: '', autoCreate: false, trustEmail: false, only: false };
-export const ssoSettings = (db: DB): SsoSettings => ({ ...SSO_DEFAULTS, ...getSettings<Partial<SsoSettings>>(db, 'sso') });
-export const saveSso = (db: DB, s: SsoSettings, userId: string) => saveSettings(db, 'sso', s, userId);
+/** The public address is shared with email and kept in the general settings. */
+export const ssoSettings = (db: DB): SsoSettings => ({ ...SSO_DEFAULTS, ...getSettings<Partial<SsoSettings>>(db, 'sso'), publicUrl: getSettings<{ publicUrl?: string }>(db, 'general')?.publicUrl ?? '' });
+export const saveSso = (db: DB, s: SsoSettings, userId: string) => {
+  saveSettings(db, 'sso', { ...s, publicUrl: undefined }, userId);
+  saveSettings(db, 'general', { ...getSettings(db, 'general'), publicUrl: s.publicUrl }, userId);
+};
 export const callbackUrl = (s: SsoSettings) => `${s.publicUrl.replace(/\/+$/, '')}/api/auth/sso/callback`;
 
 /** Why a sign-in was refused; the page has a sentence for each. */

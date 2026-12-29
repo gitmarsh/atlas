@@ -23,12 +23,12 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Own logos, custom CSS
 
 ## 4. Email and automation
-- [ ] Email setup (SMTP and Microsoft Graph) with a test message
-- [ ] Invitations and password reset by email
-- [ ] Alerts
-- [ ] Workflows
-- [ ] Website monitoring: reachability, DNS, SSL, domain expiry, SPF / DKIM / DMARC
-- [ ] Secure notes
+- [x] Email setup (SMTP and Microsoft Graph) with a test message
+- [x] Invitations and password reset by email
+- [x] Alerts
+- [x] Workflows
+- [x] Website monitoring: reachability, DNS, SSL, domain expiry, SPF / DKIM / DMARC
+- [x] Secure notes
 
 ## 5. Everyday work
 - [ ] Archive and restore for every record type (Museum)

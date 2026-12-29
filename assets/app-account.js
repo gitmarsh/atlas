@@ -8,7 +8,7 @@
   function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
   /* ================= signing in ================= */
-  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; A.db.instance = m.instance; A.applyBranding(m.branding); }, function () {}); };
+  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; A.db.instance = m.instance; A.applyBranding(m.branding); A.forgot = m.forgot; }, function () {}); };
   var WHY = {
     expired: 'That took too long or was started in another window. Try again.', provider: 'The sign-in service did not answer as expected. Try again, or tell an administrator.',
     token: 'The answer of the sign-in service could not be trusted. Tell an administrator.', email: 'The sign-in service did not confirm your email address. Tell an administrator.',
@@ -25,6 +25,13 @@
     }
     if (step === 'setup' && S.codes) return page('Save These Codes', 'Each one signs you in once if you lose your phone', codesBody() + btn('I saved them', 'signin-done', '', 'check', 'btn--primary btn--block'));
     if (step === 'setup' && S.setup) return page('Protect Your Account', 'Your administrator requires two-factor sign-in', '<form id="setup-code">' + setupBody() + '<button type="submit" class="btn btn--primary btn--block">Turn On</button></form>');
+    if (step === 'forgot') return page('New Password', 'We send you a link to choose one', '<form id="forgot-form"><label class="field"><span>Email</span><input type="email" id="forgot-mail" autocomplete="username" required autofocus value="' + esc(A.loginEmail || '') + '"></label><button type="submit" class="btn btn--primary btn--block">Send Link</button><div class="auth__links"><a href="#/login">← Back</a></div></form>');
+    if (step === 'welcome') {
+      var who = S.welcome; if (!who) { S.welcome = { wait: true }; Api.request('POST', '/api/auth/token', { token: welcomeToken() }, { noRedirect: true }).then(function (r) { S.welcome = r; A.render(); }, function (e) { S.welcome = { error: e.message }; A.render(); }); }
+      if (!who || who.wait) return page('One Moment', '', '');
+      if (who.error) return page('This Link Does Not Work', esc(who.error), '<div class="auth__links" style="justify-content:center"><a href="#/login">To sign-in</a></div>');
+      return page(who.kind === 'invite' ? 'Welcome, ' + esc(who.name) : 'New Password', esc(who.email), '<form id="welcome-form"><label class="field"><span>Choose a password (at least 8 characters)</span><input type="password" id="welcome-pass" autocomplete="new-password" minlength="8" required autofocus></label><label class="field"><span>Once more</span><input type="password" id="welcome-again" autocomplete="new-password" required></label><button type="submit" class="btn btn--primary btn--block">Save</button></form>');
+    }
     if (step && step !== 'password' || step === 'password' && !A.loginEmail) { setTimeout(function () { location.hash = '#/login'; }); return v; }
     var why = /[?&]sso=(\w+)/.exec(location.hash);
     if (!step && S.meta && S.meta.sso) {
@@ -33,6 +40,7 @@
     }
     return v;
   };
+  function welcomeToken() { return (/[?&]token=([\w-]+)/.exec(location.hash) || [])[1] || ''; }
   function signIn(code) {
     return Api.post('/api/auth/login', { email: A.loginEmail || '', password: S.password, code: code || undefined }).then(function (r) {
       if (!r.setUpTwoFactor) return finish();
@@ -52,6 +60,12 @@
     if (form.id === 'login-code') signIn(val('login-otp'));
     else if (form.id === 'setup-code') enable().then(function (ok) { if (ok) A.render(); });
     else if (form.id === 'profile-form') saveProfile();
+    else if (form.id === 'forgot-form') Api.try(Api.post('/api/auth/forgot', { email: val('forgot-mail') }), 'If there is an account for this address, a mail is on its way').then(function (r) { if (r) location.hash = '#/login'; });
+    else if (form.id === 'welcome-form') {
+      var pass = document.getElementById('welcome-pass').value;
+      if (pass !== document.getElementById('welcome-again').value) { A.toast('The two passwords differ'); return; }
+      Api.try(Api.request('POST', '/api/auth/reset', { token: welcomeToken(), password: pass }, { noRedirect: true }), 'Password saved').then(function (r) { if (r) { S.welcome = null; A.loginEmail = r.email; A.submitLogin(pass); } });
+    }
   };
 
   /* ================= two-factor ================= */

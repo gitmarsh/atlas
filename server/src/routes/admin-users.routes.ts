@@ -6,6 +6,8 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { hashPassword } from '../identity/crypto.js';
+import { flushMail } from '../mail/mailer.js';
+import { invite } from './mail.routes.js';
 import { turnOff } from '../identity/two-factor.js';
 import { assertEmailFree, emailSchema, getUser, groupClients, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupClients, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
 
@@ -62,7 +64,10 @@ const users: RoutePlugin = (app, ctx) => {
       writeGroups(db, id, body.groupIds);
       logActivity(db, { actorUserId: req.user!.id, action: body.password ? 'created user' : 'invited user', title: body.name });
     });
-    return userOut(db, getUser(db, id));
+    if (body.password) return userOut(db, getUser(db, id));
+    const invitation = invite(db, id, req.user!.name);
+    void flushMail(db);
+    return { ...userOut(db, getUser(db, id)), invitation };
   });
 
   app.get('/api/admin/users/:id', async (req) => userOut(db, getUser(db, (req.params as { id: string }).id)));

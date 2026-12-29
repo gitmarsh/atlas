@@ -38,7 +38,7 @@
           { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' },
           { key: 'signin', label: 'Sign-in', get: function (u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : 'Password only'; }, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">Password only</span>'; } },
           { key: 'last', label: 'Last login', html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
-          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
+          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
         ] });
     return { nav: 'admin', title: 'Users', html: H.shell(H.adminSidebar('users'), main) };
   }
@@ -48,12 +48,12 @@
       body: A.field('Full name', 'name', u.name, { required: true }) + A.field('Email', 'email', u.email, { required: true }) +
         A.field('Role', 'role', u.roleId || u.role, { type: 'select', options: ROLE }) +
         '<div class="field"><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
-        (n ? A.field('Password (optional; without one the user cannot sign in until you set one)', 'password', '') : ''),
+        (n ? A.field('Password (leave it empty to send an invitation)', 'password', '') : ''),
       onSubmit: function (d) {
         var body = { name: d.name.trim(), email: d.email.trim(), role: d.role, groupIds: checkedIds(document.getElementById('modal-form'), 'groups') };
         if (n && d.password) body.password = d.password;
         if (!body.name || !body.email) return false;
-        Api.try(Api[n ? 'post' : 'put']('/api/admin/users' + (n ? '' : '/' + u.id), body), n ? 'Invited ' + body.name : 'Saved ' + body.name).then(saved);
+        Api.try(Api[n ? 'post' : 'put']('/api/admin/users' + (n ? '' : '/' + u.id), body), n ? 'Created ' + body.name : 'Saved ' + body.name).then(function (r) { if (!r) return; return Promise.resolve(saved(r)).then(function () { if (r.invitation) A.showInvite(r.invitation, r); }); });
         return false; /* the modal closes once the request has finished, not before */
       } });
   }
@@ -150,7 +150,7 @@
       case 'settings-save': {
         var val = function (k2) { var x = document.getElementById('set-' + k2); return x ? x.value.trim() : ''; };
         if (!val('business')) { A.toast('Business name cannot be empty'); break; }
-        patchSettings('general', { instance: val('business') }, 'Settings saved');
+        patchSettings('general', { instance: val('business'), publicUrl: val('publicurl') }, 'Settings saved');
         break;
       }
       case 'ip-set':

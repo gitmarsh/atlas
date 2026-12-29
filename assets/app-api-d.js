@@ -44,8 +44,8 @@
   /* ---------- record kinds ---------- */
   var KINDS = {
     website: { label: 'Website', coll: 'websites', path: 'websites', section: 'websites',
-      body: function (r) { return A.field('URL', 'name', r.name || 'https://', { required: true }) + area('Notes', 'notes', r.notes); },
-      read: function (v) { return { name: v.name.trim(), notes: v.notes.trim() }; } },
+      body: function (r) { return A.field('URL', 'name', r.name || 'https://', { required: true }) + area('Notes', 'notes', r.notes) + '<label class="check"><input type="checkbox" name="monitor"' + (r.monitor || !r.id ? ' checked' : '') + '>Check every five minutes whether it answers</label>'; },
+      read: function (v) { return { name: v.name.trim(), notes: v.notes.trim(), monitor: !!v.monitor }; } },
     network: { label: 'Network', coll: 'networks', path: 'networks', section: 'networks',
       body: function (r, cid) {
         var parents = A.db.networks.filter(function (n) { return n.company === cid && n.id !== r.id && !inside(n, r.id); }).map(function (n) { return [n.id, n.cidr + ' ' + n.name]; });

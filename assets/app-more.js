@@ -205,11 +205,11 @@
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
     var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
       '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
-      '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
-      '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + (A.remote ? A.filesGroup('website', id) : '') + '</div>';
+      '<dl class="card summary">' + dl('Status', w.status ? (A.remote ? A.stateHtml(w) + ' ' : '') + esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
+      '<div style="max-width:880px">' + (A.remote ? A.websiteBody(w) + A.filesGroup('website', id) : recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname'])) + '</div>';
     return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
   };
 
@@ -262,6 +262,7 @@
       '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + H.local(inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
       inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
       sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin'])) +
+      (A.remote ? inp('publicurl', 'Address people open Atlas with', s.publicUrl || '', 'For links in mails and single sign-on, like https://atlas.example.com') : '') +
       btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
   }
   var IDLE = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [540, '9 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'], [10080, '1 week']];

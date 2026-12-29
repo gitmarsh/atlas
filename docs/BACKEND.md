@@ -374,3 +374,16 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   and the words in `value`.
 - **Public articles**: `POST/DELETE /api/articles/:id/share`, read at `/article.html#<token>`. The switch *Sharing outside Atlas* turns them off, too.
 - **Branding**: `PUT/DELETE /api/admin/branding/{header,signin,favicon,css}`, served without a session. `/?safe` opens Atlas without the stylesheet.
+
+## Mail and automation (migration 124)
+
+- **Mail** (`mail/`): SMTP (STARTTLS, TLS or none; checked against Mailpit) or Microsoft Graph with `Mail.Send`. `queueMail` stores the message
+  encrypted and the scheduler sends it, six tries over about nine hours. Links need *Address people open Atlas with* (`general.publicUrl`).
+- **Invitations and resets** (`identity/tokens.ts`): single-use links, seven days or one hour, kept as hashes. `/api/auth/forgot` always answers the
+  same, at once. A new password ends every session and does not skip two-factor.
+- **Rules** (`automation/rules.ts`, `/api/admin/rules`): alerts (email, webhook) and workflows (also flag, label, start a process). Every ten seconds
+  they read on in the activity log from a stored position, so whatever is logged can set one off; dates, failed connections and leaked passwords are
+  looked up each round and remembered in `rule_seen`. What a workflow does itself sets off no other rule.
+- **Monitoring** (`automation/monitor.ts`): sites with `monitor` are asked every five minutes, certificate and DNS every six hours, the domain's expiry
+  (RDAP through rdap.org) once a day. Down means two misses in a row. Existing sites are not watched until somebody turns it on.
+- **Secure notes** (`/api/notes`, `/share.html#n.<token>`): encrypted, read once or until a time, then emptied.

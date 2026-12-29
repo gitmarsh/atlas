@@ -3,6 +3,7 @@
 import type { DB } from '../db.js';
 import { all } from '../db.js';
 import type { SessionUser } from '../auth.js';
+import { expirations } from '../automation/rules.js';
 import { recordFilter } from '../identity/access.js';
 import { COMPANY_COLS, companyJson, type CompanyRow } from '../routes/companies.routes.js';
 import { layoutJson, type LayoutRow } from '../routes/asset-layouts.routes.js';
@@ -23,8 +24,7 @@ const collector = (db: DB, user: SessionUser, visible = recordFilter(db, user)) 
 
   assets: all<AssetRow>(db, `SELECT ${ASSET_COLS} FROM assets ORDER BY name COLLATE NOCASE`).map((r) => assetJson(db, r)),
 
-  expirations: all<{ asset_id: string; label: string; expiry_date: string }>(db, 'SELECT asset_id, label, expiry_date FROM asset_fields WHERE expiry_date IS NOT NULL ORDER BY expiry_date')
-    .map((e) => ({ asset: e.asset_id, type: e.label, date: e.expiry_date })),
+  expirations: expirations(db).sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => ({ [e.type]: e.id, type: e.label, date: e.date })),
 
   relations: all<{ id: string; a_type: string; a_id: string; b_type: string; b_id: string }>(db, 'SELECT id, a_type, a_id, b_type, b_id FROM relations ORDER BY created_at DESC')
     .filter((r) => visible(r.a_type, r.a_id) && visible(r.b_type, r.b_id))
