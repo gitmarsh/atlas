@@ -220,7 +220,7 @@
   /* ---------- admin: asset layouts (create / edit / delete; the prototype's table was read-only) ---------- */
   var ICONS = ['circle', 'tool', 'laptop', 'hdd', 'mobile', 'cloud', 'database', 'key', 'lock', 'globe', 'network', 'rack', 'file', 'alert', 'battery', 'umbrella', 'wrench', 'video', 'phone', 'camera', 'store', 'book'];
   var TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'];
-  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expires', 'Lease End Date', 'Expires'];
+  var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expiration', 'Expiration Date'];
   function fieldLines(fields) { return (fields || []).map(function (f) { return [f.label, f.type, f.section || '', f.wide ? 'wide' : ''].join(' | '); }).join('\n'); }
   /* A field that keeps its label keeps its id, so the values assets already hold stay attached to it. */
   function parseFields(text, before) {

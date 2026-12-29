@@ -124,7 +124,7 @@ const HW = 'Hardware', OS = 'Operating system details', NET = 'Network', USE = '
 export const STATUS: FieldSpec = { label: 'NinjaOne status', section: NINJA };
 
 const FIELDS: { spec: FieldSpec; get: (d: NinjaDevice, c: Context) => string; only?: LayoutSpec[] }[] = [
-  { spec: { label: 'Model', aliases: ['Make / Model'], section: HW }, get: (d) => model(d.system) },
+  { spec: { label: 'Model', aliases: ['Make / Model', 'Make/Model'], section: HW }, get: (d) => model(d.system) },
   { spec: { label: 'Service tag', aliases: ['Serial number'], section: HW }, get: (d) => serialOf(d) },
   { spec: { label: 'Device type', section: HW }, get: (d) => typeName(d.nodeClass ?? '') },
   { spec: { label: 'Chassis', section: HW }, get: (d) => (/^(unknown|other)?$/i.test(text(d.system?.chassisType)) ? '' : sentence(text(d.system?.chassisType))) },
@@ -142,7 +142,7 @@ const FIELDS: { spec: FieldSpec; get: (d: NinjaDevice, c: Context) => string; on
 
   { spec: { label: 'Hostname', section: NET }, get: (d) => text(d.dnsName) || text(d.systemName) },
   { spec: { label: 'Domain', section: NET }, get: (d) => text(d.system?.domain) },
-  { spec: { label: 'IP address', section: NET, volatile: true }, get: (d) => unique(d.ipAddresses).filter(routable).join(', ') },
+  { spec: { label: 'IP address', aliases: ['Management IP', 'Management IP Address/URL'], section: NET, volatile: true }, get: (d) => unique(d.ipAddresses).filter(routable).join(', ') },
   { spec: { label: 'MAC address', section: NET }, get: (d) => unique(d.macAddresses).join(', ') },
   { spec: { label: 'Public IP', section: NET, volatile: true }, get: (d) => text(d.publicIP) },
 

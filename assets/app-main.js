@@ -339,7 +339,7 @@
       if (A.remote) {
         // Real sign-in: the server checks the password, then the workspace loads for that user.
         Api.post('/api/auth/login', { email: A.loginEmail || '', password: pass ? pass.value : '' }).then(function (r) {
-          A.setSignedIn(true);
+          A.setSignedIn(true); A.onIdleStart();
           A.loadRemote().then(function () { A.db.user = Object.assign({}, A.db.user, { name: r.user.name, first: r.user.name.split(' ')[0] }); navigated = true; A.render(); });
         }, function (e) { A.toast(e.message || 'Sign in failed'); });
         return;
@@ -381,7 +381,7 @@
     Api.probe().then(function (remote) {
       A.remote = remote;
       /* The server knows whether this browser has a session; a new tab does not have to ask again. */
-      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); A.render(); }); else A.render();
+      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); }); else A.render();
     });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);

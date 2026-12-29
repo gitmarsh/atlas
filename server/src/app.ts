@@ -45,6 +45,7 @@ export interface BuildOptions {
   serveStatic?: boolean;
 }
 
+const WEEK_MINUTES = 7 * 24 * 60;
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
 
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
@@ -87,7 +88,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     const token =
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
-    if (token) req.user = userForToken(db, token);
+    if (token) req.user = userForToken(db, token, getSettings<{ idleMinutes?: number }>(db, 'security')?.idleMinutes ?? WEEK_MINUTES);
     if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);
     if (!req.user && !ctx.publicPaths.has(path)) {
       throw new ApiError(401, 'unauthorized', 'Sign in to continue');

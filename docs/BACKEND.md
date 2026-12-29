@@ -273,6 +273,9 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
 
 - **IP access control** (`identity/ip.ts`) applies to every `/api` route except health and share links, for people and API
   keys. Behind a proxy set `ATLAS_TRUST_PROXY` to the proxy's address. Locked out: start once with `ATLAS_IP_CONTROL=off`.
+- **Idle sign-out** (`idleMinutes`, 5 minutes to a week): the server refuses a session whose last request is older;
+  `assets/app-idle.js` reports work that sends no requests, warns a minute before and clears the page at the end.
+- **Sharing** (`sharing`): off means no new links and the existing ones answer like unknown ones.
 - **Content policy** (`app.ts`): only Atlas's own scripts run; frames only from the addresses in Admin > Security.
 - What the server does not do is not drawn: `NOT_BUILT` and `local()` in `assets/app-views.js` list it. Remove an entry
   there when the feature is built.
