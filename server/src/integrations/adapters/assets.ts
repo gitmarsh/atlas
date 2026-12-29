@@ -53,10 +53,10 @@ export function backupFacts(section: string, machines: Protected[], now = Date.n
   ];
 }
 
-export async function finish(db: DB, row: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], notes: string[] = []) {
+export async function finish(db: DB, row: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], notes: string[] = [], leave?: (externalId: string) => boolean) {
   const per = new Map<string, number>();
   for (const d of devices) per.set(d.sourceId, (per.get(d.sourceId) ?? 0) + 1);
-  const res = syncAssets(db, row, provider, sources.map((s) => ({ ...s, items: per.get(s.id) ?? 0 })), devices, { label: `${provider} status`, section: provider });
+  const res = syncAssets(db, row, provider, sources.map((s) => ({ ...s, items: per.get(s.id) ?? s.items })), devices, { label: `${provider} status`, section: provider }, leave);
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }
 /** For extras that a key or plan may not allow: everything else still arrives, and the run says what was missing. */

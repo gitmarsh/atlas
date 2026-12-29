@@ -1,4 +1,4 @@
-/* Admin > Integrations: the eight core providers, their credentials (encrypted), test, sync and pulled objects. */
+/* Admin > Integrations: the providers, their credentials (encrypted), test, sync and pulled objects. */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RoutePlugin } from '../app.js';
@@ -57,6 +57,7 @@ const integrations: RoutePlugin = (app, ctx) => {
   app.post('/api/admin/integrations', async (req, rep) => {
     const body = parse(connectSchema, req.body);
     if (body.companyId && !one(db, 'SELECT id FROM companies WHERE id = ?', body.companyId)) throw ApiError.notFound('Company');
+    if (!PROVIDERS.find((p) => p.code === body.provider)!.baseUrl && !String(body.config?.baseUrl ?? '').trim()) throw ApiError.badRequest('Validation failed', { baseUrl: 'Enter the address of your own server' });
     const credentials = validateCredentials(body.provider, body.credentials ?? {});
     const id = newId('int');
     const name = body.name?.trim() || PROVIDERS.find((p) => p.code === body.provider)!.name;

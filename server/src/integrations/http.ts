@@ -15,9 +15,9 @@ const RETRY_STATUS = new Set([429, 502, 503, 504]);
 const MAX_WAIT_MS = 60_000;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What the provider asks for (seconds or a date), else 1, 2, 4 seconds. */
-export function retryDelay(header: string | null, attempt: number): number {
+export function retryDelay(header: string | null, attempt: number, most = MAX_WAIT_MS): number {
   const asked = header ? (/^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()) : NaN;
-  return Math.min(MAX_WAIT_MS, Math.max(0, Number.isNaN(asked) ? 1000 * 2 ** (attempt - 1) : asked));
+  return Math.min(most, Math.max(0, Number.isNaN(asked) ? 1000 * 2 ** (attempt - 1) : asked));
 }
 
 export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<unknown> {
@@ -43,7 +43,9 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
       if (failed) throw new ConnectError(`Could not reach ${target.host}: ${failed.message}`);
       break;
     }
-    await wait(retryDelay(failed ? null : res!.headers.get('retry-after'), attempt));
+    const asked = failed ? null : res!.headers.get('retry-after');
+    if (retryDelay(asked, attempt, Infinity) > MAX_WAIT_MS) break; // a daily limit: nobody waits for tomorrow
+    await wait(retryDelay(asked, attempt));
   }
   const text = await res!.text();
   let parsed: unknown = null;
@@ -52,9 +54,10 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
   return parsed;
 }
 
-function describe(status: number, body: unknown): string {
+function describe(status: number, answer: unknown): string {
+  const body = Array.isArray(answer) ? (answer[0] as unknown) : answer;
   const detail = typeof body === 'object' && body
-    ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error ?? (body as { resultCode?: string }).resultCode)
+    ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error ?? (body as { resultCode?: string }).resultCode ?? (body as { Results?: string }).Results)
     : typeof body === 'string' ? body.slice(0, 120) : '';
   return `Provider answered ${status}${detail ? `: ${detail}` : ''}`;
 }

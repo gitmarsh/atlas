@@ -23,7 +23,7 @@ const pax8: Adapter = {
     const devices = (await pax8.pull(ctx, 'subscriptions')).map(({ externalId, data }): Device => {
       const s = data as Row, name = text(s.productName) || `Subscription ${externalId}`, price = Number(s.price);
       return {
-        id: externalId, sourceId: String(s.companyId), name, layout: LAYOUTS.license, serial: '', names: [], importable: /^(active|trial|pending)/i.test(text(s.status)),
+        id: externalId, sourceId: String(s.companyId), name, layout: LAYOUTS.license, serial: '', same: { label: 'Software / Product', value: name }, names: [], importable: /^(active|trial|pending)/i.test(text(s.status)),
         facts: [
           ...facts('', { 'Software / Product': name, 'License Type': text(s.billingTerm), 'Seats Purchased': text(s.quantity), Vendor: 'Pax8', Cost: price > 0 ? `${price.toFixed(2)} ${text(s.currencyCode)} per seat`.replace('  ', ' ') : '' }),
           fact('', 'Renewal Date', dateOf(s.commitmentTerm?.endDate ?? s.endDate), { type: 'date', expiry: true }), fact('Pax8', 'Start date', dateOf(s.startDate), { type: 'date' }), fact('Pax8', 'Subscription state', text(s.status)), fact('Pax8', 'Vendor subscription ID', text(s.vendorSubscriptionId)),

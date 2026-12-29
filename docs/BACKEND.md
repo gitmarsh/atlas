@@ -83,7 +83,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   accentDark`). Store as JSON in one `settings` table keyed by section.
 - API keys `/api/admin/api-keys` — create returns the key once, store its sha256, install
   `app.apiKeyAuth` in the plugin to accept `X-API-Key`.
-- Integrations — see "Integrations (core eight)" below.
+- Integrations — see "Integrations" below.
 - Labels/lists `/api/admin/lists` (from `seed.SEED_MORE.lists`).
 - Activity `GET /api/activity?action=&type=&companyId=&q=` -> `{items}` newest first.
 - Implemented additions: `PUT /api/auth/profile {name}`; `POST /api/admin/users/:id/password {password}` (sets an
@@ -176,9 +176,9 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 - Numbers (`utilization`, `runs`, `complete`, `assigned`…) are numbers in JSON, not the prototype's `"10%"`
   strings.
 
-## Integrations (core eight)
+## Integrations
 
-The eight integrations the product needs first are `datto-bcdr`, `slide-bcdr`, `meraki`,
+The integrations are `datto-bcdr`, `slide-bcdr`, `meraki`, `cipp`,
 `microsoft-365`, `azure`, `ninjaone`, `pax8`, `bitwarden`. They are defined in
 `server/src/integrations/providers.ts` (auth fields, syncs, what each sync maps to, docs link) and
 implemented by adapters in `server/src/integrations/adapters/`. The page
@@ -266,6 +266,28 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
 - **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
   Device notes are left out for the same reason.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
+
+### CIPP
+
+`adapters/cipp.ts` documents every Microsoft 365 tenant an MSP manages in CIPP (CyberDrain Improved Partner Portal) with one connection. It only reads.
+
+- **Setup**: `config.baseUrl` is the API address of the CIPP (required, https). Credentials: the MSP's own tenant ID, and the
+  application ID and secret of an API client made in CIPP under Settings, Integrations, CIPP-API, with a role that can read.
+  The token comes from Entra with the scope `api://<application id>/.default`.
+- **Where data comes from**: `ListDBCache`, what CIPP collects every night. One call tells what is there and how old it is. A
+  collection that is missing or older than three days is asked live (`ListUsers`, `ListLicenses`, `ListDevices`, `ListMFAUsers`,
+  `ListDomains`, `ListTenantDetails`). Four tenants at a time. A `Retry-After` of more than a minute (the daily limit) fails the run.
+- **What it becomes**: licensed people (*People*, with licenses, manager, multi-factor state and whether they administer), paid
+  licenses (*Licenses*, with seats and the next renewal), Intune devices (*Computer Assets*, *Mobile Devices*), and the tenant itself
+  (*Cloud Accounts*: domains, administrators, shared mailboxes, Secure Score, links to the admin centers). Private phones, guests,
+  free products and devices silent for 90 days are not imported.
+- **Trouble with one tenant** stays there: its assets are left as they are and the run names it.
+
+### Assets several connections know
+
+A laptop in NinjaOne and in Intune is one asset. A connection links to an asset another one looks after when the serial number
+is the same, or for people the email address, for licenses the product, for tenants the tenant ID. Each connection fills the fields the
+other did not fill first; only an asset with a single connection is renamed or moved to another client by it.
 
 ### Password features
 

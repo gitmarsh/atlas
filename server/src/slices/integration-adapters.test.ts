@@ -1,4 +1,4 @@
-/* The eight provider adapters against a stubbed fetch: hosts, auth, paging and what gets stored. */
+/* The provider adapters against a stubbed fetch: hosts, auth, paging and what gets stored. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADAPTERS } from '../integrations/adapters/index.js';
 import { PROVIDERS } from '../integrations/providers.js';
@@ -23,9 +23,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('integration adapters', () => {
   it('sends credentials to the vendors own hosts only', () => {
-    expect(Object.fromEntries(PROVIDERS.map((p) => [p.code, new URL(p.baseUrl).host]))).toEqual({
+    expect(Object.fromEntries(PROVIDERS.map((p) => [p.code, p.baseUrl && new URL(p.baseUrl).host]))).toEqual({
       'datto-bcdr': 'api.datto.com', 'slide-bcdr': 'api.slide.tech', meraki: 'api.meraki.com', 'microsoft-365': 'graph.microsoft.com',
-      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'vault.bitwarden.com',
+      azure: 'management.azure.com', ninjaone: 'app.ninjarmm.com', pax8: 'api.pax8.com', bitwarden: 'vault.bitwarden.com', cipp: '', // everybody runs their own
     });
   });
 

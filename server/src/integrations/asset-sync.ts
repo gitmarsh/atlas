@@ -1,7 +1,8 @@
 /* Turns a provider's devices into assets. Provider-neutral: an adapter supplies devices with labelled facts, this
    file finds or creates the asset and the layout fields.
 
-   - A device already documented by hand is linked, not duplicated: same serial number, or else same name.
+   - A device already documented by hand is linked, not duplicated: same serial number, or else same name. One that
+     another connection looks after is shared: each fills the fields the other did not, and only that one renames or moves it.
    - The provider fills empty fields and keeps updating what it wrote. A value typed in Atlas is never overwritten;
      clearing it hands the field back to the provider.
    - A missing layout field is added once, when a device first has a value for it.
@@ -32,6 +33,8 @@ export interface Device {
   name: string;
   layout: LayoutSpec;
   serial: string;
+  /** A field that tells what this is when there is no serial number, like the email address of a person. */
+  same?: { label: string; value: string };
   /** Other names this device goes by, for matching. */
   names: string[];
   /** False for a device that should not be imported anew (for example decommissioned). */
@@ -46,15 +49,16 @@ interface FieldRow { heading: string | null; label: string | null; value: string
 const key = (s: string) => s.trim().toLowerCase();
 const NAME = ''; // the asset's name, in `synced`
 
-export function syncAssets(db: DB, integration: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], status: FieldSpec) {
+/** `leave` names devices that could not be read this time: missing from the list, but not gone. */
+export function syncAssets(db: DB, integration: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], status: FieldSpec, leave: (externalId: string) => boolean = () => false) {
   return tx(db, () => {
     const id = integration.id;
     const links = new Map(all<LinkRow>(db, 'SELECT external_id, source_id, asset_id, synced FROM asset_links WHERE integration_id = ?', id).map((l) => [l.external_id, l]));
-    const live = [...links.values()].filter((l) => l.asset_id).length;
+    const live = [...links.values()].filter((l) => l.asset_id && !leave(l.external_id)).length;
     if (!devices.length && live) throw new ConnectError(`${provider} returned no devices, so the ${live} synced assets were left alone. Check what this API client can see`);
     const clients = refreshSources(db, id, sources);
     const layouts = new LayoutBook(db, id);
-    const twins = new TwinFinder(db);
+    const twins = new TwinFinder(db, id);
     const count = { added: 0, linked: 0, updated: 0, gone: 0, unmapped: 0, deleted: 0 };
     const addedPer = new Map<string, number>();
 
@@ -78,19 +82,20 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
 
       const synced = link ? (JSON.parse(link.synced) as Record<string, string>) : {};
       const facts = [...d.facts, { spec: status, value: 'Active' }];
-      const changed = fill(db, layouts, asset, facts, synced, isNew);
-      if (asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
-      if (asset.company_id !== client) { leaveClient(db, 'asset', asset.id); run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
+      const others = isNew ? [] : claims(db, id, asset.id), shared = others.length > 0;
+      const changed = fill(db, layouts, asset, facts, synced, isNew, others);
+      if (!shared && asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
+      if (!shared && asset.company_id !== client) { leaveClient(db, 'asset', asset.id); run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
       synced[NAME] = d.name;
       if (changed.size && !isNew) { touch(db, asset.id, integration.name); if (link) count.updated++; }
       save(db, id, d.id, d.sourceId, asset.id, synced, link);
     }
 
     for (const link of links.values()) {
-      if (!link.asset_id) continue;
+      if (!link.asset_id || leave(link.external_id)) continue;
       const asset = one<AssetRow>(db, 'SELECT id, company_id, layout_id, name FROM assets WHERE id = ?', link.asset_id)!;
       const synced = JSON.parse(link.synced) as Record<string, string>;
-      if (fill(db, layouts, asset, [{ spec: status, value: `Removed from ${provider}` }], synced, false).size) { touch(db, asset.id, integration.name); count.gone++; }
+      if (fill(db, layouts, asset, [{ spec: status, value: `Removed from ${provider}` }], synced, false, []).size) { touch(db, asset.id, integration.name); count.gone++; }
       save(db, id, link.external_id, link.source_id, asset.id, synced, link);
     }
     for (const [client, n] of addedPer) logActivity(db, { actorName: integration.name, action: `imported ${n} ${n === 1 ? 'asset' : 'assets'} from`, title: provider, companyId: client });
@@ -111,8 +116,13 @@ function save(db: DB, integrationId: string, externalId: string, sourceId: strin
     ON CONFLICT (integration_id, external_id) DO UPDATE SET source_id = excluded.source_id, asset_id = excluded.asset_id, synced = excluded.synced`, integrationId, externalId, sourceId, assetId, json);
 }
 
+/** The fields of an asset that other connections fill: one set of labels per connection. */
+function claims(db: DB, integrationId: string, assetId: string): Set<string>[] {
+  return all<{ synced: string }>(db, 'SELECT synced FROM asset_links WHERE asset_id = ? AND integration_id <> ?', assetId, integrationId).map((l) => new Set(Object.keys(JSON.parse(l.synced) as object)));
+}
+
 /** Writes the facts into the asset's fields; returns the labels whose change is worth an "updated" stamp. */
-function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts'], synced: Record<string, string>, isNew: boolean): Set<string> {
+function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts'], synced: Record<string, string>, isNew: boolean, others: Set<string>[]): Set<string> {
   const rows = all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
   const current = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r.value]));
   const writes = new Map<string, string>(), stamped = new Set<string>();
@@ -123,6 +133,7 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
     let value: string;
     try { value = coerceFieldValue(field, raw); } catch { continue; } // the admin gave this field another type
     const label = key(field.label), now = current.get(label) ?? '', last = synced[label];
+    if (last === undefined && others.some((o) => o.has(label))) continue;
     // What somebody typed stays theirs, also when the provider happens to report the same for a while.
     if (now !== '' && last !== undefined && now !== last) continue;
     synced[label] = value;
@@ -196,22 +207,25 @@ class LayoutBook {
 
 /** Finds the hand-made asset for a device among a client's assets that no connection owns yet. */
 class TwinFinder {
-  private cache = new Map<string, { asset: AssetRow; serials: Set<string> }[]>();
-  constructor(private db: DB) {}
+  private cache = new Map<string, { asset: AssetRow; owned: boolean; serials: Set<string> }[]>();
+  constructor(private db: DB, private integrationId: string) {}
 
   find(client: string, d: Device): AssetRow | undefined {
     let pool = this.cache.get(client);
     if (!pool) {
-      pool = all<AssetRow>(this.db, 'SELECT id, company_id, layout_id, name FROM assets WHERE company_id = ? AND id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)', client).map((asset) => ({
-        asset, serials: new Set(all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) LIKE '%serial%' OR LOWER(label) LIKE '%service tag%')", asset.id).map((r) => key(r.value))),
+      const owned = new Set(all<{ id: string }>(this.db, 'SELECT asset_id AS id FROM asset_links WHERE asset_id IS NOT NULL').map((r) => r.id));
+      pool = all<AssetRow>(this.db, 'SELECT id, company_id, layout_id, name FROM assets WHERE company_id = ? AND id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL AND integration_id = ?)', client, this.integrationId).map((asset) => ({
+        asset, owned: owned.has(asset.id), serials: new Set(all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) LIKE '%serial%' OR LOWER(label) LIKE '%service tag%')", asset.id).map((r) => key(r.value))),
       }));
       this.cache.set(client, pool);
     }
     const names = new Set([d.name, ...d.names].filter(Boolean).map(key));
     const bySerial = d.serial ? pool.filter((p) => p.serials.has(key(d.serial))) : [];
     // A name counts only within the same layout, and not when the serial numbers contradict it.
-    const byName = pool.filter((p) => p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
-    const hits = bySerial.length ? bySerial : byName;
+    // The name is not enough for an asset another connection looks after: "Admin" may be two people.
+    const byName = pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
+    const bySame = !bySerial.length && d.same?.value ? pool.filter((p) => p.asset.layout_id === d.layout.id && one(this.db, 'SELECT id FROM asset_fields WHERE asset_id = ? AND LOWER(label) = LOWER(?) AND LOWER(TRIM(value)) = LOWER(TRIM(?))', p.asset.id, d.same!.label, d.same!.value)) : [];
+    const hits = bySerial.length ? bySerial : bySame.length ? bySame : byName;
     if (hits.length !== 1) return undefined; // two candidates: guessing could mix up two machines
     pool.splice(pool.indexOf(hits[0]!), 1);
     return hits[0]!.asset;
