@@ -118,8 +118,8 @@
     A.modal({ title: 'New secure note', submit: 'Create link', body: '<p class="muted" style="margin-bottom:12px">For a password, a key or anything else that should not sit in a mailbox. Whoever has the link can read it.</p>' + A.field('Name, only for you', 'title', '') + A.field('Text', 'text', '', { type: 'textarea', required: true }) + select('hours', 'Works for', 24, HOURS) + '<label class="check"><input type="checkbox" name="once" checked>Can be opened once, then it is deleted</label><p style="margin-top:12px"><button type="button" class="btn btn--ghost" data-act="notes-list">' + icon('clock', 'icon--sm') + 'Notes I sent</button></p>',
       onSubmit: function (d) {
         Api.try(Api.post('/api/notes', { title: d.title.trim(), text: d.text, hours: +d.hours, once: d.once }), null).then(function (n) {
-          if (!n) return; var url = location.origin + n.path; A.closeModal();
-          A.modal({ title: 'Your link', cancel: 'Done', body: '<p>Send this link. Atlas cannot show it again.</p><p class="secret"><input type="text" class="input mono small" readonly value="' + esc(url) + '" aria-label="Link"></p><p style="margin-top:12px"><button type="button" class="btn btn--primary" data-act="copy" data-text="' + esc(url) + '">' + icon('copy', 'icon--sm') + 'Copy</button></p>' });
+          if (!n) return; var url = A.address() + n.path; A.closeModal();
+          A.modal({ title: 'Your link', cancel: 'Done', body: '<p>Send this link. Atlas cannot show it again.</p><p class="secret"><input type="text" class="input mono small" readonly value="' + esc(url) + '" aria-label="Link"></p><p style="margin-top:12px"><button type="button" class="btn btn--primary" data-act="copy" data-text="' + esc(url) + '">' + icon('copy', 'icon--sm') + 'Copy</button></p>' + A.addressNote() });
         }); return false;
       } });
   }
@@ -156,7 +156,7 @@
   };
   A.showInvite = function (x, u) {
     if (x.mailed) { A.toast('Invitation sent to ' + u.email); return; }
-    var url = x.link.indexOf('/#') === 0 ? location.origin + x.link : x.link;
+    var url = x.link.indexOf('/#') === 0 ? A.address() + x.link : x.link;
     A.modal({ title: 'Invite ' + u.name, cancel: 'Done', body: '<p>Email is not set up, so send this link yourself. It lets ' + esc(u.name) + ' choose a password within seven days, once.</p><p class="secret"><input type="text" class="input mono small" readonly value="' + esc(url) + '" aria-label="Invitation link"></p><p style="margin-top:12px"><button type="button" class="btn btn--primary" data-act="copy" data-text="' + esc(url) + '">' + icon('copy', 'icon--sm') + 'Copy</button></p>' });
   };
   var change0 = A.extraChange;

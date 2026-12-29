@@ -294,6 +294,10 @@
   App.focusKey = function (el) { if (!el || !el.closest || !el.closest('#app')) return null; var s = sign(el); return { tag: el.tagName, sig: s, at: likes(el.tagName, s).indexOf(el) }; };
   App.refocus = function (key) { var l = key ? likes(key.tag, key.sig) : [], el = l[key && key.at] || l[0]; if (el) el.focus({ preventScroll: true }); return !!el; };
 
+  /* The address other people open Atlas with, for links that leave it. */
+  App.address = function () { return String(App.db.settings && App.db.settings.publicUrl || location.origin).replace(/\/+$/, ''); };
+  /* Under a link for somebody else, while nobody has said which address that is. */
+  App.addressNote = function () { return App.db.settings.publicUrl ? '' : '<p class="note">The link starts with ' + esc(location.origin) + ', the address you use yourself. Whoever gets it must be able to open that too.' + (App.isAdmin() ? ' Another one can be set in <a href="#/admin/general">General Settings</a>.' : '') + '</p>'; };
   /* An address the way it stands on a letter: street and suite, then city, state and postal code, then the country. */
   App.addressLines = function (c) {
     var parts = function (s) { return String(s || '').split(/\s*\n\s*/).map(function (x) { return x.trim().replace(/,$/, ''); }).filter(Boolean); };

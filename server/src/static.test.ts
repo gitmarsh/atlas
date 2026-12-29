@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 
@@ -27,5 +27,10 @@ describe('static files', () => {
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);
+  });
+
+  it('sends cookies with every request, so the pages also work behind a sign-in gateway', () => {
+    const dir = new URL('../../assets/', import.meta.url);
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) expect(readFileSync(new URL(f, dir), 'utf8'), f).not.toMatch(/credentials:\s*'omit'/);
   });
 });

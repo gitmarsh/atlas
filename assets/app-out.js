@@ -34,7 +34,7 @@
   /* ================= QR labels ================= */
   var SIZES = [['62x29', '62 × 29 mm (Brother, Dymo)'], ['54x25', '54 × 25 mm'], ['70x37', '70 × 37 mm, 24 on a sheet of A4'], ['67x25', '66.7 × 25.4 mm, 30 on a Letter sheet (Avery 5160)']];
   V.labels = function () {
-    var ids = UI.labelIds || [], size = UI.labelSize || '62x29', dim = size.split('x'), list = ids.map(function (i) { return A.asset(i); }).filter(Boolean), base = (A.db.settings.publicUrl || location.origin).replace(/\/+$/, '');
+    var ids = UI.labelIds || [], size = UI.labelSize || '62x29', dim = size.split('x'), list = ids.map(function (i) { return A.asset(i); }).filter(Boolean), base = A.address();
     var serial = function (a) { var f = a.fields.filter(function (x) { return x.l && x.t !== 'secret' && /^(serial number|service tag|asset tag)$/i.test(x.l) && x.v; })[0]; return f ? f.v : ''; };
     return { nav: '', title: 'QR labels', html: '<div class="page"><section class="card no-print" style="padding:16px;margin-bottom:16px"><h1>QR labels</h1><p class="muted" style="margin:4px 0 12px">Stick them on the devices. Scanning one opens the asset in Atlas, after signing in.</p>' +
       (list.length ? '<label class="field" style="max-width:360px"><span>Size of a label</span><select data-act="label-size">' + SIZES.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === size ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select></label>' + btn('Print ' + list.length + (list.length === 1 ? ' label' : ' labels'), 'print', '', 'print', 'btn--primary') : '<p>Tick assets in a list and choose “QR labels”.</p>') + '</section>' +
@@ -66,7 +66,7 @@
   var docs = null;
   function docsPage() {
     if (!docs) { Api.get('/api/openapi.json').then(function (r) { docs = r; A.render(); }, function () {}); }
-    var groups = {}, base = (A.db.settings.publicUrl || location.origin).replace(/\/+$/, '');
+    var groups = {}, base = A.address();
     if (docs) Object.keys(docs.paths).forEach(function (p) { Object.keys(docs.paths[p]).forEach(function (m) { var x = docs.paths[p][m]; (groups[x.tags[0]] = groups[x.tags[0]] || []).push([m.toUpperCase(), p, x.summary, x.requestBody && x.requestBody.content['application/json'].example]); }); });
     var main = H.listHead([['Admin', '#/admin'], ['API Keys', '#/admin/api-keys'], ['Reference']], 'book', 'API reference', '', '<a class="btn" href="/api/openapi.json" download="atlas-openapi.json">' + icon('file', 'icon--sm') + 'OpenAPI file</a>') + '<div class="api-docs">' +
       '<section class="card" style="padding:16px"><h2>Start</h2><p>Create a key under ' + H.link('#/admin/api-keys', 'API Keys') + ' and send it with every request. Answers are JSON.</p><pre class="mono">curl -H "X-API-Key: atlas_…" ' + esc(base) + '/api/companies\n\ncurl -X POST -H "X-API-Key: atlas_…" -H "Content-Type: application/json" \\\n  -d \'{"name": "Acme"}\' ' + esc(base) + '/api/companies</pre><p class="muted">A key can do what the person who made it can. Limited to one client, it reaches that client only. Errors look like <span class="mono">{"error": {"code", "message", "details"}}</span>.</p></section>' +

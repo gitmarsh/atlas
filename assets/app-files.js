@@ -91,7 +91,7 @@
   }
 
   /* ================= public article links ================= */
-  function shareUrl(a) { return location.origin + '/article.html#' + a.share; }
+  function shareUrl(a) { return A.address() + '/article.html#' + a.share; }
   A.articleShare = function (a) {
     if (A.db.settings.sharing === false) return '';
     return H.group('art-share', 'Public link', null, a.share ? '<p class="secret"><input type="text" class="input mono small" readonly value="' + esc(shareUrl(a)) + '" aria-label="Public address"><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(shareUrl(a)) + '" aria-label="Copy the link">' + icon('copy', 'icon--sm') + '</button></p><p class="btn-group" style="margin-top:8px"><a class="btn" href="' + esc(shareUrl(a)) + '" target="_blank" rel="noopener">' + icon('external', 'icon--sm') + 'Open</a>' + btn('Stop sharing', 'art-unshare', 'data-id="' + esc(a.id) + '"', 'x', 'btn--danger') + '</p><p class="small muted" style="margin-top:8px">Anybody with this link can read the article as it is now, and later changes.</p>'
