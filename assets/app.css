@@ -333,7 +333,7 @@ table.data th, table.data td { padding: var(--s3); text-align: left; vertical-al
 table.data thead th { position: sticky; top: 0; background: var(--surface-2); font-weight: 650; white-space: nowrap; }
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data tbody tr:hover { background: var(--surface-2); }
-table.data td.clip { max-width: max(320px, 22vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.data td.clip { max-width: max(140px, 24vw - 190px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.data .sel { width: 40px; }
 .sort-btn { display: inline-flex; align-items: center; gap: var(--s1); border: 0; padding: 0; background: transparent; font-weight: 650; cursor: pointer; }
 .sort-btn .dir { color: var(--text-muted); font-size: 12px; }

@@ -26,7 +26,7 @@ const createSchema = z.object({
   hours: z.number().min(0.25, 'At least 15 minutes').max(MAX_HOURS, 'At most 30 days'),
   once: z.boolean().default(true),
 });
-const tokenSchema = z.object({ token: z.string().min(20).max(100) });
+const tokenSchema = z.object({ token: z.string().min(20, 'It is not complete').max(100, 'It is not complete') });
 const text = (max: number) => z.string().max(max, `Keep it under ${max} characters`).optional();
 const submitSchema = tokenSchema.extend({ username: text(2000), password: text(2000), url: text(2000), notes: text(10000), otp: text(1000) });
 

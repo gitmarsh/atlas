@@ -39,7 +39,7 @@ const routes = (app: FastifyInstance, ctx: RequestContext) => {
     if (!n) throw new ApiError(404, 'not_found', 'This link has expired or was already used');
     return n;
   };
-  const tokenSchema = z.object({ token: z.string().min(20).max(100) });
+  const tokenSchema = z.object({ token: z.string().min(20, 'It is not complete').max(100, 'It is not complete') });
   ctx.publicPaths.add('/api/public/note');
   ctx.publicPaths.add('/api/public/note/open');
   /** Without using it up: chat apps and mail scanners open links to preview them. */
