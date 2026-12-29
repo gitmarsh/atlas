@@ -25,7 +25,7 @@
   function byCompany(list, cid) { return list.filter(function (r) { return r.company === cid; }); }
   function tab(group, key, label, n) {
     var cur = UI.tabs[group];
-    return '<button type="button" role="tab" data-act="tab" data-group="' + group + '" data-key="' + key + '" aria-selected="' + (cur === key) + '">' + esc(label) + (n == null ? '' : count(n)) + '</button>';
+    return '<button type="button" data-act="tab" data-group="' + group + '" data-key="' + key + '" aria-pressed="' + (cur === key) + '">' + esc(label) + (n == null ? '' : count(n)) + '</button>';
   }
   function tabState(group, def) { if (!UI.tabs[group]) UI.tabs[group] = def; return UI.tabs[group]; }
   function logo(c, cls) { return A.remote ? A.logoTile(c, cls) : '<span class="logo-tile ' + (cls || '') + '">' + esc(c.name.charAt(0)) + '</span>'; }
@@ -57,7 +57,7 @@
     var dark = db.prefs.theme === 'dark';
     var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? '<a class="menu__item" href="' + expHref(e) + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
-      '<button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
+      '<button type="button" class="skip" data-act="skip">Skip to the content</button><button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
       '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + (A.branding && A.branding.header ? '<img src="' + esc(A.branding.header) + '" alt="' + esc(db.instance) + '">' : '<img src="assets/brand/atlas-logo-dark.png" alt="Atlas" width="245" height="86">') + '</a>' +
       '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
       '<div class="header__search" id="hsearch">' +
@@ -314,7 +314,7 @@
     var html = '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('store') + W('</span><h1>Clients</h1></div>') +
       '<div class="btn-group">' + btn(W('New Client'), 'new-client', '', 'plus', 'btn--primary') + '</div></div>' +
       (recents.length ? '<section class="recents"><h2><button type="button" data-act="recents-fold" aria-expanded="' + !db.prefs.recentsClosed + '">' + icon('chev') + 'Recents</button></h2>' + (db.prefs.recentsClosed ? '' : '<div class="recents__row">' + recents.map(function (c) { return '<a href="#/c/' + c.id + '" title="' + esc(c.name) + '">' + logo(c, 'logo-tile--lg') + '<span>' + esc(c.name) + '</span></a>'; }).join('') + '</div>') + '</section>' : '') +
-      '<div class="tabs" role="tablist">' + tab('clients', 'active', 'Active') + tab('clients', 'archived', 'Archived') + '</div>' +
+      '<div class="tabs" role="group">' + tab('clients', 'active', 'Active') + tab('clients', 'archived', 'Archived') + '</div>' +
       A.table({
         id: 'clients-' + t, rows: rows, alpha: true, rowId: function (c) { return c.id; },
         columns: [
@@ -341,14 +341,14 @@
     var over = flagBanners('company', cid) +
       '<dl class="card summary">' + (c.nickname ? dl('Nickname', esc(c.nickname)) : '') + (up ? dl('Belongs to', cl(up)) : '') + (kids.length ? dl('Has', kids.map(cl).join(', ')) : '') + dl('Type', esc(c.type)) + dl(W('Client ID Number'), esc(c.idNumber)) + dl('Address', esc(addr) + (A.remote && addr ? '<br><a class="small" href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(addr.replace(/\n/g, ', ')) + '" target="_blank" rel="noopener noreferrer">Open map ' + icon('external', 'icon--sm') + '</a>' : '')) + dl('Phone', esc(c.phone)) + dl('Fax', esc(c.fax)) +
       dl('Website', c.website ? '<a href="https://' + esc(c.website) + '" target="_blank" rel="noopener noreferrer">' + esc(c.website) + ' ' + icon('external', 'icon--sm') + '</a>' : '') + '</dl>' +
-      '<section class="card" style="margin-bottom:16px"><div class="tabs" role="tablist" style="margin:0 16px">' + tab('notes', 'internal', 'Internal Quick Notes') + tab('notes', 'portal', 'Portal Overview') + '</div>' +
+      '<section class="card" style="margin-bottom:16px"><div class="tabs" role="group" style="margin:0 16px">' + tab('notes', 'internal', 'Internal Quick Notes') + tab('notes', 'portal', 'Portal Overview') + '</div>' +
       '<div style="padding:16px">' + (nt === 'internal' ? (c.notes ? '<div class="rich">' + show(c.notes) + '</div>' : '<p class="muted">No quick notes yet</p>') : c.portalNotes ? '<div class="rich">' + show(c.portalNotes) + '</div>' : W('<p class="muted">Document information visible to portal users on this client</p>')) +
       serverBtn('Edit', 'client-text', 'data-id="' + esc(cid) + '" data-key="' + (nt === 'internal' ? 'notes' : 'portalNotes') + '"', 'edit') + '</div></section>' + (A.remote ? '<div style="margin-bottom:16px">' + A.filesGroup('company', cid) + '</div>' : '') +
       '<div class="grid">' + A.block('clock', 'My Recents', A.rowList(rec, 'Nothing opened yet')) + A.block('star', 'My Most Visited', A.rowList(visited.length ? visited : rec, 'Nothing opened yet')) + A.block('eye', 'Activity Feed', A.rowList(act, 'Nothing has happened yet')) + '</div>';
     var body = t === 'overview' ? over : t === 'related' ? '<div class="card" style="padding:16px">' + A.relatedBody('company', cid) + '</div>' : V.museum(c);
     var main = crumbs([[W('Clients'), '#/c'], [c.name]]) +
       '<div class="titlebar"><div class="titlebar__name">' + logo(c) + '<h1>' + esc(c.name) + '</h1></div>' + recordButtons('company', cid) + '</div>' +
-      '<div class="tabs" role="tablist">' + tab('client-' + cid, 'overview', 'Overview') + tab('client-' + cid, 'related', 'Related Items', A.relCount('company', cid)) + tab('client-' + cid, 'museum', 'Museum', A.museumCount(c)) + '</div>' + body;
+      '<div class="tabs" role="group">' + tab('client-' + cid, 'overview', 'Overview') + tab('client-' + cid, 'related', 'Related Items', A.relCount('company', cid)) + tab('client-' + cid, 'museum', 'Museum', A.museumCount(c)) + '</div>' + body;
     return { nav: 'c', title: c.name, html: shell(clientSidebar(c, 'home'), main), cur: { type: 'company', id: cid } };
   };
 
@@ -467,7 +467,7 @@
     else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'camera', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +
       (ph.length ? '<div class="linkcards">' + ph.map(function (p) { return '<div class="card"><div class="empty">' + icon('camera', 'icon--lg') + '<p>' + esc(p.name) + '</p><p class="small">Photo files were not copied into the prototype.</p></div></div>'; }).join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
     else if (key === 'networks') { title = 'IPAM'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid), zones = byCompany(db.vlanZones || [], cid);
-      main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="tablist">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
+      main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="group">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
         (nt === 'networks' ? networksTable('net-' + cid, nets) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : nt === 'zones' && zones.length ? zonesTable('zone-' + cid, zones) : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
       main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
@@ -504,7 +504,7 @@
       (A.remote ? A.filesGroup('asset', id) : '') +
       group('comments', 'Comments', a.comments.length, (a.comments.length ? '<ul class="rows">' + a.comments.map(function (m) { return '<li><div>' + A.avatar(m.who, 'avatar--sm') + '<span class="grow"><span>' + esc(m.text) + '</span><span class="s">' + esc(m.who) + ' · ' + A.ago(m.at) + '</span></span>' + (A.remote && m.id ? '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="comment-del" data-id="' + esc(id) + '" data-key="' + esc(m.id) + '" aria-label="Delete comment by ' + esc(m.who) + '">' + icon('trash', 'icon--sm') + '</button>' : '') + '</div></li>'; }).join('') + '</ul>' : '<p class="muted">Add relevant notes for additional context</p>'),
         btn('New', 'comment-add', 'data-id="' + esc(id) + '"', 'plus', 'btn--ghost')) +
-      group('activity', 'Activity', null, '<div class="tabs" role="tablist" style="margin-top:0">' + tab('activity', 'history', 'Version History') + tab('activity', 'views', 'Views') + '</div>' +
+      group('activity', 'Activity', null, '<div class="tabs" role="group" style="margin-top:0">' + tab('activity', 'history', 'Version History') + tab('activity', 'views', 'Views') + '</div>' +
         (at === 'history' ? '<ul class="rows"><li><div>' + A.avatar(a.createdBy, 'avatar--sm') + '<span class="grow"><span>' + esc(a.createdBy) + ' created</span><span class="s">' + A.ago(a.created) + '</span></span></div></li>' +
           (a.updated !== a.created ? '<li><div>' + A.avatar(a.updatedBy || db.user.name, 'avatar--sm') + '<span class="grow"><span>' + esc(a.updatedBy || db.user.short) + ' updated</span><span class="s">' + A.ago(a.updated) + '</span></span></div></li>' : '') + '</ul>'
           : '<p class="muted">' + esc(db.user.short) + ' viewed ' + views + (views === 1 ? ' time' : ' times') + '</p>'));
@@ -615,7 +615,7 @@
     var db = A.db, t = tabState('kb', 'active');
     var rows = db.articles.filter(function (a) { return !a.company && (t === 'archived' ? a.archived : !a.archived); });
     return { nav: 'kba', title: 'Central Knowledge Base', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>Central Knowledge Base</h1></div><div class="btn-group">' + btn('New Article', 'new-article', 'data-company=""', 'plus', 'btn--primary') + '</div></div>' +
-      '<div class="tabs" role="tablist">' + tab('kb', 'active', 'Active') + tab('kb', 'archived', 'Archived') + '</div>' + articlesTable('kb-central-' + t, rows) + '</div>' };
+      '<div class="tabs" role="group">' + tab('kb', 'active', 'Active') + tab('kb', 'archived', 'Archived') + '</div>' + articlesTable('kb-central-' + t, rows) + '</div>' };
   };
   V.vault = function () {
     var db = A.db, filed = A.remote && db.vault.some(function (v) { return v.folder; });
@@ -656,7 +656,7 @@
     var s = UI.adv, db = A.db, res = A.search(s.q, { comprehensive: s.comp, layout: s.layout });
     if (s.ctype) res.company = res.company.filter(function (i) { return i.rec.type === s.ctype; });
     var list = res[s.tab] || [];
-    var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" role="tab" data-act="adv-tab" data-key="' + x[0] + '" aria-selected="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
+    var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" data-act="adv-tab" data-key="' + x[0] + '" aria-pressed="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
     var body = !s.q.trim() ? '<div class="empty"><h2>Search results will load here</h2><p>Start typing to begin searching</p></div>'
       : !list.length ? '<div class="empty"><h2>No results found</h2><p>Try adjusting your search parameters</p></div>'
       : '<ul class="rows" style="padding:8px">' + list.map(function (i) { return '<li><a href="' + i.href + '">' + icon(i.icon) + '<span class="grow"><span class="t">' + esc(i.name) + '</span><span class="s">' + esc(i.companyName || i.kind || '') + '</span></span></a></li>'; }).join('') + '</ul>';
@@ -664,7 +664,7 @@
     return { nav: '', title: 'Advanced Search', html: '<div class="page"><h1 style="margin-bottom:16px">Search</h1>' +
       '<label class="toolbar__search" style="max-width:none;margin-bottom:12px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search everything</span><input type="search" id="adv-q" placeholder="Search" value="' + esc(s.q) + '" data-act="adv-q">' +
       local('<button type="button" class="btn btn--ghost" data-act="demo" data-what="AI Search">' + icon('sparkle', 'icon--sm') + 'AI Search</button>') + '</label>' +
-      '<div class="record"><div><div class="tabs" role="tablist" style="margin-top:0">' + tabs + '</div><div class="card">' + body + '</div></div>' +
+      '<div class="record"><div><div class="tabs" role="group" style="margin-top:0">' + tabs + '</div><div class="card">' + body + '</div></div>' +
       '<aside class="record__aside card" style="padding:16px" aria-label="Filters"><h2 style="margin-bottom:12px">Filters</h2>' +
       '<label class="check"><input type="checkbox" data-act="adv-comp"' + (s.comp ? ' checked' : '') + '>Comprehensive</label>' +
       local('<label class="check"><input type="checkbox" data-act="demo-check" data-what="The museum">Include museum</label>') +

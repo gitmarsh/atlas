@@ -62,13 +62,14 @@
       UI.mobileNav = false; UI.search.q = ''; UI.search.idx = -1;
     }
     var view = dispatch(p);
-    var ae = document.activeElement, fid = ae && ae.id, pos = null;
+    var ae = document.activeElement, fid = ae && ae.id, pos = null, key = A.focusKey(ae);
     try { pos = ae && ae.selectionStart; } catch (e) {}
     document.documentElement.setAttribute('data-theme', A.db.prefs.theme);
-    root.innerHTML = (view.bare ? '' : V.header(view.nav)) + view.html;
+    root.innerHTML = (view.bare ? '' : V.header(view.nav)) + (/<main/.test(view.html) ? view.html.replace('<main', '<main id="main" tabindex="-1"') : '<main id="main" tabindex="-1">' + view.html + '</main>');
     document.title = view.title + ' - ' + A.db.instance;
     CUR = view.cur || null;
-    if (navigated) { window.scrollTo(0, 0); var af = root.querySelector('[autofocus]'); if (af) af.focus(); }
+    if (navigated) { window.scrollTo(0, 0); var af = root.querySelector('[autofocus]'); if (af) af.focus(); else if (!document.getElementById('modal-form') && !view.bare) { var h = root.querySelector('main h1') || document.getElementById('main'); h.tabIndex = -1; h.focus({ preventScroll: true }); } }
+    else if (key && !fid) A.refocus(key);
     else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
     navigated = false;
   };
@@ -268,6 +269,11 @@
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
       case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
+      case 'skip': document.getElementById('main').focus(); break;
+      case 'modal-keep': A.keepModal(); break;
+      case 'modal-drop': A.closeModal(); break;
+      case 'toast-close': A.hideToast(); break;
+      case 'toast-undo': A.undoToast(); break;
       case 'side-open': UI.sideOpen = !UI.sideOpen; A.render(); break; /* phones: the sidebar folds away */
       case 'aside-toggle': db.prefs.asideHidden = !db.prefs.asideHidden; A.save(); A.render(); break;
       case 'hide-empty': db.prefs.hideEmpty = !db.prefs.hideEmpty; A.save(); A.render(); break;
@@ -343,6 +349,7 @@
     var el = e.target;
     if (el.id === 'hq') { UI.search.q = el.value; openSearch(); return; }
     var act = el.getAttribute && el.getAttribute('data-act');
+    var bad = el.getAttribute('aria-invalid') && el.closest('form'); if (bad) A.clearErrors(el.closest('.field') || bad);
     if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
     else if (act === 'adv-q') { UI.adv.q = el.value; A.render(); }
     else if (act && A.extraInput) A.extraInput(act, el);
@@ -386,6 +393,11 @@
   }
   function onFocusIn(e) { if (e.target.id === 'hq') openSearch(); }
 
+  /* Opened as plain files: the sample records take the place of a server. */
+  function sample(then) {
+    var files = ['data.js', 'data-more.js']; (function next() { var f = files.shift(); if (!f) return then(); var s = document.createElement('script'); s.src = 'assets/' + f; s.onload = next; document.head.appendChild(s); })();
+  }
+
   /* ---------- start ---------- */
   document.addEventListener('DOMContentLoaded', function () {
     root = document.getElementById('app');
@@ -395,7 +407,7 @@
     Api.probe().then(function (remote) {
       A.remote = remote;
       /* The server knows whether this browser has a session; a new tab does not have to ask again. */
-      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); }); else A.render();
+      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); }); else sample(function () { A.load(); A.render(); });
       if (remote) A.loadMeta().then(function () { if (!A.signedIn()) A.render(); });
     });
     document.addEventListener('click', onClick);
@@ -404,7 +416,7 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);
-    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; A.render(); });
+    window.addEventListener('hashchange', function () { navigated = true; UI.sideOpen = false; if (!A.modalDirty()) A.closeModal(); A.render(); }); /* a dialog belongs to its page; one with something entered stays */
     A.render();
   });
 })();

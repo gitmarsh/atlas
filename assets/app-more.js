@@ -2,7 +2,7 @@
    admin settings pages, dashboard customizing and profile editing. Loaded after app-views.js. */
 (function () {
   'use strict';
-  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, more = function () { return window.SEED_MORE || {}; };
   var link = H.link, btn = H.btn, demoBtn = H.demoBtn, tab = H.tab, tabState = H.tabState;
 
   /* ---------- defaults for data added in this pass ---------- */
@@ -16,12 +16,12 @@
       db.processes.forEach(function (p) { for (var i = 0; i < (p.runs || 0); i++) db.runs.push({ id: id('run'), process: p.id, started: '2026-05-30T02:22:00', by: 'HuduBot', done: {} }); });
     }
     if (!db.photoFolders) { db.photoFolders = [{ id: 'pf-1', company: 'exampleco', name: 'Server Room' }]; db.photos.forEach(function (p) { if (!p.folder) p.folder = 'pf-1'; }); }
-    if (!db.settings) db.settings = { singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', ipControl: false, ips: [], csp: { frame: true, media: true, style: true, script: true }, frames: (M.frameSources || []).slice(), accentLight: '', accentDark: '' };
+    if (!db.settings) db.settings = { singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', ipControl: false, ips: [], csp: { frame: true, media: true, style: true, script: true }, frames: (more().frameSources || []).slice(), accentLight: '', accentDark: '' };
     if (!db.groups) db.groups = [{ id: 'grp-default', name: 'Default Group', members: 0, type: 'Allow', created: '2026-05-30' }];
-    if (!db.lists) db.lists = (M.lists || []).map(function (l, i) { return { id: 'list-' + i, name: l.name, items: l.items, created: '2026-05-30' }; });
+    if (!db.lists) db.lists = (more().lists || []).map(function (l, i) { return { id: 'list-' + i, name: l.name, items: l.items, created: '2026-05-30' }; });
     ['labels', 'alerts', 'workflows', 'templates', 'passwordFolders', 'rackRoles'].forEach(function (k) { if (!db[k]) db[k] = []; });
     if (!db.prefs.dash) db.prefs.dash = { order: [], hidden: [] };
-    db.processes.forEach(function (p) { if (p.desc == null) p.desc = (M.procDesc || {})[p.name] || ''; });
+    db.processes.forEach(function (p) { if (p.desc == null) p.desc = (more().procDesc || {})[p.name] || ''; });
     var w = db.websites[0];
     if (w && w.id === 'web-1' && !w.checked) { w.status = 'execution expired'; w.checked = '2026-07-12T22:00:00'; w.domainExpires = '2026-08-12'; w.sslExpires = '2026-08-29'; }
     var n = db.networks[0];
@@ -165,7 +165,7 @@
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
       H.editButtons('process', id, demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary')) + '</div></div>' +
-      '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
+      '<div class="tabs" role="group">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
 
@@ -293,7 +293,7 @@
   }
   function integrationsPage() {
     var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });
-    var cat = (M.catalog || []).filter(function (i) { return !q || (i.name + ' ' + i.desc).toLowerCase().indexOf(q) >= 0; }), groups = {};
+    var cat = (more().catalog || []).filter(function (i) { return !q || (i.name + ' ' + i.desc).toLowerCase().indexOf(q) >= 0; }), groups = {};
     cat.forEach(function (i) { (groups[i.cat] = groups[i.cat] || []).push(i); });
     return adminHead('integrations') +
       '<h2 class="section-title">Active</h2><div class="linkcards">' + db.integrations.map(function (i) { return '<div class="linkcard"><span class="icon-tile">' + icon('plug') + '</span><span><strong>' + esc(i.name) + '</strong><p>Active · next run at ' + esc(i.next) + '</p><p>' + demoBtn('Configure', 'Configuring an integration') + '</p></span></div>'; }).join('') + '</div>' +

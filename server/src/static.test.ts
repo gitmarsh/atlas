@@ -16,7 +16,7 @@ describe('static files', () => {
   it('loads every script there is', async () => {
     const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body + (await app.inject({ url: '/article.html' })).body + (await app.inject({ url: '/portal.html' })).body;
     const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
-    expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual([]);
+    expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual(['data-more.js', 'data.js']); // sample data, only without a server
   });
   it('has a file for every colour icon', async () => {
     const core = (await app.inject({ url: '/assets/app-core.js' })).body;

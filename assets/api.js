@@ -13,31 +13,40 @@
     if (!Api._probe) Api._probe = fetch('/api/health', { credentials: 'same-origin' }).then(function (r) { return r.ok; }, function () { return false; });
     return Api._probe;
   };
+  /* How many requests are under way, and what waits for the last of them. */
+  Api.active = 0; var waiting = [];
+  Api.whenIdle = function (f) { waiting.push(f); };
   /* opts.noRedirect: a 401 is reported to the caller instead of sending the user to #/login. */
   Api.request = function (method, url, body, opts) {
     opts = opts || {};
-    return fetch(url, {
+    Api.active++;
+    var over = function () { if (--Api.active === 0) { var w = waiting; waiting = []; setTimeout(function () { w.forEach(function (f) { f(); }); }); } };
+    var asked = fetch(url, {
       method: method, credentials: 'same-origin', headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body)
-    }).then(function (r) {
+    }).catch(function () { var e = new Error('Atlas cannot be reached. What you entered is still here. Try again in a moment'); e.offline = true; throw e; }).then(function (r) {
       return r.text().then(function (text) {
         var data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
-        if (r.status === 401 && !/\/api\/auth\/login/.test(url) && !opts.noRedirect) { location.hash = '#/login'; throw fail(r.status, data); }
+        if (r.status === 401 && !/\/api\/auth\/(login|setup)/.test(url) && !opts.noRedirect) { App.sessionEnded('Your session has ended. Sign in again to go on.'); var gone = fail(r.status, data); gone.ended = true; throw gone; }
         if (r.status === 403 && data && data.error && data.error.code === 'portal_only') { location.href = '/portal.html'; throw fail(r.status, data); }
         if (r.status === 403 && data && data.error && data.error.code === 'two_factor_required') { App.setSignedIn(false); location.hash = '#/login'; }
         if (r.status >= 400) throw fail(r.status, data);
         return data;
       });
     });
+    asked.then(over, over);
+    return asked;
   };
   Api.get = function (url, opts) { return Api.request('GET', url, undefined, opts); };
   Api.post = function (url, body) { return Api.request('POST', url, body === undefined ? {} : body); };
   Api.put = function (url, body) { return Api.request('PUT', url, body); };
   Api.del = function (url) { return Api.request('DELETE', url); };
+  /* One sentence for a failure. Details are per field; without a form to put them on, the first that is a sentence will do. */
+  Api.words = function (e) { var d = e.details || {}, k = Object.keys(d).filter(function (x) { return / /.test(d[x]); })[0]; return k ? d[k] : e.message || 'Request failed'; };
   /* Runs an API mutation and reports the outcome through the toast. Returns the data or null. */
   Api.try = function (promise, okText) {
     return promise.then(function (data) { if (okText) App.toast(okText); return data; },
-      function (e) { App.toast(e.details && e.details[Object.keys(e.details)[0]] || e.message || 'Request failed'); return null; });
+      function (e) { if (!e.ended && !App.showErrors(e)) App.toast(Api.words(e), true); return null; });
   };
 
 })();

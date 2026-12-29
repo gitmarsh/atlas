@@ -208,8 +208,8 @@
 
   /* Sign-out ends the server session too; "Reset demo data" reloads the workspace instead of the seed. */
   var prevSignedIn = A.setSignedIn;
-  A.setSignedIn = function (v) {
-    if (!v && A.signedIn() && remote()) Api.post('/api/auth/logout').catch(function () {});
+  A.setSignedIn = function (v, gone) {
+    if (!v && !gone && A.signedIn() && remote()) Api.post('/api/auth/logout').catch(function () {});
     return prevSignedIn(v);
   };
   var prevReset = A.reset;

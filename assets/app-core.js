@@ -11,7 +11,7 @@
     var db = null;
     try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { db = null; }
     if (!db || !db.companies) {
-      db = JSON.parse(JSON.stringify(window.SEED));
+      db = JSON.parse(JSON.stringify(window.SEED || { instance: 'Atlas', user: { name: '' }, companies: [], layouts: [], assets: [], passwords: [], articles: [], processes: [], networks: [], racks: [], websites: [], photos: [], vault: [], flags: [], flagTypes: [], favorites: [], recents: [], relations: [], activity: [], integrations: [], expirations: [] }));
       db.prefs = { theme: 'dark', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false };
     }
     App.db = db;
@@ -236,37 +236,66 @@
   };
   App.avatar = function (name, cls) { return '<span class="avatar ' + (cls || '') + '" aria-hidden="true">' + esc(App.initials(name)) + '</span>'; };
   App.menu = function (id, triggerHtml, triggerAttrs, bodyHtml, left) {
-    return '<div class="menu-wrap"><button type="button" ' + triggerAttrs + ' data-menu="' + id + '" aria-haspopup="true" aria-expanded="false">' + triggerHtml + '</button>' +
+    return '<div class="menu-wrap"><button type="button" ' + triggerAttrs + ' data-menu="' + id + '" aria-expanded="false">' + triggerHtml + '</button>' +
       '<div class="menu ' + (left ? 'menu--left' : '') + '" id="menu-' + id + '" hidden>' + bodyHtml + '</div></div>';
   };
 
   /* ---------- toast ---------- */
   var toastTimer;
-  App.toast = function (msg) {
-    var el = document.getElementById('toast');
-    el.textContent = msg; el.hidden = true; void el.offsetWidth; el.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 3400);
+  /* `opts`: true for a failure, which stays until it is dismissed; or {undo: function} for something that can be taken back. */
+  var undo = null;
+  App.toast = function (msg, opts) {
+    var el = document.getElementById('toast'), failed = opts === true; undo = opts && opts.undo || null;
+    el.className = 'toast' + (failed ? ' toast--bad' : ''); el.setAttribute('role', failed ? 'alert' : 'status');
+    el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button" data-act="toast-undo">Undo</button>' : '') + (failed ? '<button type="button" data-act="toast-close" aria-label="Dismiss">' + icon('x', 'icon--sm') + '</button>' : '');
+    el.hidden = true; void el.offsetWidth; el.hidden = false;
+    clearTimeout(toastTimer); if (!failed) toastTimer = setTimeout(App.hideToast, undo ? 8000 : 3400);
   };
+  App.hideToast = function () { document.getElementById('toast').hidden = true; undo = null; };
+  App.undoToast = function () { var f = undo; App.hideToast(); if (f) f(); };
   App.demo = function (what) { App.toast('Demo only: ' + what + ' needs the real server and is not part of this prototype.'); };
 
+  /* Every change draws the page anew. This finds the control again that had the focus: same kind, same data, same place among its likes. */
+  function sign(el) {
+    var a = [], d = el.attributes; for (var i = 0; i < d.length; i++) if (/^(id|href|name|type|for)$|^data-/.test(d[i].name)) a.push(d[i].name + '=' + d[i].value);
+    return a.length ? a.sort().join('|') : (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 60);
+  }
+  function likes(tag, sig) { return [].filter.call(document.getElementById('app').getElementsByTagName(tag), function (x) { return sign(x) === sig; }); }
+  App.focusKey = function (el) { if (!el || !el.closest || !el.closest('#app')) return null; var s = sign(el); return { tag: el.tagName, sig: s, at: likes(el.tagName, s).indexOf(el) }; };
+  App.refocus = function (key) { var l = key ? likes(key.tag, key.sig) : [], el = l[key && key.at] || l[0]; if (el) el.focus({ preventScroll: true }); return !!el; };
+
   /* ---------- modal ---------- */
-  var modalCb = null, lastFocus = null;
+  var modalCb = null, lastFocus = null, lastKey = null, before = '';
+  function entered(form) { return [].map.call(form.elements, function (x) { return x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.type === 'file' ? x.files.length : x.value; }).join('\u0001'); }
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
-    modalCb = opts.onSubmit || null; lastFocus = document.activeElement;
+    modalCb = opts.onSubmit || null;
+    if (!root.firstChild) { lastFocus = document.activeElement; lastKey = App.focusKey(lastFocus); }
+    document.getElementById('app').inert = true; /* the page behind a dialog is out of reach, for the keyboard too */
     root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '"' + (opts.guard ? ' data-guard' : '') + ' id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
       (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
-    var first = root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
+    /* In a dialog that deletes, a stray Enter does nothing: Cancel has the focus. */
+    var first = root.querySelector('[autofocus]') || (opts.danger && !root.querySelector('.modal__body input') ? root.querySelector('.modal__foot [data-act="modal-close"]') : root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]'));
     if (first) first.focus();
+    before = entered(root.firstChild.firstChild);
   };
-  /* Closing by Escape, Cancel or a click beside it: asks first when a text was being written. */
-  App.leaveModal = function () { if (document.querySelector('#modal-form[data-guard]') && App.editorsDirty() && !confirm('Discard what you wrote?')) return; App.closeModal(); };
+  App.modalDirty = function () { var f = document.getElementById('modal-form'); return !!f && !!modalCb && (entered(f) !== before || App.editorsDirty()); };
+  /* Closing by Escape, Cancel or a click beside it: asks first when something was entered. */
+  App.leaveModal = function () {
+    var f = document.getElementById('modal-form'); if (!f) return;
+    if (!App.modalDirty()) return App.closeModal();
+    var foot = f.querySelector('.modal__foot'), ask = f.querySelector('.modal__ask');
+    if (!ask) { foot.insertAdjacentHTML('beforebegin', '<footer class="modal__foot modal__ask" role="alert"><span class="grow">Discard what you entered?</span><button type="button" class="btn" data-act="modal-keep">Keep editing</button><button type="button" class="btn btn--danger" data-act="modal-drop">Discard</button></footer>'); foot.hidden = true; ask = f.querySelector('.modal__ask'); }
+    ask.querySelector('button').focus();
+  };
+  App.keepModal = function () { var f = document.getElementById('modal-form'), ask = f && f.querySelector('.modal__ask'); if (!ask) return; ask.remove(); f.querySelector('.modal__foot').hidden = false; (f.querySelector('input:not([type=hidden]), select, textarea') || f).focus(); };
   App.closeModal = function () {
-    document.getElementById('modal-root').innerHTML = ''; modalCb = null;
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    document.getElementById('modal-root').innerHTML = ''; modalCb = null; document.getElementById('app').inert = false;
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); else App.refocus(lastKey);
+    lastFocus = lastKey = null;
   };
   App.submitModal = function (form) {
     var data = {}, els = form.elements;
@@ -274,8 +303,34 @@
       var el = els[i]; if (!el.name) continue;
       if (el.type === 'checkbox') data[el.name] = el.checked; else if (el.type !== 'radio' || el.checked) data[el.name] = el.value;
     }
-    var cb = modalCb; if (!cb) return;
-    if (cb(data) !== false) { App.closeModal(); App.render(); }
+    var cb = modalCb; if (!cb || form.dataset.busy) return;
+    var blank = [].filter.call(els, function (x) { return x.required && x.type !== 'checkbox' && x.type !== 'file' && !x.value.trim(); })[0];
+    if (blank) { var d = {}, l = blank.closest('.field'); d[blank.name] = 'Enter ' + (l && l.querySelector('span') ? 'the ' + l.querySelector('span').textContent.trim().toLowerCase() : 'something'); App.showErrors({ details: d }); return; }
+    if (cb(data) !== false) { App.closeModal(); App.render(); return; }
+    /* While the server works the button says so and a second click does nothing. */
+    if (window.Api && Api.active) {
+      var b = form.querySelector('.modal__foot [type=submit]'), text = b && b.textContent; form.dataset.busy = '1'; if (b) { b.disabled = true; b.textContent = 'Saving…'; }
+      Api.whenIdle(function () { delete form.dataset.busy; if (b) { b.disabled = false; b.textContent = text; } });
+    }
+  };
+  /* What the server refused, next to the field it is about; what belongs to no field on top of the dialog. */
+  App.showErrors = function (e) {
+    var form = document.getElementById('modal-form'); if (!form) return false;
+    App.clearErrors(form);
+    var d = e.details || {}, first = null, rest = [];
+    Object.keys(d).forEach(function (k) {
+      var el = form.elements[k]; if (!el || !el.tagName || el.type === 'hidden' || el.type === 'checkbox') { rest.push(d[k]); return; }
+      el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'err-' + k); first = first || el;
+      (el.closest('.field') || el).insertAdjacentHTML(el.closest('.field') ? 'beforeend' : 'afterend', '<p class="field__error" id="err-' + esc(k) + '">' + esc(d[k]) + '</p>');
+    });
+    if (!first && !rest.length) rest.push(e.message || 'Request failed');
+    if (rest.length) { form.querySelector('.modal__body').insertAdjacentHTML('afterbegin', '<p class="form-alert" role="alert">' + rest.map(esc).join('<br>') + '</p>'); if (!first) form.querySelector('.form-alert').scrollIntoView({ block: 'nearest' }); }
+    if (first) first.focus();
+    return true;
+  };
+  App.clearErrors = function (scope) {
+    [].forEach.call(scope.querySelectorAll('.field__error, .form-alert'), function (x) { x.remove(); });
+    [].forEach.call(scope.querySelectorAll('[aria-invalid]'), function (x) { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
   };
   App.field = function (label, name, value, o) {
     o = o || {};
@@ -322,6 +377,8 @@
         return String(x).localeCompare(String(y), undefined, { numeric: true }) * st.dir;
       });
     }
+    /* Only what the search and the filters leave can be selected: an action never reaches a row nobody sees. */
+    var here = {}; rows.forEach(function (r) { here[cfg.rowId(r)] = 1; }); Object.keys(st.sel).forEach(function (k) { if (!here[k]) delete st.sel[k]; });
     var found = rows.length, sizes = [25, 50, 100], size = App.db.prefs.pageSize || 25;
     /* A new search, filter or sort starts at the first page again. */
     var view = JSON.stringify([st.q, st.alpha, st.filters, st.sort, st.dir, size]);
