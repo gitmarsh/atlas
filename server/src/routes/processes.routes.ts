@@ -1,6 +1,7 @@
 /* Processes (slice C): checklist templates per company, plus tracked runs of them.
    Shape follows seed.processes / syncProcess in app-more.js: tasks[{name, desc, subs[]}], runs (count), complete (%). */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { mailOn, publicUrl, queueMail } from '../mail/mailer.js';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, all, one } from '../db.js';
@@ -10,7 +11,7 @@ import { companyName, creatorName, log, meta, requireCompany, params, query } fr
 
 interface Task { name: string; desc: string; subs: string[] }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
-interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string }
+interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string; assignee_id: string | null; due: string | null }
 
 const taskSchema = z.object({
   name: z.string().trim().min(1, 'Task name is required').max(200, 'Keep it under 200 characters'),
@@ -73,6 +74,8 @@ function presentRun(tasks: Task[], run: RunRow) {
   const d = doneCount(tasks, parseDone(run.done));
   return {
     id: run.id,
+    assignee: run.assignee_id,
+    due: run.due,
     process: run.process_id,
     started: run.started_at,
     by: run.started_by,
@@ -105,7 +108,7 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
 
   app.get('/api/companies/:cid/processes', async (req) => {
     const company = requireCompany(db, params(req).cid);
-    const rows = all<ProcessRow>(db, 'SELECT * FROM processes WHERE company_id = ? ORDER BY name COLLATE NOCASE', company.id);
+    const rows = all<ProcessRow>(db, 'SELECT * FROM processes WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', company.id);
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
@@ -133,7 +136,7 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   });
 
   app.get('/api/global/process-completion', async () => {
-    const rows = all<ProcessRow>(db, 'SELECT * FROM processes ORDER BY name COLLATE NOCASE');
+    const rows = all<ProcessRow>(db, 'SELECT * FROM processes WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
     return { items: rows.map((r) => present(db, r, true)) };
   });
 
@@ -176,17 +179,40 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     return { items: runs.map((run) => presentRun(tasks, run)) };
   });
 
+  /** Who does it and until when. */
+  const plan = (req: FastifyRequest): Pick<RunRow, 'assignee_id' | 'due'> => {
+    const body = parse(z.object({ assigneeId: z.string().nullable().default(null), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-08-12').nullable().default(null) }), req.body ?? {});
+    if (body.assigneeId && !one(db, 'SELECT id FROM users WHERE id = ?', body.assigneeId)) throw ApiError.badRequest('Validation failed', { assigneeId: 'Unknown user' });
+    return { assignee_id: body.assigneeId, due: body.due };
+  };
+  /** A mail to the person who got the work, unless they gave it to themselves. */
+  const tell = (req: FastifyRequest, row: ProcessRow, run: RunRow): void => {
+    const to = run.assignee_id && run.assignee_id !== req.user!.id && mailOn(db) ? one<{ email: string; name: string }>(db, 'SELECT email, name FROM users WHERE id = ?', run.assignee_id) : null;
+    if (to) queueMail(db, { to: [to.email], subject: `Assigned to you: ${row.name}`, text: `Hello ${to.name},\n\n${req.user!.name} assigned “${row.name}” for ${companyName(db, row.company_id)} to you${run.due ? `, due ${run.due}` : ''}.`, ...(publicUrl(db) ? { action: { label: 'Open in Atlas', url: `${publicUrl(db)}/#/processes/${row.id}` } } : {}) });
+  };
+
   app.post('/api/processes/:id/runs', async (req, reply) => {
     const row = load(db, params(req).id);
     const tasks = parseTasks(row.tasks);
     const id = newId('run');
-    const run: RunRow = { id, process_id: row.id, started_at: nowIso(), started_by: req.user!.name, done: '{}' };
+    const run: RunRow = { id, process_id: row.id, started_at: nowIso(), started_by: req.user!.name, done: '{}', ...plan(req) };
     tx(db, () => {
-      db.prepare('INSERT INTO process_runs (id, process_id, started_at, started_by, done) VALUES (?, ?, ?, ?, ?)').run(run.id, run.process_id, run.started_at, run.started_by, run.done);
+      db.prepare('INSERT INTO process_runs (id, process_id, started_at, started_by, done, assignee_id, due) VALUES (?, ?, ?, ?, ?, ?, ?)').run(run.id, run.process_id, run.started_at, run.started_by, run.done, run.assignee_id, run.due);
       db.prepare('UPDATE processes SET updated_at = ? WHERE id = ?').run(run.started_at, row.id);
       log(db, req, { action: 'started a run of', title: row.name, record: { type: 'process', id: row.id }, companyId: row.company_id });
     });
+    tell(req, row, run);
     return reply.code(201).send(presentRun(tasks, run));
+  });
+
+  app.put('/api/processes/:id/runs/:runId', async (req) => {
+    const row = load(db, params(req).id), before = loadRun(db, row.id, params(req).runId), run: RunRow = { ...before, ...plan(req) };
+    tx(db, () => {
+      db.prepare('UPDATE process_runs SET assignee_id = ?, due = ? WHERE id = ?').run(run.assignee_id, run.due, run.id);
+      log(db, req, { action: 'planned a run of', title: row.name, record: { type: 'process', id: row.id }, companyId: row.company_id });
+    });
+    if (run.assignee_id !== before.assignee_id) tell(req, row, run);
+    return presentRun(parseTasks(row.tasks), run);
   });
 
   app.post('/api/processes/:id/runs/:runId/tasks', async (req) => {

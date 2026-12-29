@@ -5,7 +5,7 @@
    address, completion). */
 (function () {
   'use strict';
-  var A = window.App, UI = A.ui, D = A.apiD = {};
+  var W = window.App.words, A = window.App, UI = A.ui, D = A.apiD = {};
   var enc = encodeURIComponent;
 
   /* Runs a request, reloads the workspace and closes the dialog; an error keeps the dialog open. */
@@ -69,7 +69,7 @@
         return { tag: tag, name: v.name.trim(), zoneId: v.zoneId || null, description: v.description.trim(), notes: v.notes.trim() };
       } },
     zone: { label: 'VLAN zone', coll: 'vlanZones', path: 'vlan-zones', section: 'networks', tab: 'zones',
-      body: function (r) { return A.field('Name', 'name', r.name, { required: true }) + A.field('First VLAN ID', 'first', r.first, { required: true }) + A.field('Last VLAN ID', 'last', r.last, { required: true }) + area('Description', 'description', r.description) + note('Zones divide the VLAN IDs of a client, for example 100 to 199 for one building. They cannot overlap.'); },
+      body: function (r) { return A.field('Name', 'name', r.name, { required: true }) + A.field('First VLAN ID', 'first', r.first, { required: true }) + A.field('Last VLAN ID', 'last', r.last, { required: true }) + area('Description', 'description', r.description) + note(W('Zones divide the VLAN IDs of a client, for example 100 to 199 for one building. They cannot overlap.')); },
       read: function (v) {
         var first = int(v.first), last = int(v.last); if (isNaN(first) || isNaN(last)) throw new Error('VLAN IDs are numbers from 1 to 4094');
         return { name: v.name.trim(), first: first, last: last, description: v.description.trim() };
@@ -103,10 +103,11 @@
 
   D.form = function (kind, r, cid) {
     var k = KINDS[kind], n = !r; r = r || {};
-    A.modal({ title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', body: k.body(r, cid || r.company),
+    A.modal({ again: n, title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', body: k.body(r, cid || r.company),
       onSubmit: function (v) {
         var body; try { body = k.read(v); } catch (e) { A.toast(e.message); return false; }
         commit(n ? Api.post(kind === 'template' ? '/api/' + k.path : '/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body), k.label + (n ? ' created' : ' saved'), function (row) {
+          if (n && A.oneMore(function () { D.form(kind, null, cid); })) return;
           if (!n || kind === 'template') return;
           if (k.tab) UI.tabs.ipam = k.tab; else go('#/' + k.path + '/' + row.id);
         });

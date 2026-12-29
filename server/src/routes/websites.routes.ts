@@ -73,12 +73,12 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
 
   app.get('/api/companies/:cid/websites', async (req) => {
     const company = requireCompany(db, params(req).cid);
-    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites WHERE company_id = ? ORDER BY name COLLATE NOCASE', company.id);
+    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', company.id);
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
   app.get('/api/global/websites', async () => {
-    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites ORDER BY name COLLATE NOCASE');
+    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
     return { items: rows.map((r) => present(db, r, true)) };
   });
 

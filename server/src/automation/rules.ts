@@ -93,8 +93,8 @@ function fromLog(db: DB): AtlasEvent[] {
 const DAY = 86400e3;
 export function expirations(db: DB): { type: 'asset' | 'website'; id: string; name: string; companyId: string | null; label: string; date: string }[] {
   return [
-    ...all<{ id: string; name: string; companyId: string | null; label: string; date: string }>(db, 'SELECT a.id, a.name, a.company_id AS companyId, f.label, f.expiry_date AS date FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE f.expiry_date IS NOT NULL').map((x) => ({ type: 'asset' as const, ...x })),
-    ...all<{ id: string; name: string; companyId: string; domain: string | null; ssl: string | null }>(db, 'SELECT id, name, company_id AS companyId, domain_expires AS domain, ssl_expires AS ssl FROM websites').flatMap((w) =>
+    ...all<{ id: string; name: string; companyId: string | null; label: string; date: string }>(db, 'SELECT a.id, a.name, a.company_id AS companyId, f.label, f.expiry_date AS date FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE f.expiry_date IS NOT NULL AND a.archived_at IS NULL').map((x) => ({ type: 'asset' as const, ...x })),
+    ...all<{ id: string; name: string; companyId: string; domain: string | null; ssl: string | null }>(db, 'SELECT id, name, company_id AS companyId, domain_expires AS domain, ssl_expires AS ssl FROM websites WHERE archived_at IS NULL').flatMap((w) =>
       ([['Domain', w.domain], ['SSL certificate', w.ssl]] as const).filter(([, d]) => d).map(([label, date]) => ({ type: 'website' as const, id: w.id, name: w.name, companyId: w.companyId, label, date: date! }))),
   ];
 }
@@ -111,7 +111,7 @@ function fromConnections(db: DB): AtlasEvent[] {
     .filter((r) => r.before !== 'error').map((r) => ({ event: 'integration', key: r.id, title: r.name, text: `The connection failed: ${r.error ?? 'unknown error'}`, type: null, id: null, companyId: null }));
 }
 function fromLeaks(db: DB): AtlasEvent[] {
-  return all<{ id: string; name: string; company_id: string; pwned_count: number; password_changed_at: string | null }>(db, 'SELECT id, name, company_id, pwned_count, password_changed_at FROM passwords WHERE pwned_count > 0')
+  return all<{ id: string; name: string; company_id: string; pwned_count: number; password_changed_at: string | null }>(db, 'SELECT id, name, company_id, pwned_count, password_changed_at FROM passwords WHERE pwned_count > 0 AND archived_at IS NULL')
     .map((p) => ({ event: 'leaked', key: `${p.id}:${p.password_changed_at ?? ''}`, title: p.name, text: `This password was seen ${p.pwned_count} times in known leaks`, type: 'password', id: p.id, companyId: p.company_id }));
 }
 

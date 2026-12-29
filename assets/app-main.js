@@ -1,7 +1,7 @@
 /* Router, rendering and every interaction (clicks, forms, keyboard). */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, UI = A.ui, esc = A.esc;
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, esc = A.esc;
   var root, CUR = null, navigated = true;
 
   /* ---------- routing ---------- */
@@ -29,7 +29,7 @@
       case 'c':
         if (!p[1]) return V.clients();
         var c = A.company(p[1]);
-        if (!c) return { nav: 'c', title: 'Not found', html: '<div class="page"><div class="card"><div class="empty"><h2>Client not found</h2><p><a href="#/c">Back to clients</a></p></div></div></div>' };
+        if (!c) return { nav: 'c', title: 'Not found', html: W('<div class="page"><div class="card"><div class="empty"><h2>Client not found</h2><p><a href="#/c">Back to clients</a></p></div></div></div>') };
         return p[2] ? V.clientSection(c, p[2], p[3]) : V.clientHome(c);
       case 'a': return V.asset(p[1]);
       case 'passwords': return V.password(p[1]);
@@ -43,6 +43,7 @@
       case 'admin':
         if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
         return V.admin(p[1]);
+      case 'tasks': return A.remote ? V.tasks() : V.dashboard();
       case 'profile': return A.remote ? V.profile() : V.dashboard();
       case 'search': return V.search();
       default: return V.dashboard();
@@ -107,7 +108,7 @@
     if (A.remote && A.apiB) return A.apiB.clientForm(c);
     var n = !c; c = c || { type: 'Client' };
     A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field('Client ID Number', 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
+      body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field(W('Client ID Number'), 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
         A.field('City', 'city', c.city) + A.field('State/Province', 'state', c.state) + A.field('Postal code', 'zip', c.zip) + A.field('Phone', 'phone', c.phone) + A.field('Fax', 'fax', c.fax) + A.field('Website', 'website', c.website) + HINT,
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
@@ -253,7 +254,7 @@
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
       case 'shortcuts': closeMenus(); shortcuts(); break;
       case 'scope': UI.search.scope = d('key'); A.render(); var q = document.getElementById('hq'); if (q) q.focus(); openSearch(); break;
-      case 's-chip': UI.search[d('key')] = !UI.search[d('key')]; if (d('key') === 'museum' && UI.search.museum) A.toast('The museum holds no archived records in this prototype.'); openSearch(); break;
+      case 's-chip': UI.search[d('key')] = !UI.search[d('key')]; if (!A.remote && d('key') === 'museum' && UI.search.museum) A.toast('The museum holds no archived records in this prototype.'); openSearch(); break;
       case 's-adv': UI.adv.q = UI.search.q; closeSearch(); break;
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;

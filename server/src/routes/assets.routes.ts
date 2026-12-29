@@ -160,13 +160,13 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const { cid, layoutId } = req.params as { cid: string; layoutId: string };
     getCompany(db, cid);
     getLayout(db, layoutId);
-    return listFor('WHERE company_id = ? AND layout_id = ?', [cid, layoutId]);
+    return listFor('WHERE archived_at IS NULL AND company_id = ? AND layout_id = ?', [cid, layoutId]);
   });
 
   app.get('/api/global/assets/:layoutId', async (req) => {
     const { layoutId } = req.params as { layoutId: string };
     getLayout(db, layoutId);
-    return listFor('WHERE layout_id = ?', [layoutId], true);
+    return listFor('WHERE archived_at IS NULL AND layout_id = ?', [layoutId], true);
   });
 
   app.post('/api/companies/:cid/assets', LARGE, async (req, rep: FastifyReply) => {
@@ -263,7 +263,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.get('/api/expirations', async (req) => {
     const q = parse(z.object({ days: z.coerce.number().int().min(0).max(3650).optional(), companyId: z.string().min(1).optional() }), req.query);
     const args: string[] = [];
-    let where = 'WHERE af.expiry_date IS NOT NULL';
+    let where = 'WHERE af.expiry_date IS NOT NULL AND a.archived_at IS NULL';
     if (q.days !== undefined) { where += ' AND af.expiry_date BETWEEN ? AND ?'; args.push(todayIso(), addDays(todayIso(), q.days)); }
     if (q.companyId) { where += ' AND a.company_id = ?'; args.push(q.companyId); }
     const rows = all<{ asset_id: string; name: string; company_id: string | null; label: string; expiry_date: string }>(
@@ -334,7 +334,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const company = getCompany(db, cid);
     const layout = layoutFields(db, layoutId);
     const valueFields = layout.fields.map((f) => f.label);
-    const rows = all<{ id: string }>(db, 'SELECT id FROM assets WHERE company_id = ? AND layout_id = ? ORDER BY name COLLATE NOCASE', cid, layoutId)
+    const rows = all<{ id: string }>(db, 'SELECT id FROM assets WHERE archived_at IS NULL AND company_id = ? AND layout_id = ? ORDER BY name COLLATE NOCASE', cid, layoutId)
       .map((r) => [getAsset(db, r.id).name, ...assetFieldValues(db, r.id, layout.fields.map((f) => f.id))]);
     const csv = toCsv([['name', ...valueFields], ...rows]);
     return rep.code(200).headers({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${slugify(company.name)}-${slugify(layout.name)}.csv"` }).send(csv);

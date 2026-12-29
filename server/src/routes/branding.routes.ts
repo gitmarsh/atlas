@@ -8,9 +8,9 @@ import { requireAdmin } from '../lib/record-lookup.js';
 import { isImage, sniff } from '../lib/files.js';
 import { logActivity } from '../records.js';
 
-const KEYS = { header: 'header logo', signin: 'sign-in logo', favicon: 'browser icon', css: 'stylesheet' } as const;
+const KEYS = { header: 'header logo', signin: 'sign-in logo', favicon: 'browser icon', dashboard: 'dashboard background', css: 'stylesheet' } as const;
 type Key = keyof typeof KEYS;
-const MAX = 1024 * 1024;
+const MAX = 2 * 1024 * 1024;
 
 /** key -> address with a version, for the parts that were changed. */
 export function brandingUrls(db: DB): Partial<Record<Key, string>> {
@@ -34,7 +34,7 @@ const routes = (app: FastifyInstance, ctx: RequestContext) => {
       let size = 0;
       for await (const c of req.body as Readable) {
         size += (c as Buffer).length;
-        if (size > MAX) throw new ApiError(413, 'too_large', 'Up to 1 MB');
+        if (size > MAX) throw new ApiError(413, 'too_large', 'Up to 2 MB');
         chunks.push(c as Buffer);
       }
       const data = Buffer.concat(chunks), type = key === 'css' ? 'text/css; charset=utf-8' : sniff(data);

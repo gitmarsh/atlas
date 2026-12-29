@@ -387,3 +387,13 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Monitoring** (`automation/monitor.ts`): sites with `monitor` are asked every five minutes, certificate and DNS every six hours, the domain's expiry
   (RDAP through rdap.org) once a day. Down means two misses in a row. Existing sites are not watched until somebody turns it on.
 - **Secure notes** (`/api/notes`, `/share.html#n.<token>`): encrypted, read once or until a time, then emptied.
+
+## Everyday work (migration 125)
+
+- **Museum**: `POST /api/records/archive {items, archived}` for every kind of record. Archived ones have `archived_at` (articles and clients keep their
+  older `archived`), are left out of lists, searches, dates, monitoring and the leaked-password check, and come in the workspace as `museum`.
+- **Moving**: `POST /api/records/:type/:id/move {companyId}`. Links that would cross clients are cut; records a connection owns are refused.
+- **Runs** have an assignee and a due date; the assignee gets a mail. `#/tasks` lists what is open.
+- **Gold standards** (`PUT /api/records/:type/:id/gold`) are examples. **Documentation quality** is worked out in the page from
+  `settings.standards`: the average over the rules of how much of each is there, one to five stars.
+- **Wording**: `App.words` replaces "client" in the interface's own texts, never in names. New interface texts with that word go through it.

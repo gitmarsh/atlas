@@ -80,13 +80,13 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
 
   app.get('/api/companies/:cid/passwords', async (req) => {
     requirePasswordAccess(db, req.user!, requireCompany(db, params(req).cid).id);
-    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords WHERE company_id = ? ORDER BY name COLLATE NOCASE', params(req).cid);
+    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', params(req).cid);
     return { items: rows.map((r) => present(db, r)) };
   });
 
   app.get('/api/global/passwords', async (req) => {
     const access = passwordAccess(db, req.user!);
-    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords ORDER BY name COLLATE NOCASE');
+    const rows = all<PasswordRow>(db, 'SELECT * FROM passwords WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
     return { items: rows.filter((r) => access.has(r.company_id)).map((r) => ({ ...present(db, r), companyName: companyName(db, r.company_id) ?? '' })) };
   });
 

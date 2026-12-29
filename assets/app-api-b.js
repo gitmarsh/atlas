@@ -4,7 +4,7 @@
    commentForm / flagDel / bulk are called from the guards in app-main.js. */
 (function () {
   'use strict';
-  var A = window.App, B = A.apiB = {}, V = A.views, H = A.h, esc = A.esc, icon = A.icon;
+  var W = window.App.words, A = window.App, B = A.apiB = {}, V = A.views, H = A.h, esc = A.esc, icon = A.icon;
   var remote = function () { return !!A.remote; };
   function reload() { return A.loadRemote().then(function () { A.render(); }); }
   function find(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
@@ -17,18 +17,19 @@
   var COMPANY_KEYS = ['name', 'type', 'idNumber', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'website', 'nickname', 'address2', 'country'];
   B.clientForm = function (c) {
     var n = !c; c = c || { type: 'Client' };
-    A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
+    A.modal({ again: n, title: n ? W('New Client') : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
       body: A.field('Name', 'name', c.name, { required: true }) + A.field('Nickname', 'nickname', c.nickname) + A.logoPick(c) + A.field('Type', 'type', c.type) +
-        A.field('Belongs to', 'parentId', c.parent || '', { type: 'select', options: [['', 'No other client']].concat(A.db.companies.filter(function (x) { return x.id !== c.id; }).map(function (x) { return [x.id, x.name]; })) }) + A.field('Client ID Number', 'idNumber', c.idNumber) +
+        A.field('Belongs to', 'parentId', c.parent || '', { type: 'select', options: [['', W('No other client')]].concat(A.db.companies.filter(function (x) { return x.id !== c.id; }).map(function (x) { return [x.id, x.name]; })) }) + A.field(W('Client ID Number'), 'idNumber', c.idNumber) +
         A.field('Address', 'address', c.address, { type: 'textarea' }) + A.field('Address, second line', 'address2', c.address2) + A.field('City', 'city', c.city) + A.field('State/Province', 'state', c.state) + A.field('Postal code', 'zip', c.zip) + A.field('Country', 'country', c.country) +
         A.field('Phone', 'phone', c.phone) + A.field('Fax', 'fax', c.fax) + A.field('Website', 'website', c.website),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { parentId: d.parentId || null }, picked = document.getElementById('logo-file').files[0]; COMPANY_KEYS.forEach(function (k) { body[k] = d[k].trim(); });
         var p = (n ? Api.post('/api/companies', body) : Api.put('/api/companies/' + c.id, body)).then(function (row) { return A.logoSend(row.id, picked, d.logoGone).then(function () { return row; }); });
-        Api.try(p, n ? 'Client created' : 'Client saved').then(function (row) {
+        Api.try(p, n ? W('Client created') : W('Client saved')).then(function (row) {
           if (!row) return;
-          A.closeModal(); if (n) location.hash = '#/c/' + row.id;
+          A.closeModal(); if (n && A.oneMore(function () { B.clientForm(null); })) return;
+          if (n) location.hash = '#/c/' + row.id;
           reload();
         });
         return false;
@@ -38,7 +39,7 @@
   B.bulk = function (act, ids, tableId) {
     if (act === 'archive-clients') {
       var archived = !/archived/.test(tableId);
-      Api.try(Api.post('/api/companies/bulk', { ids: ids, archived: archived }), ids.length + (ids.length === 1 ? ' client' : ' clients') + (archived ? ' archived' : ' restored')).then(function (r) {
+      Api.try(Api.post('/api/companies/bulk', { ids: ids, archived: archived }), ids.length + (ids.length === 1 ? W(' client') : W(' clients')) + (archived ? ' archived' : ' restored')).then(function (r) {
         if (!r) return;
         ids.forEach(function (id) { var c = A.company(id); if (c) c.archived = archived; });
         A.tstate(tableId).sel = {}; A.render();
@@ -73,7 +74,7 @@
       if (r.h) { body += '<h3 style="margin:16px 0 8px">' + esc(r.h) + '</h3>'; return; }
       body += A.fieldInput(r.f, 'f' + i, cur[r.f.label], n ? cid : a.company);
     });
-    A.modal({ title: n ? 'New ' + l.name : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body + note(SAVED),
+    A.modal({ again: n, title: n ? 'New ' + l.name : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body + note(SAVED),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var fields = rows.map(function (r, i) { return r.f ? A.fieldAnswer(r.f, 'f' + i, d) : null; }).filter(Boolean);
@@ -81,7 +82,7 @@
         var p = n ? Api.post('/api/companies/' + cid + '/assets', payload) : Api.put('/api/assets/' + a.id, payload);
         Api.try(p, n ? l.name + ' created' : 'Asset saved').then(function (row) {
           if (!row) return;
-          if (n) { A.db.assets.push(row); A.closeModal(); location.hash = '#/a/' + row.id; }
+          if (n) { A.closeModal(); if (A.oneMore(function () { B.assetForm(null, layoutId, cid); })) return; A.db.assets.push(row); location.hash = '#/a/' + row.id; }
           else { upsert(A.db.assets, row); A.closeModal(); A.render(); }
         });
         return false;
@@ -134,7 +135,7 @@
   A.removeRecord = function (type, id) {
     if (!remote() || !DEL[type]) return removeRecord0(type, id);
     removeRecord0(type, id); /* the page behind the dialog is right at once; the reload below confirms it */
-    Api.try(Api.del(DEL[type] + id).then(function () { return A.loadRemote(); }), type === 'company' ? 'Client deleted' : 'Deleted').then(function () { A.render(); });
+    Api.try(Api.del(DEL[type] + id).then(function () { return A.loadRemote(); }), type === 'company' ? W('Client deleted') : 'Deleted').then(function () { A.render(); });
   };
 
   /* ---------- relations (related items) ---------- */
@@ -186,7 +187,7 @@
     if (rows.length < 2) return Promise.reject(new Error('Paste a header row and at least one data row'));
     var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
     if (head.indexOf('name') < 0) return Promise.reject(new Error('The header row needs a "name" column'));
-    if (kind !== 'companies' && !A.company(cid)) return Promise.reject(new Error('Choose a client to import into'));
+    if (kind !== 'companies' && !A.company(cid)) return Promise.reject(new Error(W('Choose a client to import into')));
     var recs = rows.slice(1).map(function (r) { var o = {}; head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); }); return o; }).filter(function (o) { return o.name; });
     if (!recs.length) return Promise.reject(new Error('No rows with a name were found'));
     var one = function (o) {
@@ -206,7 +207,7 @@
   B.importModal = function () {
     var db = A.db, kinds = [['companies', 'Companies']].concat(db.layouts.map(function (l) { return [l.id, l.name]; })).concat([['articles', 'Articles'], ['passwords', 'Passwords (no secret values)']]);
     A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
-      A.field('Client (not used for Companies)', 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
+      A.field(W('Client (not used for Companies)'), 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
       A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + note('Download a template from the page behind this dialog to get the expected header row. Rows go straight to the server.'),
       onSubmit: function (v) {
         Api.try(importRows(v.kind, v.company, v.csv).then(function (r) { return A.loadRemote().then(function () { return r; }); }), null).then(function (r) {

@@ -124,7 +124,7 @@ export async function checkSite(db: DB, id: string, probes: Probes = realProbes,
 
 /** Checks the sites whose turn has come, a few at a time. */
 export async function checkDueSites(db: DB, probes: Probes = realProbes, now = Date.now()): Promise<number> {
-  const due = all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
+  const due = all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
   for (let i = 0; i < due.length; i += AT_ONCE) await Promise.all(due.slice(i, i + AT_ONCE).map((s) => checkSite(db, s.id, probes).catch((e) => console.error('Monitoring:', (e as Error).message))));
   if (due.length) run(db, 'DELETE FROM website_checks WHERE at < ?', new Date(now - KEEP_DAYS * 86400e3).toISOString());
   return due.length;

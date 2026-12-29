@@ -3,7 +3,7 @@
    App.db is updated from the responses; without a server the prototype's local behaviour stays as it was. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, UI = A.ui, esc = A.esc;
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, esc = A.esc;
   var remote = function () { return !!A.remote; };
   var MINE = { password: 1, article: 1, process: 1 };
   var revealed = {};   /* password id -> value shown while the eye icon is on */
@@ -16,7 +16,7 @@
   function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder, pwned: r.pwned == null ? null : r.pwned, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, hasOtp: !!r.hasOtp, passwordChanged: r.passwordChanged, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, share: r.share || null, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
-  function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {} }; }
+  function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {}, assignee: r.assignee, due: r.due }; }
   function syncProcess(p) { var runs = A.db.runs.filter(function (r) { return r.process === p.id; }); p.runs = runs.length; return runs; }
   function parentHash(type, rec) {
     if (type === 'password') return '#/c/' + rec.company + '/passwords';
@@ -70,7 +70,7 @@
       return;
     }
     var targets = n ? (A.db.passwordTargets || []).filter(function (t) { return t.company === cid; }) : [], key = function (t) { return JSON.stringify([t.integrationId, t.kind, t.id]); };
-    A.modal({ title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
+    A.modal({ again: n && !done, title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
       body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', sent.username || p.username) +
         A.pw.generator(p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet', sent.password) + A.pw.otpField(p, sent.otp) +
         A.field('URL', 'url', sent.url || p.url) +
@@ -83,7 +83,7 @@
         if (d.target) { var t = JSON.parse(d.target); body.target = { integrationId: t[0], kind: t[1], id: t[2] }; }
         if (d.target || p.synced) A.toast('Saving to Bitwarden…');
         Api.try(n ? Api.post('/api/companies/' + encodeURIComponent(cid) + '/passwords', body) : Api.put('/api/passwords/' + encodeURIComponent(p.id), body), n ? 'Password created' : 'Password saved')
-              .then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); if (done) done(); });
+              .then(function (r) { if (!r) return; A.closeModal(); if (n && A.oneMore(function () { passwordForm(null, cid); })) return; upsert('passwords', passwordRow(r)); A.render(); if (done) done(); });
         return false; /* the dialog closes once the server has answered */
       } });
   }
@@ -92,7 +92,7 @@
     A.db.articles.forEach(function (x) { if ((x.company || '') === (cid || '') && x.folder) folders[x.folder] = 1; });
     A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', wide: true, guard: true,
       body: A.field('Title', 'name', a.name, { required: true }) + '<label class="field"><span>Folder</span><input type="text" name="folder" list="kb-folders" value="' + esc(a.folder) + '"><datalist id="kb-folders">' + Object.keys(folders).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>' +
-        A.editorField('Content', 'html', a.html, true, true) + '<label class="check"><input type="checkbox" name="public"' + (a.public ? ' checked' : '') + '>Show it in the client portal</label>',
+        A.editorField('Content', 'html', a.html, true, true) + '<label class="check"><input type="checkbox" name="public"' + (a.public ? ' checked' : '') + W('>Show it in the client portal</label>'),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { name: d.name.trim(), folder: d.folder.trim(), public: !!d.public, html: d.html };
@@ -162,7 +162,7 @@
      reveal) never reach A.extraClick, so they are intercepted in the capture phase when a server is in
      use; without a server the prototype's handlers run as before. */
   var MAIN_ACTS = { 'new-password': 1, 'new-article': 1, 'new-vault': 1, 'rec-edit': 1, 'rec-del': 1, reveal: 1 };
-  var MORE_ACTS = { 'kbf-rename': 1, 'run-start': 1, 'run-del': 1 };
+  var MORE_ACTS = { 'kbf-rename': 1, 'run-del': 1 };
   function handles(act, el) {
     if (!remote()) return false;
     var type = el.getAttribute('data-type');
@@ -181,10 +181,6 @@
         break;
       case 'rec-del': deleteRecord(d('type'), d('id')); break;
       case 'kbf-rename': renameFolder(d('company'), d('key')); break;
-      case 'run-start':
-        p = A.find(A.db.processes, d('id')); if (!p) break;
-        Api.try(Api.post('/api/processes/' + encodeURIComponent(p.id) + '/runs', {}), 'Run started').then(function (r) { if (!r) return; A.db.runs.unshift(runRow(r)); syncProcess(p); UI.tabs['proc-' + p.id] = 'runs'; A.render(); });
-        break;
       case 'run-del':
         var run = A.find(A.db.runs, d('id')); if (!run) break;
         Api.try(Api.del('/api/processes/' + encodeURIComponent(run.process) + '/runs/' + encodeURIComponent(run.id)), 'Run deleted').then(function (r) {

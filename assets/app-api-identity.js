@@ -3,7 +3,7 @@
    only acts when a server answers (App.remote). Without a server the prototype keeps its local behaviour. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon;
+  var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon;
   var btn = H.btn;
   var remote = function () { return !!A.remote; };
   /* Reloads the workspace (the server is the source of truth after every mutation) and renders. */
@@ -70,10 +70,10 @@
   function groupForm(g) {
     var n = !g; g = g || { name: '', type: 'Allow', memberIds: [], allClients: false, clientIds: [] };
     var clients = A.db.companies.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
-    A.modal({ title: n ? 'New Group' : 'Edit ' + g.name, submit: n ? 'Create' : 'Save', body: A.field('Name', 'name', g.name, { required: true }) + A.field('What it does', 'type', g.type.toLowerCase(), { type: 'select', options: [['allow', 'Allow: members can use the passwords of these clients'], ['deny', 'Deny: members can never use the passwords of these clients']] }) +
-      '<label class="check"><input type="checkbox" name="allClients"' + (g.allClients ? ' checked' : '') + '><strong>All clients</strong>, including ones added later</label>' +
-      '<div class="field"><span>Clients <span class="small muted" style="font-weight:400">not needed with “All clients”</span></span><div style="max-height:220px;overflow:auto">' + (clients.length ? checks('clients', clients, g.clientIds) : '<span class="muted">No clients yet</span>') + '</div></div>' +
-      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, g.memberIds) : '<span class="muted">No users yet</span>') + '</div><p class="note">Administrators always see every client’s passwords. Everyone else sees only what their groups allow, and a deny group wins.</p>',
+    A.modal({ title: n ? 'New Group' : 'Edit ' + g.name, submit: n ? 'Create' : 'Save', body: A.field('Name', 'name', g.name, { required: true }) + A.field('What it does', 'type', g.type.toLowerCase(), { type: 'select', options: [['allow', W('Allow: members can use the passwords of these clients')], ['deny', W('Deny: members can never use the passwords of these clients')]] }) +
+      '<label class="check"><input type="checkbox" name="allClients"' + (g.allClients ? ' checked' : '') + W('><strong>All clients</strong>, including ones added later</label>') +
+      W('<div class="field"><span>Clients <span class="small muted" style="font-weight:400">not needed with “All clients”</span></span><div style="max-height:220px;overflow:auto">') + (clients.length ? checks('clients', clients, g.clientIds) : W('<span class="muted">No clients yet</span>')) + '</div></div>' +
+      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, g.memberIds) : '<span class="muted">No users yet</span>') + W('</div><p class="note">Administrators always see every client’s passwords. Everyone else sees only what their groups allow, and a deny group wins.</p>'),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var form = document.getElementById('modal-form'), body = { name: d.name.trim(), type: d.type, allClients: d.allClients, clientIds: checkedIds(form, 'clients'), memberIds: checkedIds(form, 'members') };
@@ -87,15 +87,15 @@
     var main = H.listHead([['Admin', '#/admin'], ['API Keys']], 'key', 'API Keys', 'Extend with a simple REST API', btn('New API Key', 'key-new', '', 'plus', 'btn--primary')) +
       '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Generate API Keys</h2><p class="muted">Use the REST API to automate your documentation processes and to customize assets, articles, and more. Send the key as an <span class="mono">X-API-Key</span> header.</p></section>' +
       A.table({ id: 'ad-keys', rows: db.apiKeys || [], rowId: function (k) { return k.id; }, empty: 'No API keys yet',
-        columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },
+        columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)', get: function (k) { return k.ips.join(', ') || 'Any'; } }, { key: 'by', label: 'Created By' },
           { key: 'created', label: 'Date Created', html: function (k) { return A.date(k.created, true); } }, { key: 'used', label: 'Last Used', html: function (k) { return k.used ? A.date(k.used, true) : '<span class="muted">Never</span>'; } },
           { key: 'expires', label: 'Expires', html: function (k) { return k.expires ? A.date(k.expires) : '<span class="muted">Never</span>'; } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (k) { return '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="key-del" data-id="' + esc(k.id) + '" aria-label="Revoke ' + esc(k.name) + '">' + icon('trash', 'icon--sm') + '</button>'; } }] });
     return { nav: 'admin', title: 'API Keys', html: H.shell(H.adminSidebar('api-keys'), main) };
   }
   function keyForm() {
-    var opts = [['all', 'All clients']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
-    A.modal({ title: 'New API Key', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field('Client scope', 'scope', 'all', { type: 'select', options: opts }) +
+    var opts = [['all', W('All clients')]].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
+    A.modal({ title: 'New API Key', submit: 'Create', body: A.field('Name', 'name', '', { required: true }) + A.field(W('Client scope'), 'scope', 'all', { type: 'select', options: opts }) +
       A.field('Allowed IP addresses (comma separated; empty allows any)', 'ips', '') + A.field('Expires (YYYY-MM-DD, optional)', 'expires', ''),
       onSubmit: function (d) {
         var body = { name: d.name.trim(), scope: d.scope, ips: d.ips.split(',').map(function (s) { return s.trim(); }).filter(Boolean), expires: d.expires.trim() || null };
@@ -150,7 +150,8 @@
       case 'settings-save': {
         var val = function (k2) { var x = document.getElementById('set-' + k2); return x ? x.value.trim() : ''; };
         if (!val('business')) { A.toast('Business name cannot be empty'); break; }
-        patchSettings('general', { instance: val('business'), publicUrl: val('publicurl') }, 'Settings saved');
+        if (!val('singular') || !val('plural')) { A.toast('Both words are needed'); break; }
+        patchSettings('general', { instance: val('business'), publicUrl: val('publicurl'), singular: val('singular'), plural: val('plural'), timeZone: val('timezone') }, 'Settings saved');
         break;
       }
       case 'ip-set':
@@ -184,6 +185,7 @@
   A.extraChange = function (act, el) {
     if (!remote()) return prevChange && prevChange(act, el);
     var k = el.getAttribute('data-key');
+    if (act === 'tool-on') { var hid = (A.db.settings.hidden || []).filter(function (x) { return x !== k; }); if (!el.checked) hid.push(k); patchSettings('general', { hidden: hid }, 'Saved'); return; }
     if (act === 'idle-minutes') { patchSettings('security', { idleMinutes: +el.value }, 'Saved'); return; }
     if (act === 'sharing') { patchSettings('security', { sharing: el.checked }, el.checked ? 'Sharing outside Atlas is allowed' : 'Sharing outside Atlas is off; existing links stopped working'); return; }
     if (act === 'pwned-check') { patchSettings('security', { pwnedCheck: el.checked }, el.checked ? 'Passwords will be checked in the next few minutes' : 'Check turned off').then(reload); return; }

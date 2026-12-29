@@ -247,7 +247,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.get('/api/global/documentation-quality', async () => {
     if (!tableExists(db, 'companies')) return { layouts: [], items: [] };
     const layouts = all<{ id: string; name: string }>(db, 'SELECT id, name FROM asset_layouts ORDER BY name COLLATE NOCASE');
-    const counts = all<{ company_id: string; layout_id: string; n: number }>(db, 'SELECT company_id, layout_id, COUNT(*) n FROM assets GROUP BY company_id, layout_id');
+    const counts = all<{ company_id: string; layout_id: string; n: number }>(db, 'SELECT company_id, layout_id, COUNT(*) n FROM assets WHERE archived_at IS NULL GROUP BY company_id, layout_id');
     const byCompany = new Map<string, Map<string, number>>();
     for (const c of counts) {
       const m = byCompany.get(c.company_id) ?? new Map<string, number>();

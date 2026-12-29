@@ -99,12 +99,12 @@ const ipam: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => 
 
   app.get('/api/companies/:cid/networks', async (req) => {
     const company = requireCompany(db, params(req).cid);
-    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE company_id = ? ORDER BY cidr', company.id);
+    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL AND company_id = ? ORDER BY cidr', company.id);
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
   app.get('/api/global/networks', async () => {
-    const rows = all<NetworkRow>(db, 'SELECT * FROM networks ORDER BY cidr');
+    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL ORDER BY cidr');
     return { items: rows.map((r) => present(db, r, true)) };
   });
 

@@ -2,7 +2,7 @@
    admin settings pages, dashboard customizing and profile editing. Loaded after app-views.js. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, M = window.SEED_MORE || {};
   var link = H.link, btn = H.btn, demoBtn = H.demoBtn, tab = H.tab, tabState = H.tabState;
 
   /* ---------- defaults for data added in this pass ---------- */
@@ -89,7 +89,7 @@
   /* ================= client sections: KB folders and photos ================= */
   var section0 = V.clientSection;
   V.clientSection = function (c, key, sub) {
-    var db = A.db, cid = c.id, base = [['Clients', '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
+    var db = A.db, cid = c.id, base = [[W('Clients'), '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
     if (key === 'kb') {
       var arts = H.byCompany(db.articles, cid).filter(function (a) { return !a.archived; });
       var newBtn = btn('New Article', 'new-article', C, 'plus', 'btn--primary');
@@ -151,7 +151,7 @@
         '<label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="runs-done"' + (showDone ? ' checked' : '') + '>Show completed runs</label>' +
         (list.map(function (run, n) {
           var d = runDone(run), pct = s.total ? Math.round(d / s.total * 100) : 0;
-          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%', null,
+          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%' + (A.remote ? A.runNote(run) : ''), null,
             '<div class="progress" role="img" aria-label="' + pct + '% complete"><span style="width:' + pct + '%"></span></div>' +
             (p.tasks || []).map(function (task, i) {
               return '<h3 style="margin:12px 0 4px">' + (i + 1) + '. ' + esc(task.name) + '</h3>' + (task.subs || []).map(function (x, j) {
@@ -159,10 +159,10 @@
                 return '<label class="check"><input type="checkbox" data-act="run-task" data-id="' + run.id + '" data-key="' + k + '"' + (run.done[k] ? ' checked' : '') + '>' + esc(x) + '</label>';
               }).join('');
             }).join(''),
-            '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
+            H.serverBtn('Plan', 'run-plan', 'data-id="' + run.id + '"', 'calendar', 'btn--ghost') + '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
         }).join('') || '<div class="card"><div class="empty"><p>' + (s.runs.length ? 'All runs are complete' : 'No runs yet') + '</p></div></div>');
     }
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
       H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
       '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div style="max-width:880px">' + body + '</div>';
@@ -182,7 +182,7 @@
     var c = A.company(n.company), ci = cidrInfo(n.cidr) || { mask: '—', wildcard: '—', bits: '—', usable: 0 }, used = n.assigned || 0, free = Math.max(0, ci.usable - used), pct = ci.usable ? Math.min(100, Math.round(used / ci.usable * 100)) : 0;
     var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
     var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
@@ -204,7 +204,7 @@
     var c = A.company(w.company);
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
-    var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
+    var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Website', '#/c/' + c.id + '/websites'], [w.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id) + demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
       '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
@@ -215,7 +215,7 @@
 
   /* ================= admin pages ================= */
   function groupAccess(g) {
-    if (g.allClients) return 'All clients';
+    if (g.allClients) return W('All clients');
     return (g.clientIds || []).map(function (id) { var c = A.company(id); return c ? c.name : ''; }).filter(Boolean).join(', ') || 'None';
   }
   var SIMPLE = {
@@ -243,7 +243,7 @@
     return H.listHead([['Admin', '#/admin'], [item[1]]], item[2], item[1], '', buttons);
   }
   function templatesPage() {
-    return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', 'Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.']) +
+    return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', W('Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.')]) +
       A.table({ id: 'ad-templates', rows: A.db.templates, rowId: function (r) { return r.id; }, empty: 'No templates yet',
         columns: [{ key: 'name', label: 'Name' }, { key: 'desc', label: 'Description', clip: true }, { key: 'tasks', label: 'Number of tasks', get: function (r) { return r.tasks.length; } }, { key: 'updated', label: 'Updated', html: function (r) { return A.date(r.updated); } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + H.editButtons('template', r.id) + '</span>'; } }] });
@@ -262,8 +262,10 @@
       '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + H.local(inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
       inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
       sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin'])) +
+      (A.remote ? inp('singular', 'What you call one of the people you work for', s.singular, 'For example Client, Customer, Site') + inp('plural', 'And several of them', s.plural) +
+        '<label class="field"><span>Time zone</span><select id="set-timezone"><option value="">That of each person’s device</option>' + (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []).map(function (z) { return '<option value="' + esc(z) + '"' + (z === s.timeZone ? ' selected' : '') + '>' + esc(z.replace(/_/g, ' ')) + '</option>'; }).join('') + '</select><span class="small muted" style="font-weight:400">For everybody who has not chosen one in their profile</span></label>' : '') +
       (A.remote ? inp('publicurl', 'Address people open Atlas with', s.publicUrl || '', 'For links in mails and single sign-on, like https://atlas.example.com') : '') +
-      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section>' + (A.remote ? '<section class="card"><h2>Core tools</h2><p class="muted" style="margin-bottom:12px">Take away what you do not use. The records stay, and come back when you tick the tool again.</p>' + [['passwords', 'Passwords'], ['processes', 'Processes'], ['kb', 'Knowledge Base'], ['photos', 'Photos'], ['networks', 'IPAM'], ['racks', 'Racks'], ['websites', 'Websites'], ['expirations', 'Expirations'], ['vault', 'My Vault']].map(function (t) { return '<label class="check"><input type="checkbox" data-act="tool-on" data-key="' + t[0] + '"' + ((s.hidden || []).indexOf(t[0]) < 0 ? ' checked' : '') + '>' + t[1] + '</label>'; }).join('') + '</section>' : '') + '</div>';
   }
   var IDLE = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [540, '9 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'], [10080, '1 week']];
   function securityPage() {
@@ -338,7 +340,7 @@
     if (rows.length < 2) return 'Paste a header row and at least one data row';
     var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
     if (head.indexOf('name') < 0) return 'The header row needs a "name" column';
-    if (kind !== 'companies' && !A.company(cid)) return 'Choose a client to import into';
+    if (kind !== 'companies' && !A.company(cid)) return W('Choose a client to import into');
     rows.slice(1).forEach(function (r) {
       var o = {}; head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); });
       if (!o.name) return;
@@ -367,7 +369,7 @@
       H.local(row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
       row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
       row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export'))) +
-      row('CSV Export', 'Download a copy of your data in a CSV format for one or all clients.', btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
+      row('CSV Export', W('Download a copy of your data in a CSV format for one or all clients.'), btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
       H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
       '<p class="note">The files never contain password values.</p></div>';
   }
@@ -392,7 +394,7 @@
   V.admin = function (key) {
     if (A.remote && H.NOT_BUILT[key]) return H.notFound('Page');
     var main = key === 'process-templates' && A.remote ? templatesPage() : SIMPLE[key] ? simplePage(key) : key === 'general' ? generalPage() : key === 'security' ? securityPage() : key === 'design' ? designPage() : key === 'integrations' ? integrationsPage() : key === 'import' ? importPage() : key === 'export' ? exportPage() : key === 'ipam' ? ipamPage()
-      : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
+      : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: W('Client Scope') }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
       : null;
     if (main == null) return admin0(key);
     var title = 'Admin'; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) title = x[1]; }); });
@@ -518,13 +520,13 @@
       case 'imp-open':
         var kinds = Object.keys(STD).map(function (k) { return [k, STD[k][0]]; }).concat(db.layouts.map(function (l) { return [l.id, l.name]; }));
         A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
-          A.field('Client (not used for Companies)', 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
+          A.field(W('Client (not used for Companies)'), 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
           A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + '<p class="note">Download a template from the page behind this dialog to get the expected header row.</p>',
           onSubmit: function (v) { var r = runImport(v.kind, v.company, v.csv); if (typeof r === 'string') { A.toast(r); return false; } A.toast('Imported ' + r + (r === 1 ? ' row' : ' rows')); } });
         break;
       case 'exp-csv':
-        A.modal({ title: 'Export Data via CSV', submit: 'Download', body: A.field('Records', 'kind', 'assets', { type: 'select', options: [['companies', 'Clients'], ['assets', 'Assets'], ['passwords', 'Passwords (no secret values)'], ['articles', 'Articles'], ['websites', 'Websites']] }) +
-          A.field('Client', 'company', '', { type: 'select', options: [['', 'All clients']].concat(db.companies.map(function (c) { return [c.id, c.name]; })) }),
+        A.modal({ title: 'Export Data via CSV', submit: 'Download', body: A.field('Records', 'kind', 'assets', { type: 'select', options: [['companies', W('Clients')], ['assets', 'Assets'], ['passwords', 'Passwords (no secret values)'], ['articles', 'Articles'], ['websites', 'Websites']] }) +
+          A.field(W('Client'), 'company', '', { type: 'select', options: [['', W('All clients')]].concat(db.companies.map(function (c) { return [c.id, c.name]; })) }),
           onSubmit: function (v) { exportCsv(v.kind, v.company); } });
         break;
       case 'exp-activity':

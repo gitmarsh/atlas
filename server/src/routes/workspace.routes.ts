@@ -36,16 +36,16 @@ const workspace: RoutePlugin = (app, ctx) => {
     };
     if (has('companies')) all<{ id: string; name: string; city?: string; id_number?: string }>(db, 'SELECT id, name, city, id_number FROM companies').forEach((c) => { if (hit(c.name) || (deep && (hit(c.city) || hit(c.id_number)))) push('company', c); });
     if (has('assets')) {
-      all<{ id: string; name: string; company_id: string | null; layout_id: string }>(db, 'SELECT id, name, company_id, layout_id FROM assets').forEach((a) => {
+      all<{ id: string; name: string; company_id: string | null; layout_id: string }>(db, 'SELECT id, name, company_id, layout_id FROM assets WHERE archived_at IS NULL').forEach((a) => {
         if (q.layout && a.layout_id !== q.layout) return;
         const deepHit = deep && has('asset_fields') && (db.prepare('SELECT 1 FROM asset_fields WHERE asset_id = ? AND LOWER(value) LIKE ? AND value NOT LIKE \'v1:%\' LIMIT 1').get(a.id, `%${term}%`) !== undefined);
         if (hit(a.name) || deepHit) push('asset', a);
       });
     }
-    if (has('passwords')) all<{ id: string; name: string; username: string; notes: string; company_id: string }>(db, 'SELECT id, name, username, notes, company_id FROM passwords').filter((p) => access.has(p.company_id)).forEach((p) => { if (hit(p.name) || hit(p.username) || (deep && hit(p.notes))) push('password', p); });
+    if (has('passwords')) all<{ id: string; name: string; username: string; notes: string; company_id: string }>(db, 'SELECT id, name, username, notes, company_id FROM passwords WHERE archived_at IS NULL').filter((p) => access.has(p.company_id)).forEach((p) => { if (hit(p.name) || hit(p.username) || (deep && hit(p.notes))) push('password', p); });
     if (has('articles')) all<{ id: string; name: string; html: string; company_id: string | null }>(db, 'SELECT id, name, html, company_id FROM articles').forEach((a) => { if (hit(a.name) || (deep && hit(a.html.replace(/<[^>]+>/g, ' ')))) push('article', a); });
-    if (has('processes')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM processes').forEach((p) => { if (hit(p.name)) push('process', p); });
-    if (has('websites')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM websites').forEach((w) => { if (hit(w.name)) push('website', w); });
+    if (has('processes')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM processes WHERE archived_at IS NULL').forEach((p) => { if (hit(p.name)) push('process', p); });
+    if (has('websites')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM websites WHERE archived_at IS NULL').forEach((w) => { if (hit(w.name)) push('website', w); });
     return out;
   });
 
@@ -74,7 +74,7 @@ const workspace: RoutePlugin = (app, ctx) => {
     const integrations = all<{ name: string; next_run: string | null; status: string; last_error: string | null }>(db, 'SELECT name, next_run, status, last_error FROM integrations ORDER BY name').map((i) => ({ name: i.name, next: i.next_run, status: i.status, error: i.last_error }));
     return {
       user: (db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId) as { name: string; email: string } | undefined) ?? null,
-      counts: { activeClients: count('companies', 'archived = 0'), activeArticles: count('articles', 'archived = 0'), activeAssets: count('assets'), activeWebsites: count('websites'), quality: [0, 0, 0, 0, count('companies', 'archived = 0')] },
+      counts: { activeClients: count('companies', 'archived = 0'), activeArticles: count('articles', 'archived = 0'), activeAssets: count('assets', 'archived_at IS NULL'), activeWebsites: count('websites', 'archived_at IS NULL'), quality: [0, 0, 0, 0, count('companies', 'archived = 0')] },
       favorites, flagged, expiring: expiring.map((e) => ({ ...e, days: Math.round((Date.parse(e.expiry_date) - Date.parse(today)) / 86400000), companyName: e.company_id ? (db.prepare('SELECT name FROM companies WHERE id = ?').get(e.company_id) as { name: string } | undefined)?.name ?? null : null, href: `#/a/${e.asset_id}` })), activity, integrations,
     };
   });

@@ -1,7 +1,7 @@
 /* Email settings, alerts and workflows, website monitoring, secure notes. Server only. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
+  var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
   var S = { mail: null, rules: null, notes: null, up: {} };
   function reload() { return A.loadRemote().then(function () { A.render(); }); }
   function page(key, title, ic, desc, button, body) { return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), H.listHead([['Admin', '#/admin'], [title]], ic, title, desc, button) + body) }; }
@@ -68,7 +68,7 @@
     if (t.event === 'expiration') out += A.field('Days ahead, separated by commas', 'days', t.days.join(', '), { required: true });
     if (t.event === 'website') out += sub('Which way', '', boxes('states', [['down', 'It goes down'], ['up', 'It comes back']], t.states));
     if (t.event === 'record' || t.event === 'expiration') out += select('layout', 'Asset layout', t.layoutIds[0] || '', [['', 'All']].concat(A.db.layouts.map(function (l) { return [l.id, l.name]; })));
-    if (t.event !== 'account' && t.event !== 'integration' && clients.length) out += sub('Clients', any, '<div class="scrollbox">' + boxes('clients', clients, t.clientIds) + '</div>');
+    if (t.event !== 'account' && t.event !== 'integration' && clients.length) out += sub(W('Clients'), any, '<div class="scrollbox">' + boxes('clients', clients, t.clientIds) + '</div>');
     if (t.event === 'record') out += A.field('Only if the name contains', 'words', t.words);
     return out;
   }

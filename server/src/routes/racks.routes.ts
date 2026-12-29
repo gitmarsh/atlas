@@ -73,12 +73,12 @@ const racks: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
 
   app.get('/api/companies/:cid/racks', async (req) => {
     const company = requireCompany(db, params(req).cid);
-    const rows = all<RackRow>(db, 'SELECT * FROM racks WHERE company_id = ? ORDER BY name COLLATE NOCASE', company.id);
+    const rows = all<RackRow>(db, 'SELECT * FROM racks WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', company.id);
     return { items: rows.map((r) => present(db, r, false)) };
   });
 
   app.get('/api/global/racks', async () => {
-    const rows = all<RackRow>(db, 'SELECT * FROM racks ORDER BY name COLLATE NOCASE');
+    const rows = all<RackRow>(db, 'SELECT * FROM racks WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
     return { items: rows.map((r) => present(db, r, true)) };
   });
 

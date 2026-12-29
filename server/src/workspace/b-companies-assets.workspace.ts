@@ -22,7 +22,7 @@ const collector = (db: DB, user: SessionUser, visible = recordFilter(db, user)) 
     return { ...l, cols: l.listColumns };
   }),
 
-  assets: all<AssetRow>(db, `SELECT ${ASSET_COLS} FROM assets ORDER BY name COLLATE NOCASE`).map((r) => assetJson(db, r)),
+  assets: all<AssetRow>(db, `SELECT ${ASSET_COLS} FROM assets WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE`).map((r) => assetJson(db, r)),
 
   expirations: expirations(db).sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => ({ [e.type]: e.id, type: e.label, date: e.date })),
 

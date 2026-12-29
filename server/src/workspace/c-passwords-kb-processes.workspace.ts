@@ -15,7 +15,7 @@ interface PasswordRow { id: string; company_id: string; name: string; username: 
 interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; created_at: string; updated_at: string; created_by: string | null }
 interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; share_token: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
-interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string }
+interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string; assignee_id: string | null; due: string | null }
 
 interface Task { name: string; desc: string; subs: string[] }
 
@@ -53,7 +53,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
   const pwned = pwnedCheckOn(db);
   const templates = (db.prepare('SELECT * FROM process_templates ORDER BY name COLLATE NOCASE').all() as unknown as TemplateRow[]).map(templateJson);
   const received = new Set((db.prepare("SELECT DISTINCT password_id FROM password_shares WHERE submission <> ''").all() as { password_id: string }[]).map((r) => r.password_id));
-  const passwords = db.prepare('SELECT * FROM passwords ORDER BY name COLLATE NOCASE').all().filter((r) => access.has((r as unknown as PasswordRow).company_id)).map((r) => {
+  const passwords = db.prepare('SELECT * FROM passwords WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().filter((r) => access.has((r as unknown as PasswordRow).company_id)).map((r) => {
     const p = r as unknown as PasswordRow;
     return {
       id: p.id,
@@ -100,10 +100,10 @@ export default function collect(db: DB, user: SessionUser): Collections {
 
   const runs = db.prepare('SELECT * FROM process_runs ORDER BY started_at DESC, id').all().map((r) => {
     const run = r as unknown as RunRow;
-    return { id: run.id, process: run.process_id, started: run.started_at, by: run.started_by, done: parseDone(run.done) };
+    return { id: run.id, process: run.process_id, started: run.started_at, by: run.started_by, done: parseDone(run.done), assignee: run.assignee_id, due: run.due };
   });
 
-  const processes = db.prepare('SELECT * FROM processes ORDER BY name COLLATE NOCASE').all().map((r) => {
+  const processes = db.prepare('SELECT * FROM processes WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().map((r) => {
     const p = r as unknown as ProcessRow;
     const tasks = parseTasks(p.tasks);
     const total = tasks.reduce((n, t) => n + t.subs.length, 0);
@@ -123,16 +123,16 @@ export default function collect(db: DB, user: SessionUser): Collections {
     };
   });
 
-  const websites = db.prepare('SELECT * FROM websites ORDER BY name COLLATE NOCASE').all().map((r) => {
+  const websites = db.prepare('SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().map((r) => {
     const w = r as { id: string; company_id: string; name: string; notes: string; status: string; monitored_at: string | null; checked_at: string | null; domain_expires: string | null; ssl_expires: string | null; monitor: number; state: string; details: string };
     return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, details: JSON.parse(w.details) as unknown };
   });
 
-  const networks = all<NetworkRow>(db, 'SELECT * FROM networks').sort(byAddress).map((r) => { const n = networkJson(db, r); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
+  const networks = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL').sort(byAddress).map((r) => { const n = networkJson(db, r); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
   const vlans = db.prepare('SELECT id, company_id AS company, name, tag, description, notes, zone_id AS zone FROM vlans ORDER BY tag').all();
   const vlanZones = db.prepare('SELECT id, company_id AS company, name, description, first, last FROM vlan_zones ORDER BY first').all();
 
-  const racks = all<RackRow>(db, 'SELECT * FROM racks ORDER BY name COLLATE NOCASE').map((k) => {
+  const racks = all<RackRow>(db, 'SELECT * FROM racks WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').map((k) => {
     const { occupied, utilization, power, draw } = rackFigures(db, k), map: Record<string, unknown> = {};
     for (const u of occupied) map[String(u.unit)] = { ...(u.asset_id ? { a: u.asset_id } : { r: u.label ?? '' }), ...(u.watts ? { w: u.watts } : {}) };
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, ...rackDetails(k), units: map, utilization: `${utilization}%`, power: power === null ? '—' : `${power}%`, draw: `${draw} W` };

@@ -31,12 +31,12 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Secure notes
 
 ## 5. Everyday work
-- [ ] Archive and restore for every record type (Museum)
-- [ ] Move a record to another client
-- [ ] Runs with an assignee and a due date; My Tasks
-- [ ] Gold Standards, Leaderboard, Documentation Quality
-- [ ] General settings: client wording, week start, time zone, core tools on / off
-- [ ] Create and add another; shortcuts page; dashboard background
+- [x] Archive and restore for every record type (Museum)
+- [x] Move a record to another client
+- [x] Runs with an assignee and a due date; My Tasks
+- [x] Gold Standards, Leaderboard, Documentation Quality
+- [x] General settings: client wording, time zone, core tools on / off (no week start: Atlas has no calendar that would use it)
+- [x] Create and add another; shortcuts page; dashboard background
 
 ## 6. In and out
 - [ ] Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure as assets

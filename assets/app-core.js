@@ -40,6 +40,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   };
+  /* Admin > General can call clients something else. Only the interface's own words go through here, never names. */
+  App.words = function (s) {
+    var g = App.remote && App.db && App.db.settings, one = g && g.singular, many = g && g.plural;
+    if (!one || (one === 'Client' && many === 'Clients')) return s;
+    return String(s).replace(/(^|[^\w\-="'\/.#])([Cc])lient(s?)(?![\w\-=])/g, function (all, before, c, more) { var w = more ? many : one; return before + (c === 'C' ? w : w.charAt(0).toLowerCase() + w.slice(1)); });
+  };
   App.uid = function (p) { return (p || 'id') + '-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); };
   App.now = function () { return new Date().toISOString(); };
   /* "2026-05-30" means that day here, not midnight UTC, which west of London is still the 29th. */
@@ -47,7 +53,7 @@
   /* The same moment as a wall clock shows it in the time zone the person chose (Profile); without one, here. */
   var ZONES = {};
   function wall(d) {
-    var z = App.db && App.db.user && App.db.user.timezone; if (!z || isNaN(d)) return d;
+    var z = App.db && (App.db.user && App.db.user.timezone || App.db.settings && App.db.settings.timeZone); if (!z || isNaN(d)) return d;
     try {
       var f = ZONES[z] || (ZONES[z] = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })), p = {};
       f.formatToParts(d).forEach(function (x) { p[x.type] = +x.value; });
@@ -249,7 +255,7 @@
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
-      (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
+      (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
     var first = root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
     if (first) first.focus();
   };

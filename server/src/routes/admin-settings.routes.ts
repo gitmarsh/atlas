@@ -19,6 +19,10 @@ export const generalSchema = z.object({
   plural: z.string().trim().min(1, 'Enter a plural name').max(60),
   weekStart: z.enum(['Sunday', 'Monday']),
   timezone: z.string().trim().min(1).max(120),
+  /** IANA name for everybody who has not chosen one; empty: each browser's own. */
+  timeZone: z.string().max(60).refine((v) => { if (!v) return true; try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }, 'Unknown time zone').optional(),
+  /** Core tools that are not shown. Their records stay. */
+  hidden: z.array(z.enum(['passwords', 'processes', 'kb', 'photos', 'networks', 'racks', 'websites', 'expirations', 'vault'])).optional(),
   /** The address people open Atlas with; used in mails and for single sign-on. */
   publicUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://').optional(),
 });
@@ -59,7 +63,13 @@ interface SectionDef {
   validate?: (value: Record<string, unknown>) => void;
 }
 
+/** What good documentation of a client contains; the page works out a rating from it. */
+export const standardsSchema = z.object({
+  rules: z.array(z.object({ kind: z.enum(['layout', 'passwords', 'articles', 'processes', 'websites', 'networks', 'photos']), layoutId: z.string().optional(), min: z.number().int().min(1).max(1000), fields: z.array(z.string()).max(100).default([]) })).max(200),
+});
+
 const sections: Record<string, SectionDef> = {
+  standards: { schema: standardsSchema, patchSchema: standardsSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   general: { schema: generalSchema, patchSchema: generalSchema.partial(), merge: (c, p) => ({ ...c, ...p }) },
   security: {
     schema: securitySchema,

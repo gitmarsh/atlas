@@ -1,7 +1,7 @@
 /* Files on records, client photos, client logos and texts, public article links, own branding. Server only. */
 (function () {
   'use strict';
-  var A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
+  var W = window.App.words, A = window.App, V = A.views, UI = A.ui, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
   function reload() { return A.loadRemote().then(function () { A.render(); }); }
   Api.upload = function (method, url, blob) {
     return fetch(url, { method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: blob }).then(function (r) {
@@ -40,7 +40,7 @@
   }
   function photosPage(c, sub) {
     var folder = sub ? A.find(A.db.photoFolders, sub) : null; if (sub && !folder) return H.notFound('Photo folder');
-    var base = [['Clients', '#/c'], [c.name, '#/c/' + c.id]], mode = UI.photoMode || 'large', C = 'data-company="' + esc(c.id) + '"', list = photosOf(c.id, folder ? folder.id : '');
+    var base = [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id]], mode = UI.photoMode || 'large', C = 'data-company="' + esc(c.id) + '"', list = photosOf(c.id, folder ? folder.id : '');
     var folders = folder ? [] : A.db.photoFolders.filter(function (f) { return f.company === c.id; });
     var tiles = folders.map(function (f) { var n = photosOf(c.id, f.id); return '<a class="photo-tile" href="#/c/' + c.id + '/photos/' + f.id + '">' + (n[0] ? '<img src="' + n[0].url + '" alt="" loading="lazy">' : icon('folder', 'icon--lg')) + '<strong>' + esc(f.name) + '</strong><span class="small muted">' + n.length + (n.length === 1 ? ' photo' : ' photos') + '</span></a>'; })
       .concat(list.map(function (p) { return '<button type="button" class="photo-tile" data-act="photo-open" data-id="' + p.id + '"><img src="' + p.url + '" alt="" loading="lazy"><span>' + esc(p.name) + '</span></button>'; }));
@@ -82,7 +82,7 @@
     return gone ? Api.del('/api/companies/' + enc(cid) + '/logo') : Promise.resolve();
   };
   function textForm(c, key) {
-    A.modal({ title: key === 'notes' ? 'Quick notes of ' + c.name : 'Portal overview of ' + c.name, wide: true, guard: true, body: A.editorField(key === 'notes' ? 'Only your team sees this' : 'The client sees this in the portal', key, c[key], true, true),
+    A.modal({ title: key === 'notes' ? 'Quick notes of ' + c.name : 'Portal overview of ' + c.name, wide: true, guard: true, body: A.editorField(key === 'notes' ? 'Only your team sees this' : W('The client sees this in the portal'), key, c[key], true, true),
       onSubmit: function (d) { var b = {}; b[key] = d[key]; Api.try(Api.put('/api/companies/' + enc(c.id), b), 'Saved').then(function (r) { if (r) { A.closeModal(); reload(); } }); return false; } });
   }
 
@@ -106,7 +106,7 @@
       return '<div class="line"><span><strong>' + title + '</strong><br><span class="muted small">' + note + '</span></span><span class="btn-group" style="align-items:center">' + (b[key] ? '<img class="brand-preview" src="' + esc(b[key]) + '" alt="Current ' + title.toLowerCase() + '">' : '') +
         '<label class="btn">' + (b[key] ? 'Change' : 'Choose') + '<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp,image/gif" data-act="brand-file" data-key="' + key + '"></label>' + (b[key] ? btn('Remove', 'brand-del', 'data-key="' + key + '"', 'trash') : '') + '</span></div>';
     };
-    return '<section class="card"><h2>Logos</h2>' + one('header', 'Header', 'Top left, on a dark bar. About 245 × 86 pixels') + one('signin', 'Sign-in and public pages', 'On a dark card. About 640 × 280 pixels') + one('favicon', 'Browser icon', 'Square, 64 × 64 pixels') + '</section>' +
+    return '<section class="card"><h2>Logos</h2>' + one('header', 'Header', 'Top left, on a dark bar. About 245 × 86 pixels') + one('signin', 'Sign-in and public pages', 'On a dark card. About 640 × 280 pixels') + one('favicon', 'Browser icon', 'Square, 64 × 64 pixels') + one('dashboard', 'Dashboard background', 'A wide picture, reduced to 1,920 pixels') + '</section>' +
       '<section class="card"><h2>Own stylesheet</h2><label class="field"><span>CSS for every page</span><textarea id="brand-css-text" class="mono" rows="8" spellcheck="false" placeholder="Loading…"></textarea></label>' + btn('Save', 'brand-css', '', 'check', 'btn--primary') + '<p class="note">If it makes Atlas unusable, open <span class="mono">' + esc(location.origin) + '/?safe</span>, which leaves it out.</p></section>';
   };
   var design0 = V.admin;
@@ -147,7 +147,7 @@
     if (act === 'file-add') { addFiles(el.files, d('type'), d('id')); return; }
     if (act === 'photo-add') { addPhotos(el.files, d('company'), d('folder')); return; }
     if (act === 'photo-move') { Api.try(Api.put('/api/files/' + d('id'), { folder: el.value || null }), 'Moved').then(function (r) { if (r) { A.closeModal(); reload(); } }); return; }
-    if (act === 'brand-file') { if (el.files[0]) branded(A.shrinkImage(el.files[0], 1280).then(function (b) { return Api.upload('PUT', '/api/admin/branding/' + d('key'), b); }), 'Logo saved'); return; }
+    if (act === 'brand-file') { if (el.files[0]) branded(A.shrinkImage(el.files[0], d('key') === 'dashboard' ? 1920 : 1280, 0.8).then(function (b) { return Api.upload('PUT', '/api/admin/branding/' + d('key'), b); }), 'Logo saved'); return; }
     return change0 && change0(act, el);
   };
   function dropZone(e) { return e.target.closest && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0 ? e.target.closest('[data-drop]') : null; }
