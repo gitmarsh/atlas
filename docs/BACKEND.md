@@ -229,3 +229,13 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   `App.db` from the response (or reload the workspace). `A.save()` only stores local preferences.
 - `GET /api/search` mirrors `App.search`; `GET /api/dashboard` builds the dashboard blocks.
 - The server serves the prototype at `/` (Fastify static), so `npm run dev` is the whole app.
+
+### Slice B wiring (companies, layouts, assets, record meta)
+
+- `server/src/workspace/b-companies-assets.workspace.ts` adds `companies`, `layouts` (`cols` = `listColumns`, plus
+  the typed `fields`), `assets`, `expirations` (derived from the expiry fields) and `relations`.
+- `assets/app-api-b.js` (`App.apiB`, loaded after `app-more.js`) replaces the local mutations when `App.remote` is
+  set: client form, asset form (values validated against the layout field types), comments, flags, favorites,
+  recents, relations, record deletes (company / asset), bulk archive and CSV import, plus a create / edit / delete
+  editor for asset layouts at `#/admin/asset-layouts`. `app-main.js` only gained one-line guards that call it.
+- Modal forms stay open until the server answers, so a validation error keeps what was typed.
