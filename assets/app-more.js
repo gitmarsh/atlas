@@ -196,9 +196,13 @@
   };
 
   /* ================= admin pages ================= */
+  function groupAccess(g) {
+    if (g.allClients) return 'All clients';
+    return (g.clientIds || []).map(function (id) { var c = A.company(id); return c ? c.name : ''; }).filter(Boolean).join(', ') || 'None';
+  }
   var SIMPLE = {
-    groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups allow you to organize users and apply permissions to information.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
-      cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['created', 'Created', 1]] },
+    groups: { store: 'groups', intro: ['Create Custom Groups', 'Groups decide whose passwords your users can see: an allow group opens clients, a deny group closes them.'], add: 'New Group', fields: [['name', 'Name']], make: function (d) { return { members: 0, type: 'Allow' }; },
+      cols: [['name', 'Name'], ['members', 'No. of Members'], ['type', 'List Type'], ['access', 'Password access', 0, groupAccess], ['created', 'Created', 1]] },
     labels: { store: 'labels', intro: ['Create Custom Labels', 'Improve documentation quality with custom color-coded labels.'], add: 'New Label', fields: [['name', 'Name'], ['color', 'Colour']], empty: 'None yet. Add custom, color-coded labels to better organize documentation',
       cols: [['name', 'Name'], ['color', 'Colour'], ['created', 'Created', 1]] },
     lists: { store: 'lists', intro: ['Create Custom Lists', 'Lists are customizable groupings of items that can be used across the workspace.'], add: 'New list', fields: [['name', 'Name']], make: function () { return { items: 0 }; },
@@ -224,7 +228,7 @@
     var cfg = SIMPLE[key], rows = A.db[cfg.store];
     return adminHead(key, btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus', 'btn--primary')) + intro(cfg.intro) +
       A.table({ id: 'ad-' + key, rows: rows, rowId: function (r) { return r.id; }, empty: cfg.empty, bulk: [{ label: 'Delete', act: 'simple-del:' + cfg.store }],
-        columns: cfg.cols.map(function (c) { return c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }).concat(A.remote && key === 'groups' ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (g) { return btn('Edit', 'group-edit', 'data-id="' + esc(g.id) + '"', 'edit'); } }] : []) }) +
+        columns: cfg.cols.map(function (c) { return c[3] ? { key: c[0], label: c[1], get: c[3], clip: true } : c[2] ? { key: c[0], label: c[1], html: function (r) { return A.date(r[c[0]]); } } : { key: c[0], label: c[1] }; }).concat(A.remote && key === 'groups' ? [{ key: 'actions', label: '', sort: false, hide: false, html: function (g) { return btn('Edit', 'group-edit', 'data-id="' + esc(g.id) + '"', 'edit'); } }] : []) }) +
       (cfg.note ? '<p class="note">' + cfg.note + '</p>' : '');
   }
   function generalPage() {

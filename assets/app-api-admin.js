@@ -132,7 +132,7 @@
         field(p.code === 'bitwarden' ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl, hint: 'Leave empty for ' + p.baseUrl }) +
         (p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
         (p.code === 'bitwarden' ? '<label class="check"><input type="checkbox" name="push"' + (!n && (existing.config || {}).push ? ' checked' : '') + '> Let Atlas change Bitwarden: edits, new passwords and deletes made here are written back</label>' +
-          note('Use a separate Bitwarden account that can see only the collections you want in Atlas. Everyone who can sign in to Atlas can reveal the passwords it copies.') : '') +
+          note('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.') : '') +
         field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE }) +
         (n ? '' : '<label class="check"><input type="checkbox" name="clearCredentials"> Remove the saved credentials</label>') +
         note(n ? 'Credentials are encrypted on the server and never shown again. Use “Test” to check them.' : 'Leave a field empty to keep its stored value.'),

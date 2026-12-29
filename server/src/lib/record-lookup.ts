@@ -1,7 +1,9 @@
 /* Record lookups that work across slices: tables owned by another slice may not exist yet in a
    given checkout, so every cross-table read first checks `sqlite_master`. */
 import type { FastifyRequest } from 'fastify';
+import type { SessionUser } from '../auth.js';
 import { ApiError } from '../http.js';
+import { recordFilter } from '../identity/access.js';
 import { RECORD_TABLES, type RecordType } from '../records.js';
 import type { DB } from '../db.js';
 
@@ -38,13 +40,14 @@ export function recordInfo(db: DB, type: RecordType, id: string): RecordInfo | n
   return { type, id, name: row.name, companyId, companyName: type === 'company' ? row.name : companyName(db, companyId) };
 }
 
-/** Throws 404 when the record does not exist. */
-export function requireRecord(db: DB, type: RecordType, id: string): RecordInfo {
+/** Throws 404 when the record does not exist or `user` may not see it. */
+export function requireRecord(db: DB, user: SessionUser, type: RecordType, id: string): RecordInfo {
   const info = recordInfo(db, type, id);
-  if (!info) throw ApiError.notFound('Record');
+  if (!info || !recordFilter(db, user)(type, id, info.companyId)) throw ApiError.notFound('Record');
   return info;
 }
 
 export function requireAdmin(req: FastifyRequest): void {
   if (req.user?.role !== 'admin') throw ApiError.forbidden('Administrator role required');
+  if (req.user.scope) throw ApiError.forbidden('This API key is limited to one client');
 }

@@ -36,7 +36,9 @@
       case 'kba': return p[1] ? V.article(p[1]) : V.kb();
       case 'global': return V.global(p[1], p[2]);
       case 'vault': return V.vault();
-      case 'admin': return V.admin(p[1]);
+      case 'admin':
+        if (!A.isAdmin()) return { nav: '', title: 'Admin', html: '<div class="page"><div class="card"><div class="empty"><h2>Administrators only</h2><p><a href="#/dashboard">Back to the dashboard</a></p></div></div></div>' };
+        return V.admin(p[1]);
       case 'search': return V.search();
       default: return V.dashboard();
     }

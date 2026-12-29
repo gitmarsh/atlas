@@ -143,6 +143,9 @@
 
   /* ---------- record lookups ---------- */
   App.company = function (id) { return App.find(App.db.companies, id); };
+  /* Password access of the signed-in user; the server enforces it, this only decides what the page offers. */
+  App.canUsePasswords = function (cid) { var a = App.db.passwordAccess; return !App.remote || a === 'all' || (a || []).indexOf(cid) >= 0; };
+  App.isAdmin = function () { return !App.remote || App.db.user.role === 'admin'; };
   App.layout = function (id) { return App.find(App.db.layouts, id); };
   App.asset = function (id) { return App.find(App.db.assets, id); };
   App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };

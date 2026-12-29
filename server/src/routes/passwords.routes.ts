@@ -4,7 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, type DB, all, one } from '../db.js';
+import type { SessionUser } from '../auth.js';
 import { ApiError, parse } from '../http.js';
+import { passwordAccess, requirePasswordAccess } from '../identity/access.js';
 import { removeRecordMeta } from '../records.js';
 import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, pushEdit, type Fields } from '../integrations/password-sync.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
@@ -55,9 +57,10 @@ function present(db: DB, r: PasswordRow) {
   };
 }
 
-function load(db: DB, id: string): PasswordRow {
+/** 404 for a record the user may not see, exactly like one that does not exist. */
+function load(db: DB, id: string, user: SessionUser): PasswordRow {
   const row = db.prepare('SELECT * FROM passwords WHERE id = ?').get(id) as PasswordRow | undefined;
-  if (!row) throw ApiError.notFound('Password');
+  if (!row || !passwordAccess(db, user).has(row.company_id)) throw ApiError.notFound('Password');
   return row;
 }
 
@@ -65,22 +68,27 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   const { db } = ctx;
 
   app.get('/api/companies/:cid/passwords', async (req) => {
-    requireCompany(db, params(req).cid);
+    requirePasswordAccess(db, req.user!, requireCompany(db, params(req).cid).id);
     const rows = all<PasswordRow>(db, 'SELECT * FROM passwords WHERE company_id = ? ORDER BY name COLLATE NOCASE', params(req).cid);
     return { items: rows.map((r) => present(db, r)) };
   });
 
-  app.get('/api/global/passwords', async () => {
+  app.get('/api/global/passwords', async (req) => {
+    const access = passwordAccess(db, req.user!);
     const rows = all<PasswordRow>(db, 'SELECT * FROM passwords ORDER BY name COLLATE NOCASE');
-    return { items: rows.map((r) => ({ ...present(db, r), companyName: companyName(db, r.company_id) ?? '' })) };
+    return { items: rows.filter((r) => access.has(r.company_id)).map((r) => ({ ...present(db, r), companyName: companyName(db, r.company_id) ?? '' })) };
   });
 
-  app.get('/api/password-targets', async () => ({ items: passwordTargets(db) }));
+  app.get('/api/password-targets', async (req) => {
+    const access = passwordAccess(db, req.user!);
+    return { items: passwordTargets(db).filter((t) => access.has(t.company)) };
+  });
 
-  app.get('/api/passwords/:id', async (req) => present(db, load(db, params(req).id)));
+  app.get('/api/passwords/:id', async (req) => present(db, load(db, params(req).id, req.user!)));
 
   app.post('/api/companies/:cid/passwords', async (req, reply) => {
     const company = requireCompany(db, params(req).cid);
+    requirePasswordAccess(db, req.user!, company.id);
     const body = parse(createSchema, req.body);
     requireAsset(db, body.assetId ?? null);
     if (body.target) {
@@ -89,7 +97,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
         db.prepare('UPDATE passwords SET asset_id = ?, created_by = ? WHERE id = ?').run(body.assetId ?? null, req.user!.id, id);
         log(db, req, { action: 'created', title: body.name, record: { type: 'password', id }, companyId: company.id });
       });
-      return reply.code(201).send(present(db, load(db, id)));
+      return reply.code(201).send(present(db, load(db, id, req.user!)));
     }
     const id = newId('pw');
     const now = nowIso();
@@ -116,14 +124,14 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
 
   app.put('/api/passwords/:id', async (req) => {
     const body = parse(updateSchema, req.body);
-    let row = load(db, params(req).id);
+    let row = load(db, params(req).id, req.user!);
     requireAsset(db, body.assetId ?? null);
     const link = linkOf(db, row.id);
     if (link) {
       // The parent asset is Atlas's own; everything else belongs to Bitwarden, and only real changes go there.
       const now: Fields = { name: row.name, username: row.username, password: decryptSecret(row.secret), url: row.url, notes: row.notes };
       const change = Object.fromEntries((Object.keys(now) as (keyof Fields)[]).filter((k) => body[k] !== undefined && body[k] !== now[k]).map((k) => [k, body[k]])) as Partial<Fields>;
-      if (Object.keys(change).length) { await pushEdit(db, row.id, link, change); row = load(db, row.id); }
+      if (Object.keys(change).length) { await pushEdit(db, row.id, link, change); row = load(db, row.id, req.user!); }
       for (const k of Object.keys(now) as (keyof Fields)[]) delete body[k];
     }
     if (body.assetId === undefined) body.assetId = row.asset_id;
@@ -146,7 +154,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   });
 
   app.delete('/api/passwords/:id', async (req) => {
-    const row = load(db, params(req).id);
+    const row = load(db, params(req).id, req.user!);
     const link = linkOf(db, row.id);
     if (link) await pushDelete(db, link);
     tx(db, () => {
@@ -158,7 +166,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   });
 
   app.get('/api/passwords/:id/reveal', async (req) => {
-    const row = load(db, params(req).id);
+    const row = load(db, params(req).id, req.user!);
     const password = decryptSecret(row.secret);
     tx(db, () => log(db, req, { action: 'revealed', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
     return { password };

@@ -45,7 +45,7 @@
     var n = !u; u = u || { role: 'user', groupIds: [] };
     A.modal({ title: n ? 'Invite user' : 'Edit ' + u.name, submit: n ? 'Invite' : 'Save',
       body: A.field('Full name', 'name', u.name, { required: true }) + A.field('Email', 'email', u.email, { required: true }) +
-        A.field('Role', 'role', u.role, { type: 'select', options: ROLE }) +
+        A.field('Role', 'role', u.roleId || u.role, { type: 'select', options: ROLE }) +
         '<div class="field"><span>Groups</span>' + (A.db.groups.length ? checks('groups', A.db.groups, u.groupIds || []) : '<span class="muted">No groups yet</span>') + '</div>' +
         (n ? A.field('Password (optional; without one the user cannot sign in until you set one)', 'password', '') : ''),
       onSubmit: function (d) {
@@ -67,12 +67,15 @@
 
   /* ================= Admin › Groups and Lists (the "simple" admin pages) ================= */
   function groupForm(g) {
-    var n = !g; g = g || { name: '', type: 'Allow', memberIds: [] };
-    A.modal({ title: n ? 'New Group' : 'Edit ' + g.name, submit: n ? 'Create' : 'Save', body: A.field('Name', 'name', g.name, { required: true }) + A.field('List type', 'type', g.type.toLowerCase(), { type: 'select', options: [['allow', 'Allow'], ['deny', 'Deny']] }) +
-      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, g.memberIds) : '<span class="muted">No users yet</span>') + '</div>',
+    var n = !g; g = g || { name: '', type: 'Allow', memberIds: [], allClients: false, clientIds: [] };
+    var clients = A.db.companies.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    A.modal({ title: n ? 'New Group' : 'Edit ' + g.name, submit: n ? 'Create' : 'Save', body: A.field('Name', 'name', g.name, { required: true }) + A.field('What it does', 'type', g.type.toLowerCase(), { type: 'select', options: [['allow', 'Allow: members can use the passwords of these clients'], ['deny', 'Deny: members can never use the passwords of these clients']] }) +
+      '<label class="check"><input type="checkbox" name="allClients"' + (g.allClients ? ' checked' : '') + '><strong>All clients</strong>, including ones added later</label>' +
+      '<div class="field"><span>Clients <span class="small muted" style="font-weight:400">not needed with “All clients”</span></span><div style="max-height:220px;overflow:auto">' + (clients.length ? checks('clients', clients, g.clientIds) : '<span class="muted">No clients yet</span>') + '</div></div>' +
+      '<div class="field"><span>Members</span>' + (A.db.users.length ? checks('members', A.db.users, g.memberIds) : '<span class="muted">No users yet</span>') + '</div><p class="note">Administrators always see every client’s passwords. Everyone else sees only what their groups allow, and a deny group wins.</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), type: d.type, memberIds: checkedIds(document.getElementById('modal-form'), 'members') };
+        var form = document.getElementById('modal-form'), body = { name: d.name.trim(), type: d.type, allClients: d.allClients, clientIds: checkedIds(form, 'clients'), memberIds: checkedIds(form, 'members') };
         Api.try(n ? Api.post('/api/admin/groups', body) : Api.put('/api/admin/groups/' + g.id, body), (n ? 'Created group ' : 'Saved group ') + body.name).then(saved);
         return false;
       } });

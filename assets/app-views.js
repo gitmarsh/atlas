@@ -39,7 +39,7 @@
   function expiringSoon() { return A.db.expirations.filter(function (e) { var d = A.daysUntil(e.date); return d >= 0 && d <= 30; }); }
   V.header = function (nav) {
     var db = A.db, s = UI.search, sc = A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0] || A.SCOPES[0];
-    var navLinks = function () { return NAV.map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>'; }).join(''); };
+    var navLinks = function () { return NAV.filter(function (n) { return n[0] !== 'admin' || A.isAdmin(); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>'; }).join(''); };
     var dark = db.prefs.theme === 'dark';
     var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? '<a class="menu__item" href="#/a/' + a.id + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
@@ -187,7 +187,7 @@
     var n = function (list) { return byCompany(list, cid).length; };
     var core = [
       { key: 'home', name: 'Home', icon: 'home', href: base },
-      { key: 'passwords', name: 'Passwords', icon: 'key', href: base + '/passwords', count: n(db.passwords), quick: 'data-act="new-password" data-company="' + cid + '"' },
+      { key: 'passwords', name: 'Passwords', icon: 'key', href: base + '/passwords', count: n(db.passwords), quick: A.canUsePasswords(cid) ? 'data-act="new-password" data-company="' + cid + '"' : '' },
       { key: 'processes', name: 'Processes', icon: 'check', href: base + '/processes', count: n(db.processes) },
       { key: 'kb', name: 'KB', icon: 'book', href: base + '/kb', count: n(db.articles), quick: 'data-act="new-article" data-company="' + cid + '"' },
       { key: 'photos', name: 'Photos', icon: 'camera', href: base + '/photos', count: n(db.photos) },
@@ -411,7 +411,8 @@
   V.clientSection = function (c, key, sub) {
     var db = A.db, cid = c.id, base = [['Clients', '#/c'], [c.name, '#/c/' + cid]], main, title, cur = key;
     var C = 'data-company="' + cid + '"';
-    if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '', demoBtn('New Folder', 'Password folders', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + passwordsTable('pw-' + cid, byCompany(db.passwords, cid)); }
+    if (key === 'passwords' && !A.canUsePasswords(cid)) { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '') + '<div class="card"><div class="empty">' + icon('lock', 'icon--lg') + '<h2>No access</h2><p>You do not have access to this client’s passwords. An administrator can give it to you through a group.</p></div></div>'; }
+    else if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '', demoBtn('New Folder', 'Password folders', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + passwordsTable('pw-' + cid, byCompany(db.passwords, cid)); }
     else if (key === 'processes') { title = 'Processes'; main = listHead(base.concat([[title]]), 'check', title, '', serverBtn('New Process', 'mut-new', C + ' data-kind="process"', 'plus', 'btn--primary')) + processList(byCompany(db.processes, cid)); }
     else if (key === 'kb') { title = 'Knowledge Base'; main = listHead(base.concat([[title]]), 'book', c.name + ' Knowledge Base', '', btn('New Article', 'new-article', C, 'plus', 'btn--primary')) + articlesTable('kb-' + cid, byCompany(db.articles, cid).filter(function (a) { return !a.archived; })); }
     else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'camera', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +

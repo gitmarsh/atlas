@@ -123,7 +123,7 @@ function apply(db: DB, integration: IntegrationRow, items: Item[], collections: 
   }
   for (const gone of existing.values()) {
     removeCopy(db, gone.password_id);
-    logActivity(db, { actorName: integration.name, action: 'removed (no longer synced from Bitwarden)', title: gone.name, companyId: gone.company_id });
+    logActivity(db, { actorName: integration.name, action: 'removed (no longer synced from Bitwarden)', title: gone.name, record: { type: 'password', id: gone.password_id }, companyId: gone.company_id });
     removed++;
   }
   const parts = [created && `${created} added`, updated && `${updated} updated`, removed && `${removed} removed`,

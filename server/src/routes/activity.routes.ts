@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { RoutePlugin } from '../app.js';
 import { all } from '../db.js';
 import { parse } from '../http.js';
+import { recordFilter } from '../identity/access.js';
 import { activityOut, type ActivityRow } from '../identity/shared.js';
 
 const querySchema = z.object({
@@ -28,7 +29,8 @@ const activity: RoutePlugin = (app, ctx) => {
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC`,
       ...args,
     );
-    return { items: rows.map(activityOut) };
+    const visible = recordFilter(ctx.db, req.user!);
+    return { items: rows.filter((r) => visible(r.record_type, r.record_id, r.company_id)).map(activityOut) };
   });
 };
 

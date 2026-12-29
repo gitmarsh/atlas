@@ -3,10 +3,12 @@
    the Admin › API Keys table in app-more.js) so the existing views render unchanged. */
 import type { DB } from '../db.js';
 import { all } from '../db.js';
+import type { SessionUser } from '../auth.js';
+import { groupClients } from '../identity/shared.js';
 import type { Collections } from './registry.js';
 
 type UserRow = { id: string; email: string; name: string; role: string; last_login_at: string | null };
-type GroupRow = { id: string; name: string; type: string; created_at: string };
+type GroupRow = { id: string; name: string; type: string; all_clients: number; created_at: string };
 type ListRow = { id: string; name: string; items: number; created_at: string };
 type KeyRow = { id: string; name: string; scope: string; ips: string; created_by: string | null; created_at: string; last_used_at: string | null; expires_at: string | null };
 
@@ -34,6 +36,7 @@ function groupOut(db: DB, g: GroupRow) {
     members: members.length,
     memberIds: members.map((m) => m.user_id),
     type: g.type === 'deny' ? 'Deny' : 'Allow',
+    ...groupClients(db, g),
     created: g.created_at.slice(0, 10),
   };
 }
@@ -46,9 +49,13 @@ function keyOut(db: DB, k: KeyRow) {
   return { id: k.id, name: k.name, scope, scopeId: k.scope, ips: JSON.parse(k.ips) as string[], by, created: k.created_at, used: k.last_used_at, expires: k.expires_at ? k.expires_at.slice(0, 10) : null };
 }
 
-export default (db: DB, _userId: string): Collections => ({
+export default (db: DB, user: SessionUser): Collections => (user.role === 'admin' && !user.scope ? adminCollections(db) : { users: [], groups: [], lists: lists(db), apiKeys: [] });
+
+const lists = (db: DB) => all<ListRow>(db, 'SELECT id, name, items, created_at FROM lists ORDER BY name').map(listOut);
+/** Accounts, groups and keys are the administrators' business. */
+const adminCollections = (db: DB): Collections => ({
   users: all<UserRow>(db, 'SELECT id, email, name, role, last_login_at FROM users ORDER BY name').map((u) => userOut(db, u)),
-  groups: all<GroupRow>(db, 'SELECT id, name, type, created_at FROM groups ORDER BY name').map((g) => groupOut(db, g)),
-  lists: all<ListRow>(db, 'SELECT id, name, items, created_at FROM lists ORDER BY name').map(listOut),
+  groups: all<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups ORDER BY name').map((g) => groupOut(db, g)),
+  lists: lists(db),
   apiKeys: all<KeyRow>(db, 'SELECT id, name, scope, ips, created_by, created_at, last_used_at, expires_at FROM api_keys ORDER BY created_at DESC').map((k) => keyOut(db, k)),
 });

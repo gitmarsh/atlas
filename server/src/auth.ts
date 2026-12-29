@@ -20,6 +20,8 @@ export interface SessionUser {
   name: string;
   role: string;
   email: string;
+  /** Set for an API key limited to one client. */
+  scope?: string;
 }
 
 export function tokenHash(token: string): string {

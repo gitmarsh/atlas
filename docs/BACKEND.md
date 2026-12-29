@@ -233,6 +233,20 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
 - **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
 
+### Password access
+
+`identity/access.ts` decides who sees which client's passwords; `050_password_access.sql` stores it on groups.
+
+- Administrators see every client. Everyone else sees **none** until an allow group they belong to names the client
+  (`clientIds`) or all clients (`allClients`). A deny group takes clients away and wins.
+- Without access a record does not exist: 404 on every direct route, and no trace in lists, search, activity, flags,
+  favorites, recents, relations or the dashboard. A route that returns records of mixed types must pass them through
+  `recordFilter`; one that logs a password's name must log it under the password record.
+- Access covers use and change alike. Deleting a client that has passwords needs access to them.
+- An API key with a client scope sees only that client's passwords and cannot call admin routes. Other record types
+  are not limited by the scope, nor by groups.
+- Vault entries belong to their owner alone, administrators included.
+
 ## Not in phase 1 (integrate after the slices land)
 
 Global search (`/api/search`, the `App.search` scopes), dashboard aggregates, the `photo` folder

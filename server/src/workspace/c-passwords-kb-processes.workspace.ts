@@ -1,6 +1,8 @@
 /* Slice C workspace collector: passwords, vault, KB articles, processes and process runs, in the
    prototype's App.db shape (see assets/data.js and syncProcess in app-more.js). Secrets are never included. */
+import type { SessionUser } from '../auth.js';
 import type { DB } from '../db.js';
+import { passwordAccess } from '../identity/access.js';
 import type { Collections } from './registry.js';
 import { linkJson, passwordTargets } from '../integrations/password-sync.js';
 import { creatorName } from '../slices/shared.js';
@@ -41,10 +43,11 @@ function doneCount(tasks: Task[], done: Record<string, boolean>): number {
   return Object.keys(done).filter((k) => done[k] && keys.has(k)).length;
 }
 
-export default function collect(db: DB, userId: string): Collections {
+export default function collect(db: DB, user: SessionUser): Collections {
+  const access = passwordAccess(db, user);
   const creator = (id: string | null) => creatorName(db, id);
 
-  const passwords = db.prepare('SELECT * FROM passwords ORDER BY name COLLATE NOCASE').all().map((r) => {
+  const passwords = db.prepare('SELECT * FROM passwords ORDER BY name COLLATE NOCASE').all().filter((r) => access.has((r as unknown as PasswordRow).company_id)).map((r) => {
     const p = r as unknown as PasswordRow;
     return {
       id: p.id,
@@ -62,7 +65,7 @@ export default function collect(db: DB, userId: string): Collections {
     };
   });
 
-  const vault = db.prepare('SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE').all(userId).map((r) => {
+  const vault = db.prepare('SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE').all(user.id).map((r) => {
     const v = r as unknown as VaultRow;
     return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: creator(v.created_by) };
   });
@@ -135,5 +138,5 @@ export default function collect(db: DB, userId: string): Collections {
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, units: map, utilization: Math.round((units.length / k.height) * 100) + '%', power: '0%', draw: '0%' };
   });
 
-  return { passwords, passwordTargets: passwordTargets(db), vault, articles, processes, runs, websites, networks, vlans, racks };
+  return { passwords, passwordTargets: passwordTargets(db).filter((t) => access.has(t.company)), vault, articles, processes, runs, websites, networks, vlans, racks };
 }
