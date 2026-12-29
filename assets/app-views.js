@@ -44,7 +44,7 @@
     var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? '<a class="menu__item" href="#/a/' + a.id + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
       '<button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
-      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + icon('book', 'icon--lg') + '<span>' + esc(db.instance) + '</span></a>' +
+      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard"><img src="assets/brand/atlas-favicon-dark-64x64.png" alt="" width="28" height="28"><span>' + esc(db.instance) + '</span></a>' +
       '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
@@ -114,7 +114,7 @@
         '<button type="submit" class="btn btn--primary btn--block">Next</button>' +
         '<p class="note"><strong>Prototype.</strong> No real sign-in happens here. Any email continues to the password step.</p></form>';
     }
-    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand">' + icon('book', 'icon--lg') + esc(db.instance) + '</div>' + body +
+    return { bare: true, title: 'Sign in to your account', html: '<main class="auth"><div class="auth__card"><div class="auth__brand"><img src="assets/brand/atlas-signin-light-284x42.png" srcset="assets/brand/atlas-signin-light-1136x168.png 4x" width="284" height="42" alt="Atlas by Ariat Systems"></div>' + body +
       '<p class="auth__foot">© ' + new Date().getFullYear() + ' - ' + esc(db.instance) + '</p></div></main>' };
   };
 
