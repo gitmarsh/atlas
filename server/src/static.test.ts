@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readdirSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 
@@ -11,6 +12,11 @@ describe('static files', () => {
 
   it('serves the page and its assets', async () => {
     for (const url of ['/', '/index.html', '/share.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
+  });
+  it('loads every script there is', async () => {
+    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body;
+    const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
+    expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual([]);
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);
