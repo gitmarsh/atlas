@@ -1,29 +1,45 @@
-/* NinjaOne API v2 with OAuth2 client credentials. Set config.baseUrl to your region
-   (https://eu.ninjarmm.com, https://us1.ninjarmm.com, https://ca1.ninjarmm.com, ...). Endpoint paths follow the
-   published v2 API; confirm the scope string against your NinjaOne app registration. */
-import { clientCredentialsToken, bearer } from './oauth.js';
-import { fetchJson, joinUrl } from '../http.js';
-import type { Adapter, PulledObject } from '../types.js';
-import type { SyncContext, ConnectContext } from '../types.js';
+/* NinjaOne Public API 2.0 (spec: https://app.ninjarmm.com/apidocs-beta/). Client credentials with the
+   read-only `monitoring` scope. config.baseUrl picks the region: app (US), us2, eu, ca, oc .ninjarmm.com. */
+import { fetchJson, joinUrl, rows } from '../http.js';
+import type { Adapter, ConnectContext } from '../types.js';
+import { bearer, clientCredentialsToken } from './oauth.js';
+import { collect } from './paging.js';
 
-async function token(ctx: ConnectContext) {
-  return clientCredentialsToken(ctx, `${ctx.baseUrl.replace(/\/$/, '')}/ws/oauth/token`, 'monitoring-manage');
+const PAGE = 1000;
+
+async function get(ctx: ConnectContext, path: string, query: Record<string, string | number | undefined>) {
+  const token = await clientCredentialsToken(ctx, joinUrl(ctx.baseUrl, '/ws/oauth/token'), { scope: 'monitoring' });
+  return fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), query });
+}
+/** Organizations and devices page by the last id seen. */
+function list(ctx: ConnectContext, path: string) {
+  let after: number | undefined;
+  return collect(async () => {
+    const got = rows(await get(ctx, path, { pageSize: PAGE, after }));
+    after = got.length ? Number(got[got.length - 1]!.id) : undefined;
+    return { rows: got, more: got.length === PAGE };
+  });
+}
+/** Reports page through a named server-side cursor. */
+function report(ctx: ConnectContext, path: string) {
+  let cursor: string | undefined;
+  return collect(async () => {
+    const res = await get(ctx, path, { pageSize: PAGE, cursor });
+    cursor = (res as { cursor?: { name?: string } } | null)?.cursor?.name;
+    const got = rows(res, 'results');
+    return { rows: got, more: !!cursor && got.length === PAGE };
+  });
 }
 
 const ninja: Adapter = {
   async test(ctx) {
-    await fetchJson(joinUrl(ctx.baseUrl, '/v2/organizations'), { headers: bearer(await token(ctx)) });
+    await get(ctx, '/v2/organizations', { pageSize: 1 });
   },
-  async pull(ctx: SyncContext, syncKey) {
-    const headers = bearer(await token(ctx));
-    if (syncKey === 'organizations') return rowsOf(await fetchJson(joinUrl(ctx.baseUrl, '/v2/organizations'), { headers }), 'organization');
-    if (syncKey === 'devices') return rowsOf(await fetchJson(joinUrl(ctx.baseUrl, '/v2/devices'), { headers }), 'device');
-    if (syncKey === 'software') return rowsOf(await fetchJson(joinUrl(ctx.baseUrl, '/v2/software'), { headers }), 'software');
+  async pull(ctx, syncKey) {
+    if (syncKey === 'organizations') return (await list(ctx, '/v2/organizations')).map((o) => ({ kind: 'organization', externalId: String(o.id), name: String(o.name ?? o.id), data: o }));
+    if (syncKey === 'devices') return (await list(ctx, '/v2/devices')).map((d) => ({ kind: 'device', externalId: String(d.id), name: String(d.displayName || d.systemName || d.dnsName || d.id), data: d }));
+    if (syncKey === 'software') return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
     return [];
   },
 };
-function rowsOf(res: unknown, kind: string): PulledObject[] {
-  const list = Array.isArray(res) ? res : ((res as { results?: unknown[] }).results ?? []);
-  return (list as Record<string, unknown>[]).map((r) => ({ kind, externalId: String(r.id ?? r.id), name: String(r.name ?? r.systemName ?? r.deviceName ?? r.id), data: r }));
-}
 export default ninja;

@@ -47,7 +47,7 @@ export function contextFor(row: IntegrationRow): ConnectContext {
   const config = configOf(row);
   return {
     provider: row.provider,
-    baseUrl: String(config.baseUrl ?? provider?.baseUrl ?? ''),
+    baseUrl: String(config.baseUrl || provider?.baseUrl || ''),
     config,
     credentials: credentialsOf(row),
   };

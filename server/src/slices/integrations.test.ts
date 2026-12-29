@@ -23,7 +23,7 @@ describe('integrations', () => {
   });
 
   it('stores credentials encrypted and never returns them', async () => {
-    const created = await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', name: 'Lab Meraki', config: { baseUrl: 'https://api.meraki.cua.io/api/v1' }, credentials: { apiKey: 'topsecret123' }, schedule: 'manual' } });
+    const created = await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', name: 'Lab Meraki', config: { baseUrl: 'https://api.meraki.com/api/v1' }, credentials: { apiKey: 'topsecret123' }, schedule: 'manual' } });
     expect(created.statusCode).toBe(201);
     const item = created.json();
     expect(item).toMatchObject({ name: 'Lab Meraki', provider: 'meraki', schedule: 'manual', hasCredentials: true, missingCredentials: [], status: 'active' });

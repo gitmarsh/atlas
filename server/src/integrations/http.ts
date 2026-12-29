@@ -33,7 +33,7 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
 
 function describe(status: number, body: unknown): string {
   const detail = typeof body === 'object' && body
-    ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error)
+    ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error ?? (body as { resultCode?: string }).resultCode)
     : typeof body === 'string' ? body.slice(0, 120) : '';
   return `Provider answered ${status}${detail ? `: ${detail}` : ''}`;
 }

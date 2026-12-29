@@ -1,24 +1,39 @@
-/* Datto BCDR. Datto exposes partner-level reporting through its partner API; the paths below are the
-   defaults, override them in config (devicesPath, agentsPath) if your portal documents others. */
-import { fetchJson, joinUrl } from '../http.js';
-import type { Adapter, PulledObject, SyncContext } from '../types.js';
+/* Datto BCDR REST API. Partner Portal > Admin > Integrations issues a public / secret key pair, sent as
+   HTTP Basic auth. Assets (agents and shares) are listed per device and carry their last backup details. */
+import { fetchJson, joinUrl, rows } from '../http.js';
+import type { Adapter, ConnectContext, PulledObject } from '../types.js';
+import { collect } from './paging.js';
 
-function list(res: unknown): Record<string, unknown>[] {
-  if (Array.isArray(res)) return res;
-  const r = res as { data?: unknown[]; results?: unknown[]; appliances?: unknown[]; agents?: unknown[] };
-  return ((r.data ?? r.results ?? r.appliances ?? r.agents ?? []) as Record<string, unknown>[]).slice();
+const PER_PAGE = 100;
+
+function get(ctx: ConnectContext, path: string, query: Record<string, number>) {
+  const basic = Buffer.from(`${ctx.credentials.publicKey ?? ''}:${ctx.credentials.secretKey ?? ''}`).toString('base64');
+  return fetchJson(joinUrl(ctx.baseUrl, path), { headers: { Authorization: `Basic ${basic}` }, query });
+}
+/** Lists come back as {pagination, items}; some endpoints answer with a bare array, which has no further pages. */
+function list(ctx: ConnectContext, path: string) {
+  return collect(async (n) => {
+    const res = await get(ctx, path, { _page: n + 1, _perPage: PER_PAGE });
+    if (Array.isArray(res)) return { rows: rows(res), more: false };
+    const totalPages = Number((res as { pagination?: { totalPages?: number } } | null)?.pagination?.totalPages ?? 1);
+    return { rows: rows(res, 'items'), more: n + 1 < totalPages };
+  });
 }
 
 const datto: Adapter = {
   async test(ctx) {
-    await fetchJson(joinUrl(ctx.baseUrl, '/backup/devices'), { headers: { 'X-Datto-API-Key': ctx.credentials.apiKey ?? '' } });
+    await get(ctx, '/v1/bcdr/device', { _page: 1, _perPage: 1 });
   },
-  async pull(ctx: SyncContext, syncKey) {
-    const headers = { 'X-Datto-API-Key': ctx.credentials.apiKey ?? '' };
-    if (syncKey === 'appliances') return list(await fetchJson(joinUrl(ctx.baseUrl, '/backup/devices'), { headers })).map((a) => ({ kind: 'appliance', externalId: String(a.serialNumber ?? a.id), name: String(a.name ?? a.serialNumber ?? a.id), data: a }));
-    if (syncKey === 'agents') return list(await fetchJson(joinUrl(ctx.baseUrl, '/backup/protected-agents'), { headers })).map((a) => ({ kind: 'protected-agent', externalId: String(a.id), name: String(a.hostname ?? a.name ?? a.id), data: a }));
-    if (syncKey === 'backup-status') return list(await fetchJson(joinUrl(ctx.baseUrl, '/backup/status'), { headers })).map((s) => ({ kind: 'backup-status', externalId: String(s.id ?? s.deviceId), name: String(s.deviceName ?? s.id ?? ''), data: s }));
-    return [];
+  async pull(ctx, syncKey) {
+    const devices = await list(ctx, '/v1/bcdr/device');
+    if (syncKey === 'appliances') return devices.map((d) => ({ kind: 'appliance', externalId: String(d.serialNumber), name: String(d.name ?? d.serialNumber), data: d }));
+    const out: PulledObject[] = [];
+    for (const d of devices) {
+      for (const a of await list(ctx, `/v1/bcdr/device/${encodeURIComponent(String(d.serialNumber))}/asset`)) {
+        out.push({ kind: 'protected-agent', externalId: `${d.serialNumber}/${a.volume ?? a.name}`, name: String(a.name ?? a.volume), data: { deviceSerialNumber: d.serialNumber, ...a } });
+      }
+    }
+    return out;
   },
 };
 export default datto;

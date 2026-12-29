@@ -2,7 +2,7 @@
    and which Atlas record kinds that maps onto. Adapters live in ./adapters/<code>.ts.
 
    Auth kinds:
-     apiKey       one secret sent in a header
+     apiKey       an API key (or a public / secret pair) sent in the Authorization header
      clientSecret OAuth2 client credentials (tenant / issuer URL + client id + client secret)
      accessToken  a long-lived token sent as Bearer
    Field names ending in "secret" are stored encrypted; nothing else is. */
@@ -39,14 +39,13 @@ export const PROVIDERS: Provider[] = [
     code: 'datto-bcdr', name: 'Datto BCDR', category: 'backup',
     blurb: 'Pull Datto SIRIS / ALTO appliances, protected agents and backup status per client.',
     baseUrl: 'https://api.datto.com',
-    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'API key', secret: true }] },
+    auth: { kind: 'apiKey', fields: [{ key: 'publicKey', label: 'Public API key' }, { key: 'secretKey', label: 'Secret API key', secret: true }] },
     syncs: [
       { key: 'appliances', label: 'Appliances', kinds: ['appliance'], mapsTo: ['asset'] },
-      { key: 'agents', label: 'Protected systems', kinds: ['protected-agent'], mapsTo: ['asset'] },
-      { key: 'backup-status', label: 'Backup status', kinds: ['backup-status'], mapsTo: ['asset'] },
+      { key: 'agents', label: 'Protected systems and backup status', kinds: ['protected-agent'], mapsTo: ['asset'] },
     ],
     layoutId: 'backup-appliances',
-    docs: 'https://help.datto.com/',
+    docs: 'https://continuity.datto.com/help/Content/kb/siris-alto-nas/360016394931.html',
   },
   {
     code: 'slide-bcdr', name: 'Slide BCDR', category: 'backup',
@@ -58,12 +57,12 @@ export const PROVIDERS: Provider[] = [
       { key: 'protected', label: 'Protected systems', kinds: ['protected-system'], mapsTo: ['asset'] },
     ],
     layoutId: 'backup-appliances',
-    docs: 'https://www.getslide.com/',
+    docs: 'https://docs.slide.tech/api/',
   },
   {
     code: 'meraki', name: 'Meraki', category: 'networking',
     blurb: 'Pull organizations, networks and devices from Cisco Meraki Dashboard.',
-    baseUrl: 'https://api.meraki.cua.io/api/v1',
+    baseUrl: 'https://api.meraki.com/api/v1',
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Dashboard API key', secret: true }] },
     syncs: [
       { key: 'organizations', label: 'Organizations', kinds: ['organization'], mapsTo: ['company'] },
@@ -108,7 +107,7 @@ export const PROVIDERS: Provider[] = [
   {
     code: 'ninjaone', name: 'NinjaOne', category: 'rmm',
     blurb: 'Pull organizations, devices and software from the NinjaOne API.',
-    baseUrl: 'https://eu.ninjarmm.com',
+    baseUrl: 'https://app.ninjarmm.com',
     auth: { kind: 'clientSecret', fields: [
       { key: 'clientId', label: 'Client ID' },
       { key: 'clientSecret', label: 'Client secret', secret: true },
@@ -119,7 +118,7 @@ export const PROVIDERS: Provider[] = [
       { key: 'software', label: 'Software inventory', kinds: ['software'], mapsTo: ['asset'] },
     ],
     layoutId: 'computer-assets',
-    docs: 'https://developer.ninjarmm.com/',
+    docs: 'https://app.ninjarmm.com/apidocs-beta/',
   },
   {
     code: 'pax8', name: 'Pax8', category: 'distribution',
@@ -131,14 +130,14 @@ export const PROVIDERS: Provider[] = [
     ] },
     syncs: [
       { key: 'companies', label: 'Companies', kinds: ['company'], mapsTo: ['company'] },
-      { key: 'subscriptions', label: 'Subscriptions', kinds: ['subscription', 'license'], mapsTo: ['asset', 'article'] },
+      { key: 'subscriptions', label: 'Subscriptions', kinds: ['subscription'], mapsTo: ['asset', 'article'] },
     ],
     layoutId: 'contracts-slas',
-    docs: 'https://pax8.com/developers/',
+    docs: 'https://devx.pax8.com/',
   },
   {
     code: 'bitwarden', name: 'Bitwarden', category: 'secrets',
-    blurb: 'Pull organization collections and items as password records; secrets stay in Bitwarden unless copied.',
+    blurb: 'Pull organization members and collections. Vault items are end-to-end encrypted and not in this API.',
     baseUrl: 'https://api.bitwarden.com',
     auth: { kind: 'clientSecret', fields: [
       { key: 'clientId', label: 'Organization API client ID' },
@@ -146,7 +145,7 @@ export const PROVIDERS: Provider[] = [
     ] },
     syncs: [
       { key: 'collections', label: 'Collections', kinds: ['collection'], mapsTo: ['article'] },
-      { key: 'items', label: 'Items', kinds: ['item'], mapsTo: ['password'] },
+      { key: 'members', label: 'Members', kinds: ['member'], mapsTo: ['asset'] },
     ],
     docs: 'https://bitwarden.com/help/public-api/',
   },

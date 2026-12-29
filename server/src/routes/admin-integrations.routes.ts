@@ -131,7 +131,9 @@ const integrations: RoutePlugin = (app, ctx) => {
       }
     }
     tx(db, () => {
-      db.prepare('UPDATE integrations SET status = ?, last_error = ? WHERE id = ?').run(result.ok ? 'active' : 'error', result.ok ? null : result.message, row.id);
+      // Testing never resumes a paused connection.
+      const status = row.status === 'paused' ? 'paused' : result.ok ? 'active' : 'error';
+      db.prepare('UPDATE integrations SET status = ?, last_error = ? WHERE id = ?').run(status, result.ok ? null : result.message, row.id);
       logActivity(db, { actorUserId: req.user!.id, action: 'tested integration', title: row.name });
     });
     return result;
@@ -146,7 +148,7 @@ const integrations: RoutePlugin = (app, ctx) => {
     if (!syncs.length) throw ApiError.badRequest('Unknown sync', { sync: 'No such sync for this provider' });
     const missing = missingCredentials(row.provider, contextFor(row).credentials);
     if (missing.length) throw ApiError.badRequest(`Missing credentials: ${missing.join(', ')}`, { credentials: missing.join(', ') });
-    if (row.status !== 'active') throw ApiError.badRequest('Integration is paused');
+    if (row.status === 'paused') throw ApiError.badRequest('Integration is paused');
 
     const adapter = adapterFor(row.provider);
     const context = contextFor(row);
@@ -169,16 +171,18 @@ const integrations: RoutePlugin = (app, ctx) => {
               newId('obj'), row.id, o.kind, o.externalId, o.name, JSON.stringify(o.data), seen, seen);
           }
           db.prepare('UPDATE integration_runs SET finished_at = ?, status = ?, fetched = ?, upserted = ?, error = NULL WHERE id = ?').run(nowIso(), 'ok', fetched, upserted, runId);
-          db.prepare('UPDATE integrations SET last_run_at = ?, last_error = NULL, next_run = ? WHERE id = ?').run(started, nextRun({ ...row, last_run_at: started }), row.id);
         });
       } catch (e) {
         status = 'error';
         error = e instanceof Error ? e.message : String(e);
         db.prepare('UPDATE integration_runs SET finished_at = ?, status = ?, error = ? WHERE id = ?').run(nowIso(), 'error', error, runId);
-        db.prepare('UPDATE integrations SET last_run_at = ?, last_error = ?, status = ? WHERE id = ?').run(started, error, 'error', row.id);
       }
       results.push(runJson({ id: runId, sync: s.key, status, started_at: started, finished_at: nowIso(), fetched, upserted, error }));
     }
+    // One failed sync marks the connection, even when a later sync of the same run worked.
+    const failure = results.find((r) => r.status === 'error');
+    const after = { ...row, status: failure ? 'error' : 'active', last_run_at: nowIso() };
+    db.prepare('UPDATE integrations SET last_run_at = ?, last_error = ?, status = ?, next_run = ? WHERE id = ?').run(after.last_run_at, failure ? String(failure.error) : null, after.status, nextRun(after), row.id);
     logActivity(db, { actorUserId: req.user!.id, action: 'ran integration', title: row.name });
     return { runs: results };
   });
