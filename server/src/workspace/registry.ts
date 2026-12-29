@@ -6,6 +6,7 @@ import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SessionUser } from '../auth.js';
+import { nextRun, type IntegrationRow } from '../integrations/runner.js';
 import type { DB } from '../db.js';
 import { passwordAccess, recordFilter } from '../identity/access.js';
 import { all } from '../db.js';
@@ -22,13 +23,6 @@ async function loadCollectors(): Promise<Collector[]> {
     if (mod.default) out.push(mod.default);
   }
   return out;
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  const h = d.getHours(), m = d.getMinutes();
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}. ${d.getFullYear()} ${((h % 12) || 12)}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 /** Collections the foundation owns: user, instance, settings, prefs, flag types, flags, favorites, recents, activity, integrations. */
@@ -57,8 +51,7 @@ const shared: Collector = (db, user) => {
     activity: all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, rowid DESC LIMIT 300')
       .filter((e) => visible(e.record_type, e.record_id, e.company_id)).slice(0, 60)
       .map((e) => ({ who: e.actor_name, title: e.title, action: e.action, at: e.created_at, ...(e.record_type && e.record_id ? { type: e.record_type, id: e.record_id, company: e.company_id ?? undefined } : {}) })),
-    integrations: all<{ name: string; next_run: string | null }>(db, 'SELECT name, next_run FROM integrations ORDER BY name')
-      .map((i) => ({ name: i.name, next: i.next_run ? formatDate(i.next_run) : '' })),
+    integrations: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((i) => ({ name: i.name, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),
   };
 };
 

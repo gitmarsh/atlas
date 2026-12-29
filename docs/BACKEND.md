@@ -244,7 +244,8 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com).
 - **Mapping**: organizations map to clients through the same `/sources` endpoints as Bitwarden collections; `create: true`
   makes a client named like the organization (or reuses one of that name). Unmapped organizations import nothing.
-- **Layouts**: computers and hosts, virtual machines, mobile devices, and *Network Devices* (created when first needed).
+- **Layouts**: computers, virtual machines, hosts (*Hyper Visor*), mobile devices, firewalls, switches, wireless, printing, and
+  *Network Devices* for the rest (created when first needed).
   An existing field is reused when its label or a known alias matches; other fields are added once, when a device first
   has a value. A field an admin removes stays removed.
 - **Matching**: a device links to an asset of the same client with the same serial number, else the same name in the same
@@ -255,6 +256,26 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
 - **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
   Device notes are left out for the same reason.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
+
+### Password features
+
+- **One-time codes** (`slices/totp.ts`): the key is stored encrypted and never returned; `GET /api/passwords/:id/otp` gives
+  the current code. The key, the folder and the parent asset are Atlas's own and are not written to Bitwarden.
+- **Links** (`password-links.routes.ts`, `share.html`): a share shows chosen fields, a request collects them. The token sits
+  in the address after `#`, so it reaches no log; only its hash is stored. Opening the page does not use a link up,
+  pressing the button does. A received login waits, encrypted, until someone with access saves it. Unknown, used and
+  expired links get the same answer.
+- **Leaked passwords** (`slices/pwned.ts`): off unless an administrator turns it on. Sends five characters of a SHA-1 hash to
+  Have I Been Pwned; the scheduler checks 20 passwords a minute and repeats weekly.
+- The generator runs in the browser (`assets/app-passwords.js`, word list: EFF, CC BY 3.0).
+
+### Security settings
+
+- **IP access control** (`identity/ip.ts`) applies to every `/api` route except health and share links, for people and API
+  keys. Behind a proxy set `ATLAS_TRUST_PROXY` to the proxy's address. Locked out: start once with `ATLAS_IP_CONTROL=off`.
+- **Content policy** (`app.ts`): only Atlas's own scripts run; frames only from the addresses in Admin > Security.
+- What the server does not do is not drawn: `NOT_BUILT` and `local()` in `assets/app-views.js` list it. Remove an entry
+  there when the feature is built.
 
 ### Password access
 

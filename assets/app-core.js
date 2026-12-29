@@ -42,10 +42,12 @@
   };
   App.uid = function (p) { return (p || 'id') + '-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); };
   App.now = function () { return new Date().toISOString(); };
+  /* "2026-05-30" means that day here, not midnight UTC, which west of London is still the 29th. */
+  function when(iso) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso); return m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(iso); }
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   App.date = function (iso, withTime) {
     if (!iso) return '—';
-    var d = new Date(iso);
+    var d = when(iso);
     if (isNaN(d)) return esc(iso);
     var s = d.getDate() + ' ' + MONTHS[d.getMonth()] + '. ' + d.getFullYear();
     if (withTime) {
@@ -55,7 +57,7 @@
     return s;
   };
   App.ago = function (iso) {
-    var s = (Date.now() - new Date(iso).getTime()) / 1000;
+    var s = (Date.now() - when(iso).getTime()) / 1000;
     if (isNaN(s)) return '';
     if (s < 60) return 'less than a minute ago';
     var units = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
@@ -64,7 +66,7 @@
     }
     return '';
   };
-  App.daysUntil = function (iso) { return Math.round((new Date(iso).getTime() - Date.now()) / 86400000); };
+  App.daysUntil = function (iso) { var now = new Date(); return Math.round((when(iso).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000); };
   App.daysLabel = function (iso) { var n = App.daysUntil(iso); return n >= 0 ? n + ' days from now' : Math.abs(n) + ' days ago'; };
   App.initials = function (name) { return String(name || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); };
   App.find = function (list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; };

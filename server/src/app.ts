@@ -10,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
 import { SESSION_COOKIE, userForToken, type SessionUser } from './auth.js';
+import { requireAllowedIp } from './identity/ip.js';
+import { getSettings } from './identity/shared.js';
 import { seedDatabase } from './seed/seed-database.js';
 
 export interface RequestContext {
@@ -50,7 +52,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   const db = openDb(dbPath);
   const ctx: RequestContext = { db, publicPaths: new Set(['/api/health', '/api/auth/login']) };
 
-  const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024, trustProxy: process.env.ATLAS_TRUST_PROXY || false });
   app.ctx = ctx;
   await app.register(cookie);
   if (opts.serveStatic !== false) {
@@ -64,11 +66,24 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   if (opts.seed !== false) await seedDatabase(db);
 
+  /* Scripts only from Atlas itself: an article or note with HTML in it cannot run anything. Pages may embed only the
+     frame sources listed in Admin > Security, and nobody may embed Atlas. */
+  const PAGES = new Set(['/', '/index.html', '/share.html']);
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');
+    // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
+    if (!PAGES.has(req.url.split('?')[0]!)) return;
+    const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
+    reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);
+  });
+
   /* resolve the user for every /api request: cookie, bearer header, or an API-key hook a slice installs */
   app.addHook('onRequest', async (req: FastifyRequest) => {
     req.user = null;
     const path = req.url.split('?')[0] ?? req.url;
     if (!path.startsWith('/api/')) return;
+    requireAllowedIp(db, req, path);
     const token =
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);

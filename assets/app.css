@@ -399,3 +399,11 @@ a.photo-tile:hover { border-color: var(--accent); text-decoration: none; color: 
 .share__notes { white-space: pre-wrap; }
 .share__msg { margin: 0 0 var(--s4); padding: var(--s3); border-left: 3px solid var(--accent); background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .share__error { color: var(--danger); }
+
+/* ---------- print ---------- */
+@media print {
+  .header, .mobile-nav, .sidebar, .pane-toggle, .record__aside, .toast, #modal-root, .btn, .btn-group, .toolbar, .bulkbar, .tabs, [aria-label="Breadcrumb"] { display: none !important; }
+  .shell, .record { display: block !important; }
+  body { background: #fff; color: #000; }
+  .card { border-color: #999; box-shadow: none; }
+}

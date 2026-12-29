@@ -2,6 +2,7 @@
 import { all, newId, nowIso, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
+import { checkSomePasswords } from '../slices/pwned.js';
 import { adapterFor } from './adapters/index.js';
 import { PROVIDERS } from './providers.js';
 import { contextFor, missingCredentials, nextRun, runJson, type IntegrationRow } from './runner.js';
@@ -86,6 +87,6 @@ export function startScheduler(db: DB, everyMs = 60_000): NodeJS.Timeout {
   return setInterval(() => {
     if (busy) return;
     busy = true;
-    void runDue(db).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
+    void runDue(db).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
   }, everyMs).unref();
 }

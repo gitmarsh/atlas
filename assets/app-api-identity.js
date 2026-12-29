@@ -170,18 +170,18 @@
       case 'settings-save': {
         var val = function (k2) { var x = document.getElementById('set-' + k2); return x ? x.value.trim() : ''; };
         if (!val('business')) { A.toast('Business name cannot be empty'); break; }
-        patchSettings('general', { instance: val('business'), singular: val('singular'), plural: val('plural'), weekStart: val('weekStart'), timezone: val('timezone') }, 'Settings saved');
+        patchSettings('general', { instance: val('business') }, 'Settings saved');
         break;
       }
       case 'ip-set':
         if (d('key') === 'on' && !s.ips.length) { A.toast('Add at least one IP address first'); A.render(); break; }
-        patchSettings('security', { ipControl: d('key') === 'on' }); break;
+        patchSettings('security', { ipControl: d('key') === 'on' }, d('key') === 'on' ? 'Only the listed addresses can use Atlas now' : 'IP access control is off'); break;
       case 'ip-add':
         A.modal({ title: 'New IP Address', submit: 'Add', body: A.field('Allowed IP address', 'ip', '', { required: true }) + A.field('Description', 'desc', ''),
           onSubmit: function (v) {
             if (!/^[0-9a-fA-F:.\/]+$/.test(v.ip.trim())) { A.toast('Enter an IP address or CIDR range'); return false; }
             var ips = s.ips.concat([{ ip: v.ip.trim(), desc: v.desc.trim() }]);
-            Api.try(Api.put('/api/admin/settings/security', { ips: ips, ipControl: s.ipControl }), 'Added ' + v.ip.trim()).then(function (r) { if (r) { Object.assign(s, r); A.closeModal(); A.render(); } });
+            Api.try(Api.put('/api/admin/settings/security', { ips: ips }), 'Added ' + v.ip.trim()).then(function (r) { if (r) { Object.assign(s, r); A.closeModal(); A.render(); } });
             return false;
           } });
         break;
@@ -204,6 +204,7 @@
   A.extraChange = function (act, el) {
     if (!remote()) return prevChange && prevChange(act, el);
     var k = el.getAttribute('data-key');
+    if (act === 'pwned-check') { patchSettings('security', { pwnedCheck: el.checked }, el.checked ? 'Passwords will be checked in the next few minutes' : 'Check turned off').then(reload); return; }
     if (act === 'csp') { var csp = Object.assign({}, A.db.settings.csp); csp[k] = el.checked; patchSettings('security', { csp: csp }); return; }
     if (act === 'accent') { var p = {}; p[k] = el.value; patchSettings('design', p); return; }
     return prevChange && prevChange(act, el);

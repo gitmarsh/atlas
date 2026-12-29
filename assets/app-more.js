@@ -25,7 +25,7 @@
     var w = db.websites[0];
     if (w && w.id === 'web-1' && !w.checked) { w.status = 'execution expired'; w.checked = '2026-07-12T22:00:00'; w.domainExpires = '2026-08-12'; w.sslExpires = '2026-08-29'; }
     var n = db.networks[0];
-    if (n && n.id === 'net-1' && n.assigned == null) { n.assigned = 4; n.firstFree = '192.168.1.2'; n.notes = 'Primary office network. Device discovery is not part of this prototype.'; }
+    if (n && n.id === 'net-1' && n.assigned == null) { n.assigned = 4; n.firstFree = '192.168.1.2'; n.notes = 'Primary office network.'; }
   };
 
   /* accent colours chosen on Admin > Design */
@@ -152,7 +152,7 @@
     }
     var main = H.crumbs([['Clients', '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
-      H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
+      H.editButtons('process', id) + demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary') + '</div></div>' +
       '<div class="tabs" role="tablist">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div style="max-width:880px">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
@@ -224,6 +224,12 @@
     var item = null; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) item = x; }); });
     return H.listHead([['Admin', '#/admin'], [item[1]]], item[2], item[1], '', buttons);
   }
+  function templatesPage() {
+    return adminHead('process-templates', btn('New Process Template', 'mut-new', 'data-kind="template"', 'plus', 'btn--primary')) + intro(['Create Global Process Templates', 'Prepare a checklist once and start processes for any client from it. Changing a template does not change processes made earlier.']) +
+      A.table({ id: 'ad-templates', rows: A.db.templates, rowId: function (r) { return r.id; }, empty: 'No templates yet',
+        columns: [{ key: 'name', label: 'Name' }, { key: 'desc', label: 'Description', clip: true }, { key: 'tasks', label: 'Number of tasks', get: function (r) { return r.tasks.length; } }, { key: 'updated', label: 'Updated', html: function (r) { return A.date(r.updated); } },
+          { key: 'actions', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + H.editButtons('template', r.id) + '</span>'; } }] });
+  }
   function simplePage(key) {
     var cfg = SIMPLE[key], rows = A.db[cfg.store];
     return adminHead(key, btn(cfg.add, 'simple-new', 'data-key="' + key + '"', 'plus', 'btn--primary')) + intro(cfg.intro) +
@@ -234,21 +240,22 @@
   function generalPage() {
     var s = A.db.settings, sel = function (name, cur, opts) { return '<label class="field"><span>' + name[1] + '</span><select id="set-' + name[0] + '">' + opts.map(function (o) { return '<option' + (o === cur ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>'; };
     var inp = function (id, label, v, hint) { return '<label class="field"><span>' + label + '</span><input type="text" id="set-' + id + '" value="' + esc(v) + '">' + (hint ? '<span class="small muted" style="font-weight:400">' + hint + '</span>' : '') + '</label>'; };
-    return adminHead('general') + intro(['Customize General Settings', 'Update basic info for your instance such as business name, start of the week, default time zone and more.']) +
-      '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
+    return adminHead('general') + intro(['Customize General Settings', A.remote ? 'Update basic info for your instance.' : 'Update basic info for your instance such as business name, start of the week, default time zone and more.']) +
+      '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + H.local(inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
       inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
-      sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin']) +
-      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.</p></section></div>';
+      sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin'])) +
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown in the header, on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
   }
   function securityPage() {
     var s = A.db.settings, chk = function (k, l) { return '<label class="check"><input type="checkbox" data-act="csp" data-key="' + k + '"' + (s.csp[k] ? ' checked' : '') + '>' + l + '</label>'; };
-    return adminHead('security') + intro(['Customize Security Settings', 'Customize security settings such as 2FA, IP access and password generator defaults.']) + '<div class="settings">' +
-      '<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>' +
-      '<section class="card"><h2>IP Access Control</h2><p class="muted" style="margin-bottom:12px">Turning on IP Access Control will only allow specified IP addresses access. These rules do not apply to publicly shared pages.</p>' +
+    return adminHead('security') + intro(['Customize Security Settings', A.remote ? 'Decide from where Atlas can be used, and what its pages may load.' : 'Customize security settings such as 2FA, IP access and password generator defaults.']) + '<div class="settings">' +
+      H.local('<section class="card"><h2>Authentication</h2><div class="line"><strong>2FA</strong>' + demoBtn('Configure', 'Two-factor authentication') + '</div><div class="line"><strong>SAML/SSO</strong>' + demoBtn('Configure', 'Single sign-on') + '</div></section>') +
+      '<section class="card"><h2>IP Access Control</h2><p class="muted" style="margin-bottom:12px">Turning on IP Access Control will only allow specified IP addresses access. These rules do not apply to password share links.</p>' +
       '<div class="seg" role="group" aria-label="IP access control"><button type="button" data-act="ip-set" data-key="off" aria-pressed="' + !s.ipControl + '">Off</button><button type="button" data-act="ip-set" data-key="on" aria-pressed="' + !!s.ipControl + '">On</button></div>' +
       '<div style="margin-top:12px">' + (s.ips.length ? s.ips.map(function (x, i) { return '<div class="line"><span><span class="mono">' + esc(x.ip) + '</span> <span class="muted">' + esc(x.desc) + '</span></span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-del" data-key="' + i + '" aria-label="Remove ' + esc(x.ip) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') : '<p class="muted">None. Add at least one IP address to enable this feature.</p>') +
-      '</div><p style="margin-top:12px">' + btn('New IP Address', 'ip-add', '', 'plus') + '</p><p class="note">This switch is recorded only. The prototype has no server, so no access is restricted.</p></section>' +
-      '<section class="card"><h2>Content Security</h2><p class="muted" style="margin-bottom:8px">Enable CSPs for:</p>' + chk('frame', 'Frame sources') + chk('media', 'Media sources') + chk('style', 'Style sources') + chk('script', 'Script sources') +
+      '</div><p style="margin-top:12px">' + btn('New IP Address', 'ip-add', '', 'plus') + '</p><p class="note">' + (A.remote ? 'Takes effect at once, for people and API keys. Atlas refuses a list that leaves out your own address.' : 'This switch is recorded only. The prototype has no server, so no access is restricted.') + '</p></section>' +
+      (A.remote ? '<section class="card"><h2>Leaked passwords</h2><label class="check"><input type="checkbox" data-act="pwned-check"' + (s.pwnedCheck ? ' checked' : '') + '>Check passwords against Have I Been Pwned</label><p class="note">Atlas sends the first five characters of each password’s SHA-1 hash to api.pwnedpasswords.com, never the password or the full hash. Every password is checked within a few minutes and again each week.</p></section>' : '') +
+      '<section class="card"><h2>Content Security</h2>' + (A.remote ? '<p class="muted">Pages in Atlas run only Atlas’s own scripts. They may embed frames from these addresses; changes count after a page reload.</p>' : '<p class="muted" style="margin-bottom:8px">Enable CSPs for:</p>' + chk('frame', 'Frame sources') + chk('media', 'Media sources') + chk('style', 'Style sources') + chk('script', 'Script sources')) +
       '<h3 style="margin:16px 0 8px">Approved Frame Sources</h3>' + s.frames.map(function (f, i) { return '<div class="line"><span class="mono">' + esc(f) + '</span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="frame-del" data-key="' + i + '" aria-label="Remove ' + esc(f) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') +
       '<p style="margin-top:12px">' + btn('Add Frame Source', 'frame-add', '', 'plus') + '</p></section></div>';
   }
@@ -257,7 +264,7 @@
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
       '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#0b5cad') + col('accentDark', 'Dark mode accent color', '#7db7ff') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
       '<p class="note">The accent colours apply straight away. Check that text on buttons stays readable with the colour you pick.</p></section>' +
-      '<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section></div>';
+      H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {
     var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });
@@ -330,17 +337,17 @@
     return adminHead('import', btn('Import', 'imp-open', '', 'plus', 'btn--primary')) + intro(['Import Data', 'Import information from existing spreadsheets directly into the workspace.']) + '<div class="settings">' +
       '<section class="card"><h2>Import templates for standard data</h2><div class="btn-group">' + Object.keys(STD).map(function (k) { return tpl(k, STD[k][0]); }).join('') + '</div></section>' +
       '<section class="card"><h2>Import templates for custom asset layouts</h2><div class="btn-group">' + demoBtn('Start From Scratch', 'Creating a new asset layout from an import') + A.db.layouts.map(function (l) { return tpl(l.id, l.name); }).join('') + '</div></section>' +
-      '<p class="note">Each template downloads a CSV with the right header row. “Import” takes pasted CSV text and adds the rows to the data in this browser. A password column is ignored on purpose.</p></div>';
+      '<p class="note">Each template downloads a CSV with the right header row. “Import” takes pasted CSV text and adds the rows' + (A.remote ? '' : ' to the data in this browser') + '. A password column is ignored on purpose.</p></div>';
   }
   function exportPage() {
     var row = function (title, text, button) { return '<section class="card"><div class="line" style="border:0;align-items:flex-start"><div><h2 style="margin-bottom:4px">' + title + '</h2><p class="muted">' + text + '</p></div><div class="btn-group">' + button + '</div></div></section>'; };
-    return adminHead('export') + intro(['Export Data', 'Export data manually as PDF or CSV files, or run automatic weekly CSV exports.']) + '<div class="settings">' +
-      row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
+    return adminHead('export') + intro(['Export Data', A.remote ? 'Export data as CSV files.' : 'Export data manually as PDF or CSV files, or run automatic weekly CSV exports.']) + '<div class="settings">' +
+      H.local(row('Portal Record Export', 'Export a CSV of all records currently shared in portals across the instance', demoBtn('Export Portal CSV', 'Portal exports')) +
       row('Rest API', 'Export data with the full power of the REST API', demoBtn('View API Documentation', 'The API documentation')) +
-      row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export')) +
+      row('PDF', 'Download a copy of your data in a PDF format', demoBtn('Export PDF', 'PDF export'))) +
       row('CSV Export', 'Download a copy of your data in a CSV format for one or all clients.', btn('Export Data via CSV', 'exp-csv', '', 'file', 'btn--primary') + btn('Export Activity via CSV', 'exp-activity', '', 'file')) +
-      row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports')) +
-      '<p class="note">The CSV exports are real downloads built from the data in this browser. They never contain password values, because the prototype holds none.</p></div>';
+      H.local(row('Automatic S3 Export', 'Enter S3-compatible credentials and your data is exported automatically every Sunday morning', demoBtn('Set Up Automatic S3 Exports', 'Scheduled S3 exports'))) +
+      '<p class="note">The files never contain password values.</p></div>';
   }
   function exportCsv(kind, cid) {
     var db = A.db, keep = function (r) { return !cid || (kind === 'companies' ? r.id === cid : r.company === cid); }, cn = function (r) { var c = A.company(r.company); return c ? c.name : ''; }, rows;
@@ -361,7 +368,8 @@
 
   var admin0 = V.admin;
   V.admin = function (key) {
-    var main = SIMPLE[key] ? simplePage(key) : key === 'general' ? generalPage() : key === 'security' ? securityPage() : key === 'design' ? designPage() : key === 'integrations' ? integrationsPage() : key === 'import' ? importPage() : key === 'export' ? exportPage() : key === 'ipam' ? ipamPage()
+    if (A.remote && H.NOT_BUILT[key]) return H.notFound('Page');
+    var main = key === 'process-templates' && A.remote ? templatesPage() : SIMPLE[key] ? simplePage(key) : key === 'general' ? generalPage() : key === 'security' ? securityPage() : key === 'design' ? designPage() : key === 'integrations' ? integrationsPage() : key === 'import' ? importPage() : key === 'export' ? exportPage() : key === 'ipam' ? ipamPage()
       : key === 'api-keys' ? adminHead(key, demoBtn('New API Key', 'Generating API keys', 'plus')) + intro(['Generate API Keys', 'Use the REST API to automate your documentation processes and to customize assets, articles, and more.']) + A.table({ id: 'ad-keys', rows: [], rowId: function () { return ''; }, search: false, columns: [{ key: 'name', label: 'Name' }, { key: 'scope', label: 'Client Scope' }, { key: 'ips', label: 'Allowed IP Origin(s)' }, { key: 'by', label: 'Created By' }, { key: 'created', label: 'Date Created' }, { key: 'used', label: 'Last Used' }, { key: 'expires', label: 'Expires' }] })
       : null;
     if (main == null) return admin0(key);
@@ -474,6 +482,14 @@
           s.frames.push(v.src.trim()); A.save();
         } }); break;
       case 'frame-del': s.frames.splice(+d('key'), 1); A.save(); A.render(); break;
+      case 'print': window.print(); break;
+      case 'exp-list':
+        var lay = A.layout(d('layout')), labels = (lay.fields || []).map(function (x) { return x.label; });
+        download(lay.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv', toCsv([['name'].concat(labels)].concat(db.assets.filter(function (a) { return a.layout === lay.id && a.company === d('company'); }).map(function (a) {
+          var v = {}; a.fields.forEach(function (x) { if (x.l) v[x.l.toLowerCase()] = x.v; });
+          return [a.name].concat(labels.map(function (l) { return v[l.toLowerCase()] || ''; }));
+        }))));
+        break;
       case 'tpl':
         var ti = kindInfo(d('key')); if (ti) download(ti.label.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-template.csv', toCsv([ti.headers]));
         break;
