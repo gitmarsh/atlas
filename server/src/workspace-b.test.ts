@@ -16,7 +16,8 @@ describe('workspace: companies, layouts, assets, expirations, relations (slice B
     expect(ws.layouts.length).toBe(34);
     const apps = ws.layouts.find((l: { id: string }) => l.id === 'applications');
     expect(ws.layouts[0].id).toBe('active-directory-identity'); // by name
-    expect(apps).toMatchObject({ id: 'applications', name: 'Applications', icon: 'tool' });
+    expect(apps).toMatchObject({ id: 'applications', name: 'Applications', icon: 'applications' });
+    expect(ws.layouts.filter((l: { id: string; icon: string }) => l.icon !== l.id)).toEqual([]); // each has its own colour icon
     expect(apps.cols).toEqual(['Category', 'Version', 'Importance']);
     expect(apps.fields.length).toBeGreaterThan(0);
     expect(ws.assets.length).toBe(22);

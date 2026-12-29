@@ -52,7 +52,7 @@ window.SEED = {
   {
    "id": "applications",
    "name": "Applications",
-   "icon": "tool",
+   "icon": "applications",
    "desc": "Track software, licenses, and SaaS tools",
    "cols": [
     "Category",
@@ -63,7 +63,7 @@ window.SEED = {
   {
    "id": "backup",
    "name": "Backup",
-   "icon": "redo",
+   "icon": "backup",
    "desc": "Document backup jobs, schedules, and retention policies",
    "cols": [
     "Backup Frequency",
@@ -74,7 +74,7 @@ window.SEED = {
   {
    "id": "cellular-backup",
    "name": "Cellular Backup",
-   "icon": "signal",
+   "icon": "cellular-backup",
    "desc": "Document LTE/5G failover devices and data plans",
    "cols": [
     "Device Model",
@@ -85,7 +85,7 @@ window.SEED = {
   {
    "id": "computer-assets",
    "name": "Computer Assets",
-   "icon": "laptop",
+   "icon": "computer-assets",
    "desc": "Manage workstations, laptops, and desktops",
    "cols": [
     "Model",
@@ -96,7 +96,7 @@ window.SEED = {
   {
    "id": "contracts-slas",
    "name": "Contracts & SLAs",
-   "icon": "file",
+   "icon": "contracts-slas",
    "desc": "Manage MSAs, SLAs, and support agreements",
    "cols": [
     "Parties",
@@ -107,7 +107,7 @@ window.SEED = {
   {
    "id": "databases",
    "name": "Databases",
-   "icon": "database",
+   "icon": "databases",
    "desc": "Track database instances, engines, and backup schedules",
    "cols": [
     "Version",
@@ -118,7 +118,7 @@ window.SEED = {
   {
    "id": "door-access-systems",
    "name": "Door Access Systems",
-   "icon": "door",
+   "icon": "door-access-systems",
    "desc": "Document physical access control systems",
    "cols": [
     "Manufacturer",
@@ -129,7 +129,7 @@ window.SEED = {
   {
    "id": "email",
    "name": "Email",
-   "icon": "mail",
+   "icon": "email",
    "desc": "Document email accounts, domains, and mail servers",
    "cols": [
     "Webmail URL",
@@ -139,7 +139,7 @@ window.SEED = {
   {
    "id": "file-sharing",
    "name": "File Sharing",
-   "icon": "folder",
+   "icon": "file-sharing",
    "desc": "Map shared drives, DFS paths, and cloud storage",
    "cols": [
     "Server / Host",
@@ -150,7 +150,7 @@ window.SEED = {
   {
    "id": "insurance-policies",
    "name": "Insurance Policies",
-   "icon": "umbrella",
+   "icon": "insurance-policies",
    "desc": "Track cyber, liability, and property coverage",
    "cols": [
     "Carrier",
@@ -161,7 +161,7 @@ window.SEED = {
   {
    "id": "mobile-devices",
    "name": "Mobile Devices",
-   "icon": "mobile",
+   "icon": "mobile-devices",
    "desc": "Track phones, tablets, and hotspots",
    "cols": [
     "Make / Model",
@@ -172,7 +172,7 @@ window.SEED = {
   {
    "id": "nas",
    "name": "NAS",
-   "icon": "hdd",
+   "icon": "nas",
    "desc": "Document NAS devices, RAID levels, and shares",
    "cols": [
     "Model",
@@ -183,7 +183,7 @@ window.SEED = {
   {
    "id": "phone-systems-voip",
    "name": "Phone Systems / VoIP",
-   "icon": "phone",
+   "icon": "phone-systems-voip",
    "desc": "Document PBX systems, SIP trunks, and extensions",
    "cols": [
     "Provider",
@@ -194,7 +194,7 @@ window.SEED = {
   {
    "id": "requests-for-change",
    "name": "Requests for Change",
-   "icon": "wrench",
+   "icon": "requests-for-change",
    "desc": "Log change requests and approval workflows",
    "cols": [
     "Change Request Number"
@@ -203,7 +203,7 @@ window.SEED = {
   {
    "id": "security-cameras",
    "name": "Security Cameras",
-   "icon": "video",
+   "icon": "security-cameras",
    "desc": "Document camera systems, NVRs, and retention",
    "cols": [
     "Manufacturer / Platform",
@@ -214,7 +214,7 @@ window.SEED = {
   {
    "id": "special-role-devices",
    "name": "Special Role Devices",
-   "icon": "plug",
+   "icon": "special-role-devices",
    "desc": "Document servers, NAS, UPS, and other infrastructure",
    "cols": [
     "IP Address",
@@ -225,7 +225,7 @@ window.SEED = {
   {
    "id": "ups-pdu",
    "name": "UPS / PDU",
-   "icon": "battery",
+   "icon": "ups-pdu",
    "desc": "Track UPS units, battery health, and load ratings",
    "cols": [
     "Model",
@@ -236,7 +236,7 @@ window.SEED = {
   {
    "id": "vendors",
    "name": "Vendors",
-   "icon": "store",
+   "icon": "vendors",
    "desc": "Track vendor contacts, contracts, and support details",
    "cols": [
     "Status",
@@ -247,7 +247,7 @@ window.SEED = {
   {
    "id": "virtual-machines",
    "name": "Virtual Machines",
-   "icon": "cloud",
+   "icon": "virtual-machines",
    "desc": "Document VMs, hypervisors, and resource allocation",
    "cols": [
     "Host Server",
@@ -258,7 +258,7 @@ window.SEED = {
   {
    "id": "voip-phones",
    "name": "VoIP Phones",
-   "icon": "phone",
+   "icon": "voip-phones",
    "desc": "Track VoIP handsets, extensions, and assignments",
    "cols": [
     "Make / Model",

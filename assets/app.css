@@ -100,6 +100,18 @@ ul { margin: 0; padding: 0; list-style: none; }
 .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon--sm { width: 16px; height: 16px; }
 .icon--lg { width: 22px; height: 22px; }
+.icon--color { width: 22px; height: 22px; }
+.icon--color.icon--sm { width: 20px; height: 20px; }
+.icon-tile:has(.icon--color) { background: none; }
+.icon-tile .icon--color { width: 40px; height: 40px; }
+.field.iconpick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--s4); padding: 0; border: 0; }
+.iconpick legend { padding: 0; margin-bottom: 6px; font-size: var(--fs-sm); font-weight: 600; }
+.iconpick label { position: relative; margin: 0; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.iconpick label:hover { background: var(--surface-2); }
+.iconpick label:has(:checked) { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); background: var(--accent-soft); }
+.iconpick label:has(:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.iconpick input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.iconpick .icon--color { width: 30px; height: 30px; }
 
 /* ---------- buttons ---------- */
 .btn {

@@ -218,7 +218,14 @@
   };
 
   /* ---------- admin: asset layouts (create / edit / delete; the prototype's table was read-only) ---------- */
-  var ICONS = ['circle', 'tool', 'laptop', 'hdd', 'mobile', 'cloud', 'database', 'key', 'lock', 'globe', 'network', 'rack', 'file', 'alert', 'battery', 'umbrella', 'wrench', 'video', 'phone', 'camera', 'store', 'book'];
+  var ICONS = ['circle', 'tool', 'laptop', 'hdd', 'mobile', 'cloud', 'database', 'key', 'lock', 'globe', 'network', 'rack', 'file', 'alert', 'battery', 'umbrella', 'video', 'phone', 'camera', 'store', 'book'];
+  function iconPicker(cur) {
+    var all = A.colorIcons.concat(ICONS); if (all.indexOf(cur) < 0) all.push(cur);
+    return '<fieldset class="field iconpick"><legend>Icon</legend>' + all.map(function (i) {
+      var name = i.replace(/-/g, ' ');
+      return '<label title="' + esc(name) + '"><input type="radio" name="icon" value="' + esc(i) + '" aria-label="' + esc(name) + '"' + (i === cur ? ' checked' : '') + '>' + icon(i) + '</label>';
+    }).join('') + '</fieldset>';
+  }
   var TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox'];
   var EXPIRY = ['End Date', 'Renewal Date', 'Next Battery Replacement', 'Warranty End', 'License Expiration', 'Expiration Date'];
   function fieldLines(fields) { return (fields || []).map(function (f) { return [f.label, f.type, f.section || '', f.wide ? 'wide' : ''].join(' | '); }).join('\n'); }
@@ -234,7 +241,7 @@
     var n = !l; l = l || { icon: 'circle', fields: [] };
     A.modal({ title: n ? 'New Asset Layout' : 'Edit ' + l.name, submit: n ? 'Create' : 'Save', body:
       A.field('Name', 'name', l.name, { required: true }) +
-      A.field('Icon', 'icon', l.icon, { type: 'select', options: ICONS.map(function (i) { return [i, i]; }) }) + A.field('Description', 'desc', l.desc) +
+      A.field('Description', 'desc', l.desc) + iconPicker(l.icon) +
       A.field('List columns (field labels, comma separated)', 'cols', (l.cols || []).join(', ')) +
       A.field('Fields, one per line: Label | type (' + TYPES.join('/') + ') | section | wide', 'fields', fieldLines(l.fields), { type: 'textarea' }) + note(SAVED),
       onSubmit: function (d) {

@@ -139,7 +139,10 @@
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>'
   };
+  /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
+  App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
   var icon = App.icon = function (name, cls) {
+    if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
 
