@@ -17,10 +17,10 @@ Atlas against Hudu 2.50.3, page by page. A line is ticked when it works in a bro
 - [x] Rack roles; description, serial, asset tag, width, wattage, descending units
 
 ## 3. Files and writing
-- [ ] File uploads on records, photos with folders
-- [ ] Article editor that keeps formatting; public article links
-- [ ] Clients: parent, logo, nickname, second address line, country, map link, quick notes, portal overview
-- [ ] Own logos, custom CSS
+- [x] File uploads on records, photos with folders
+- [x] Article editor that keeps formatting; public article links
+- [x] Clients: parent, logo, nickname, second address line, country, map link, quick notes, portal overview
+- [x] Own logos, custom CSS
 
 ## 4. Email and automation
 - [ ] Email setup (SMTP and Microsoft Graph) with a test message

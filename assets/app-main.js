@@ -245,8 +245,8 @@
     var act = el.getAttribute('data-act'), d = function (k) { return el.getAttribute('data-' + k); }, db = A.db, st;
     switch (act) {
       case 'demo': e.preventDefault(); closeMenus(); A.demo(d('what')); break;
-      case 'modal-back': if (e.target === el) A.closeModal(); break;
-      case 'modal-close': A.closeModal(); break;
+      case 'modal-back': if (e.target === el) A.leaveModal(); break;
+      case 'modal-close': A.leaveModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
       case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
       case 'signout': remember(''); A.setSignedIn(false); navigated = true; location.hash = '#/login'; break;
@@ -352,7 +352,7 @@
   function onKey(e) {
     var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName), modal = document.getElementById('modal-form');
     if (e.key === 'Escape') {
-      if (modal) { A.closeModal(); return; }
+      if (modal) { A.leaveModal(); return; }
       closeMenus(); closeSearch(); if (ae && ae.id === 'hq') ae.blur(); return;
     }
     if (ae && ae.id === 'hq') {

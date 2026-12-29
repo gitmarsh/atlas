@@ -196,7 +196,7 @@
           { key: 'asset', label: 'Asset', get: function (x) { var a = A.asset(x.asset); return a ? a.name : ''; }, html: function (x) { var a = A.asset(x.asset); return a ? link('#/a/' + a.id, a.name) : '<span class="muted">—</span>'; } },
           { key: 'mac', label: 'MAC address' }, { key: 'notes', label: 'Notes', clip: true },
           { key: 'act', label: '', sort: false, hide: false, html: function (x) { var K = R + ' data-key="' + esc(x.id) + '"'; return '<span class="btn-group"><button type="button" class="btn btn--ghost btn--icon" data-act="ip-edit" ' + K + ' aria-label="Edit ' + esc(x.address) + '">' + icon('edit', 'icon--sm') + '</button><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="ip-remove" ' + K + ' aria-label="Remove ' + esc(x.address) + '">' + icon('trash', 'icon--sm') + '</button></span>'; } }] })
-          : '<div class="card"><div class="empty"><p>None listed</p></div></div>') : '');
+          : '<div class="card"><div class="empty"><p>None listed</p></div></div>') + '<div style="margin-top:16px">' + A.filesGroup('network', id) + '</div>' : '');
     return { nav: 'c', title: n.name, html: H.shell(H.clientSidebar(c, 'networks'), main) };
   };
   V.website = function (id) {
@@ -209,7 +209,7 @@
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a></div></div>' + H.flagBanners('website', id) +
       '<p class="page-desc">' + (esc(w.notes) || 'No notes...') + '</p>' +
       '<dl class="card summary">' + dl('Status', w.status ? esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
-      '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + '</div>';
+      '<div style="max-width:880px">' + recs('A Records', ['IP Address', 'TTL']) + recs('AAAA Records', ['IP Address', 'TTL']) + recs('MX Records', ['Pref', 'Hostname', 'TTL']) + recs('Nameservers', ['Hostname']) + (A.remote ? A.filesGroup('website', id) : '') + '</div>';
     return { nav: 'c', title: w.name, html: H.shell(H.clientSidebar(c, 'websites'), main) };
   };
 
@@ -285,7 +285,7 @@
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
       '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f0870f') + col('accentDark', 'Dark mode accent color', '#72a9e3') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
       '<p class="note">The accent colours apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
-      H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
+      (A.remote ? A.brandCards() : '') + H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {
     var db = A.db, q = (UI.integQ || '').toLowerCase(), active = db.integrations.map(function (i) { return i.name; });

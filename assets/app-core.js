@@ -245,7 +245,7 @@
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
     modalCb = opts.onSubmit || null; lastFocus = document.activeElement;
-    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '" id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+    root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '"' + (opts.guard ? ' data-guard' : '') + ' id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
       '<footer class="modal__foot"><button type="button" class="btn" data-act="modal-close">' + esc(opts.cancel || 'Cancel') + '</button>' +
@@ -253,6 +253,8 @@
     var first = root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
     if (first) first.focus();
   };
+  /* Closing by Escape, Cancel or a click beside it: asks first when a text was being written. */
+  App.leaveModal = function () { if (document.querySelector('#modal-form[data-guard]') && App.editorsDirty() && !confirm('Discard what you wrote?')) return; App.closeModal(); };
   App.closeModal = function () {
     document.getElementById('modal-root').innerHTML = ''; modalCb = null;
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();

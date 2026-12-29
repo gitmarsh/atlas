@@ -8,6 +8,7 @@ import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { hashPassword, sha256, verifyPassword } from '../identity/crypto.js';
 import { assertEmailFree, emailSchema, getSettings, publicUser, requestToken, type UserRow } from '../identity/shared.js';
+import { brandingUrls } from './branding.routes.js';
 import { ssoSettings } from '../identity/oidc.js';
 import { Throttle } from '../identity/throttle.js';
 import * as twoFactor from '../identity/two-factor.js';
@@ -93,7 +94,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
 
   app.get('/api/meta', async () => {
     const general = getSettings<GeneralSettings>(ctx.db, 'general') ?? { instance: 'Atlas', singular: 'Client', plural: 'Clients' };
-    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: ssoSettings(db).enabled ? ssoSettings(db).label : null };
+    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: ssoSettings(db).enabled ? ssoSettings(db).label : null, branding: brandingUrls(db) };
   });
 
   app.post('/api/auth/login', async (req, reply) => {

@@ -13,7 +13,7 @@ import { rackDetails, rackFigures, type RackRow } from '../routes/racks.routes.j
 
 interface PasswordRow { id: string; company_id: string; name: string; username: string; secret: string; url: string; notes: string; asset_id: string | null; otp: string; folder: string; pwned_count: number | null; password_changed_at: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface VaultRow { id: string; user_id: string; name: string; username: string; secret: string; url: string; notes: string; created_at: string; updated_at: string; created_by: string | null }
-interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; created_at: string; updated_at: string; created_by: string | null }
+interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; public: number; archived: number; share_token: string | null; created_at: string; updated_at: string; created_by: string | null }
 interface ProcessRow { id: string; company_id: string; name: string; description: string; tasks: string; created_at: string; updated_at: string; created_by: string | null }
 interface RunRow { id: string; process_id: string; started_at: string; started_by: string; done: string }
 
@@ -91,6 +91,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
       html: a.html,
       public: a.public === 1,
       archived: a.archived === 1,
+      share: a.share_token,
       created: a.created_at,
       updated: a.updated_at,
       createdBy: creator(a.created_by),

@@ -8,7 +8,7 @@
   function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
   /* ================= signing in ================= */
-  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; A.db.instance = m.instance; }, function () {}); };
+  A.loadMeta = function () { return Api.get('/api/meta', { noRedirect: true }).then(function (m) { S.meta = m; A.db.instance = m.instance; A.applyBranding(m.branding); }, function () {}); };
   var WHY = {
     expired: 'That took too long or was started in another window. Try again.', provider: 'The sign-in service did not answer as expected. Try again, or tell an administrator.',
     token: 'The answer of the sign-in service could not be trusted. Tell an administrator.', email: 'The sign-in service did not confirm your email address. Tell an administrator.',

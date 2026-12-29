@@ -27,7 +27,7 @@ describe('asset field helpers', () => {
       ['fld_lay_2', 'Port', 'Support', 'number', false, false],
       ['fld_lay_3', 'IMEI', 'Support', 'text', false, false],
       ['fld_lay_4', 'Renewal Date', 'Support', 'date', false, true],
-      ['fld_lay_5', 'Notes', 'Support', 'textarea', true, false],
+      ['fld_lay_5', 'Notes', 'Support', 'rich', true, false],
     ]);
     const rows = templateRows(fields);
     expect(rows.map((r) => ('h' in r ? { h: r.h } : r.field.label))).toEqual(['Webpage', { h: 'Support' }, 'Port', 'IMEI', 'Renewal Date', 'Notes']);

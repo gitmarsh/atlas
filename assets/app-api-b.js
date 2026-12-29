@@ -14,20 +14,22 @@
   var SAVED = 'Saved on the server.';
 
   /* ---------- companies ---------- */
-  var COMPANY_KEYS = ['name', 'type', 'idNumber', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'website'];
+  var COMPANY_KEYS = ['name', 'type', 'idNumber', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'website', 'nickname', 'address2', 'country'];
   B.clientForm = function (c) {
     var n = !c; c = c || { type: 'Client' };
     A.modal({ title: n ? 'New Client' : 'Edit ' + c.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Name', 'name', c.name, { required: true }) + A.field('Type', 'type', c.type) + A.field('Client ID Number', 'idNumber', c.idNumber) + A.field('Address', 'address', c.address, { type: 'textarea' }) +
-        A.field('City', 'city', c.city) + A.field('State/Province', 'state', c.state) + A.field('Postal code', 'zip', c.zip) + A.field('Phone', 'phone', c.phone) + A.field('Fax', 'fax', c.fax) + A.field('Website', 'website', c.website) + note(SAVED),
+      body: A.field('Name', 'name', c.name, { required: true }) + A.field('Nickname', 'nickname', c.nickname) + A.logoPick(c) + A.field('Type', 'type', c.type) +
+        A.field('Belongs to', 'parentId', c.parent || '', { type: 'select', options: [['', 'No other client']].concat(A.db.companies.filter(function (x) { return x.id !== c.id; }).map(function (x) { return [x.id, x.name]; })) }) + A.field('Client ID Number', 'idNumber', c.idNumber) +
+        A.field('Address', 'address', c.address, { type: 'textarea' }) + A.field('Address, second line', 'address2', c.address2) + A.field('City', 'city', c.city) + A.field('State/Province', 'state', c.state) + A.field('Postal code', 'zip', c.zip) + A.field('Country', 'country', c.country) +
+        A.field('Phone', 'phone', c.phone) + A.field('Fax', 'fax', c.fax) + A.field('Website', 'website', c.website),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = {}; COMPANY_KEYS.forEach(function (k) { body[k] = d[k].trim(); });
-        var p = n ? Api.post('/api/companies', body) : Api.put('/api/companies/' + c.id, body);
+        var body = { parentId: d.parentId || null }, picked = document.getElementById('logo-file').files[0]; COMPANY_KEYS.forEach(function (k) { body[k] = d[k].trim(); });
+        var p = (n ? Api.post('/api/companies', body) : Api.put('/api/companies/' + c.id, body)).then(function (row) { return A.logoSend(row.id, picked, d.logoGone).then(function () { return row; }); });
         Api.try(p, n ? 'Client created' : 'Client saved').then(function (row) {
           if (!row) return;
-          if (n) { A.db.companies.push(row); A.closeModal(); location.hash = '#/c/' + row.id; }
-          else { upsert(A.db.companies, row); A.closeModal(); A.render(); }
+          A.closeModal(); if (n) location.hash = '#/c/' + row.id;
+          reload();
         });
         return false;
       } });

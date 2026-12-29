@@ -8,7 +8,7 @@
   function wrap(label, control) { return '<label class="field"><span>' + esc(label) + '</span>' + control + '</label>'; }
 
   /* ================= field types ================= */
-  A.FIELD_TYPES = [['text', 'Text'], ['textarea', 'Long text'], ['list', 'Drop-down'], ['number', 'Number'], ['date', 'Date'], ['checkbox', 'Yes / No'], ['url', 'Web address'], ['email', 'Email'], ['phone', 'Phone'], ['asset', 'Another asset'], ['secret', 'Secret (encrypted)']];
+  A.FIELD_TYPES = [['text', 'Text'], ['rich', 'Formatted text'], ['textarea', 'Long text'], ['list', 'Drop-down'], ['number', 'Number'], ['date', 'Date'], ['checkbox', 'Yes / No'], ['url', 'Web address'], ['email', 'Email'], ['phone', 'Phone'], ['asset', 'Another asset'], ['secret', 'Secret (encrypted)']];
   var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   /* "2028-01-14" or "Friday, 14 Jan. 2028" as 2028-01-14; '' when it is no date. */
   A.isoDate = function (v) {
@@ -28,6 +28,7 @@
   /* The control for layout field `f`; `row` is what the asset holds now. */
   A.fieldInput = function (f, name, row, cid) {
     var v = row && row.v || '', input = function (type, more) { return wrap(f.label, '<input type="' + type + '" name="' + name + '" value="' + esc(v) + '"' + (more || '') + '>'); };
+    if (f.type === 'rich') return A.editorField(f.label, name, row && (row.html || row.v), !!(row && row.html));
     if (f.type === 'textarea' || f.wide) return A.field(f.label, name, v, { type: 'textarea' });
     if (f.type === 'list') return A.listField(f.label, name, v, f.listId);
     if (f.type === 'checkbox') return wrap(f.label, select('name="' + name + '"', [['', '—'], ['Yes', 'Yes'], ['No', 'No']], /^(yes|true|on|1)$/i.test(v) ? 'Yes' : v ? 'No' : ''));
@@ -107,7 +108,7 @@
       if (!label) throw new Error('Every field needs a label');
       if (seen[label.toLowerCase()]) throw new Error('Two fields share the label “' + label + '”');
       seen[label.toLowerCase()] = 1; if (part(li, 'column').checked) cols.push(label);
-      var f = { id: id || 'fld_' + A.uid(i) + '_' + i, label: label, type: type, section: part(li, 'section').value.trim() || null, wide: type === 'textarea' || !!(old && old.wide && old.type === type), expiry: type === 'date' && part(li, 'expiry').checked };
+      var f = { id: id || 'fld_' + A.uid(i) + '_' + i, label: label, type: type, section: part(li, 'section').value.trim() || null, wide: type === 'textarea' || type === 'rich' || !!(old && old.wide && old.type === type), expiry: type === 'date' && part(li, 'expiry').checked };
       if (type === 'list') { f.listId = part(li, 'list').value; if (!f.listId) throw new Error('Choose a list for “' + label + '”'); }
       return f;
     });

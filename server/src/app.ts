@@ -63,6 +63,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
     app.get('/', (_req, reply) => reply.sendFile('index.html', web));
     app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
+    app.get('/article.html', (_req, reply) => reply.header('Referrer-Policy', 'no-referrer').sendFile('article.html', web));
     app.get('/share.html', (_req, reply) => reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').sendFile('share.html', web));
   }
 
@@ -70,7 +71,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   /* Scripts only from Atlas itself: an article or note with HTML in it cannot run anything. Pages may embed only the
      frame sources listed in Admin > Security, and nobody may embed Atlas. */
-  const PAGES = new Set(['/', '/index.html', '/share.html']);
+  const PAGES = new Set(['/', '/index.html', '/share.html', '/article.html']);
   app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');

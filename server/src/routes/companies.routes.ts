@@ -7,6 +7,7 @@ import { ApiError, parse } from '../http.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, removeRecordMeta } from '../records.js';
 import type { SessionUser } from '../auth.js';
+import { keepInlineImages } from '../lib/files.js';
 import { tableExists } from '../lib/record-lookup.js';
 
 export interface CompanyRow {
@@ -24,6 +25,12 @@ export interface CompanyRow {
   website: string;
   notes: string;
   archived: number;
+  nickname: string;
+  parent_id: string | null;
+  address2: string;
+  country: string;
+  portal_notes: string;
+  logo: string | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -42,6 +49,11 @@ export const companyInput = z.object({
   fax: text,
   website: text,
   notes: text,
+  nickname: text,
+  parentId: z.string().nullable().default(null),
+  address2: text,
+  country: text,
+  portalNotes: text,
   archived: z.boolean().optional(),
 });
 export type CompanyInput = z.infer<typeof companyInput>;
@@ -58,10 +70,15 @@ export const companyPatch = z.object({
   fax: text.optional(),
   website: text.optional(),
   notes: text.optional(),
+  nickname: text.optional(),
+  parentId: z.string().nullable().optional(),
+  address2: text.optional(),
+  country: text.optional(),
+  portalNotes: text.optional(),
   archived: z.boolean().optional(),
 });
 
-export const COMPANY_COLS = 'id, company_id, name, type, id_number, address, city, state, zip, phone, fax, website, notes, archived, created_at, updated_at, created_by';
+export const COMPANY_COLS = 'id, company_id, name, type, id_number, address, city, state, zip, phone, fax, website, notes, archived, created_at, updated_at, created_by, nickname, parent_id, address2, country, portal_notes, logo';
 
 export function companyJson(db: DB, row: CompanyRow) {
   const flags = db.prepare('SELECT id, flag_type_id AS flagTypeId, description FROM flags WHERE record_type = ? AND record_id = ? ORDER BY created_at DESC')
@@ -80,6 +97,12 @@ export function companyJson(db: DB, row: CompanyRow) {
     website: row.website,
     notes: row.notes,
     archived: !!row.archived,
+    nickname: row.nickname,
+    parent: row.parent_id,
+    address2: row.address2,
+    country: row.country,
+    portalNotes: row.portal_notes,
+    logo: row.logo ? `/api/files/${row.logo}` : null,
     created: row.created_at,
     updated: row.updated_at,
     createdBy: row.created_by,
@@ -135,6 +158,22 @@ function setArchived(db: DB, user: SessionUser, row: CompanyRow, archived: boole
 }
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
+  const LARGE = { bodyLimit: 40 * 1024 * 1024 };
+  /** Both texts at once, so that the clean-up of pictures sees what each of them still shows. */
+  const saveTexts = (id: string, notes: string, portal: string, by: string) => {
+    run(db, 'UPDATE companies SET notes = ?, portal_notes = ? WHERE id = ?', notes, portal, id);
+    const n = keepInlineImages(db, notes, 'company', id, by);
+    run(db, 'UPDATE companies SET notes = ? WHERE id = ?', n, id);
+    run(db, 'UPDATE companies SET portal_notes = ? WHERE id = ?', keepInlineImages(db, portal, 'company', id, by), id);
+  };
+  const checkParent = (id: string, parentId: string | null) => {
+    for (let at = parentId, i = 0; at; i++) {
+      if (at === id || i > 50) throw ApiError.badRequest('Validation failed', { parentId: 'A client cannot be its own parent' });
+      const p = one<{ parent_id: string | null }>(db, 'SELECT parent_id FROM companies WHERE id = ?', at);
+      if (!p) throw ApiError.badRequest('Validation failed', { parentId: 'Unknown parent client' });
+      at = p.parent_id;
+    }
+  };
   app.get('/api/companies', async (req) => {
     const q = parse(z.object({ archived: z.enum(['true', 'false', 'all']).default('false') }), req.query);
     const where = q.archived === 'all' ? '' : q.archived === 'true' ? 'WHERE archived = 1' : 'WHERE archived = 0';
@@ -142,15 +181,17 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return { items: rows.map((r) => companyJson(db, r)) };
   });
 
-  app.post('/api/companies', async (req, rep: FastifyReply) => {
+  app.post('/api/companies', LARGE, async (req, rep: FastifyReply) => {
     const body = parse(companyInput, req.body);
     const user = req.user!;
     const id = newId('cmp');
     const now = nowIso();
+    checkParent(id, body.parentId);
     tx(db, () => {
       db.prepare(
-        `INSERT INTO companies (${COMPANY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, id, body.name, body.type || 'Client', body.idNumber, body.address, body.city, body.state, body.zip, body.phone, body.fax, body.website, body.notes, body.archived ? 1 : 0, now, now, user.name);
+        `INSERT INTO companies (${COMPANY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      ).run(id, id, body.name, body.type || 'Client', body.idNumber, body.address, body.city, body.state, body.zip, body.phone, body.fax, body.website, '', body.archived ? 1 : 0, now, now, user.name, body.nickname, body.parentId, body.address2, body.country, '');
+      saveTexts(id, body.notes, body.portalNotes, user.name);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name, record: { type: 'company', id }, companyId: id });
     });
     return rep.code(201).send(companyJson(db, getCompany(db, id)));
@@ -158,19 +199,21 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.get('/api/companies/:id', async (req) => companyJson(db, getCompany(db, (req.params as { id: string }).id)));
 
-  app.put('/api/companies/:id', async (req) => {
+  app.put('/api/companies/:id', LARGE, async (req) => {
     const { id } = req.params as { id: string };
     const body = parse(companyPatch, req.body);
     if (Object.keys(body).length === 0) throw ApiError.badRequest('Nothing to update');
     const user = req.user!;
     const row = getCompany(db, id);
     const next = { ...row, name: body.name ?? row.name, type: body.type ?? row.type, id_number: body.idNumber ?? row.id_number, address: body.address ?? row.address, city: body.city ?? row.city,
-      state: body.state ?? row.state, zip: body.zip ?? row.zip, phone: body.phone ?? row.phone, fax: body.fax ?? row.fax, website: body.website ?? row.website, notes: body.notes ?? row.notes,
+      state: body.state ?? row.state, zip: body.zip ?? row.zip, phone: body.phone ?? row.phone, fax: body.fax ?? row.fax, website: body.website ?? row.website, nickname: body.nickname ?? row.nickname, parent_id: body.parentId === undefined ? row.parent_id : body.parentId, address2: body.address2 ?? row.address2, country: body.country ?? row.country,
       archived: body.archived === undefined ? row.archived : body.archived ? 1 : 0 };
+    checkParent(id, next.parent_id);
     tx(db, () => {
       db.prepare(
-        'UPDATE companies SET name = ?, type = ?, id_number = ?, address = ?, city = ?, state = ?, zip = ?, phone = ?, fax = ?, website = ?, notes = ?, archived = ?, updated_at = ? WHERE id = ?',
-      ).run(next.name, next.type, next.id_number, next.address, next.city, next.state, next.zip, next.phone, next.fax, next.website, next.notes, next.archived, nowIso(), id);
+        'UPDATE companies SET name = ?, type = ?, id_number = ?, address = ?, city = ?, state = ?, zip = ?, phone = ?, fax = ?, website = ?, nickname = ?, parent_id = ?, address2 = ?, country = ?, archived = ?, updated_at = ? WHERE id = ?',
+      ).run(next.name, next.type, next.id_number, next.address, next.city, next.state, next.zip, next.phone, next.fax, next.website, next.nickname, next.parent_id, next.address2, next.country, next.archived, nowIso(), id);
+      if (body.notes !== undefined || body.portalNotes !== undefined) saveTexts(id, body.notes ?? row.notes, body.portalNotes ?? row.portal_notes, user.name);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: next.name, record: { type: 'company', id }, companyId: id });
     });
     return companyJson(db, getCompany(db, id));

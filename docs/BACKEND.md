@@ -362,3 +362,15 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Networks** nest through `parent_id`; a "subnet" is a network with a parent. An address is filed in the innermost network around it.
   `assigned` = addresses in subnets and single addresses, counted once, plus the number kept by hand; `firstFree` skips all of them.
 - **VLAN zones** are ranges of VLAN IDs per client that cannot overlap. **Racks** add up the watts of their units.
+
+## Files, formatted texts, branding (migration 123)
+
+- **Files** lie in `files/` next to the database (`ATLAS_FILES_DIR`), up to `ATLAS_MAX_FILE_MB` (100) each. **Back that folder up together with the
+  database.** They are not encrypted. An upload is the raw file as `application/octet-stream`: `POST /api/records/:type/:id/files?name=`,
+  `POST /api/companies/:cid/photos?name=&folder=`, `PUT /api/companies/:cid/logo`. The type comes from the bytes; only pictures and PDFs are
+  shown, all else is a download, and every reply is sandboxed. A file is as visible as its record and goes with it.
+- **Formatted texts**: `assets/editor.js` writes them, `assets/clean.js` cleans them when pasted, saved and shown. Pictures arrive as `data:` addresses
+  and become files (`keepInlineImages`); pictures a text no longer shows are deleted. Asset fields of type `rich` keep the formatting in `html`
+  and the words in `value`.
+- **Public articles**: `POST/DELETE /api/articles/:id/share`, read at `/article.html#<token>`. The switch *Sharing outside Atlas* turns them off, too.
+- **Branding**: `PUT/DELETE /api/admin/branding/{header,signin,favicon,css}`, served without a session. `/?safe` opens Atlas without the stylesheet.

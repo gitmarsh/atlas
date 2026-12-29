@@ -9,18 +9,12 @@
   var revealed = {};   /* password id -> value shown while the eye icon is on */
 
   /* ---------- helpers ---------- */
-  function toText(html) {
-    var t = document.createElement('textarea');
-    t.innerHTML = String(html || '').replace(/<\/(p|li|h[1-6]|tr|div)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, '');
-    return t.value.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  }
-  function toHtml(text) { return String(text || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>'; }).join(''); }
   function upsert(coll, item) { var list = A.db[coll] = A.db[coll] || []; for (var i = 0; i < list.length; i++) if (list[i].id === item.id) { list[i] = item; return; } list.push(item); }
   function drop(coll, id) { var list = A.db[coll]; if (list) A.db[coll] = list.filter(function (x) { return x.id !== id; }); }
   function go(hash) { if (location.hash === hash) A.render(); else location.hash = hash; }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder, pwned: r.pwned == null ? null : r.pwned, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, hasOtp: !!r.hasOtp, passwordChanged: r.passwordChanged, synced: r.synced || null, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
-  function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
+  function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, share: r.share || null, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {} }; }
   function syncProcess(p) { var runs = A.db.runs.filter(function (r) { return r.process === p.id; }); p.runs = runs.length; return runs; }
@@ -94,15 +88,14 @@
       } });
   }
   function articleForm(a, cid) {
-    var n = !a, before = n ? '' : toText(a.html); a = a || { folder: '' };
-    A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Title', 'name', a.name, { required: true }) + A.field('Folder', 'folder', a.folder) + A.field('Content', 'body', before, { type: 'textarea' }) +
-        '<label class="check"><input type="checkbox" name="public"' + (a.public ? ' checked' : '') + '>Public article</label>' +
-        '<p class="note">Plain text only here; blank lines start a new paragraph. Editing the content replaces the original formatting.</p>',
+    var n = !a, folders = {}; a = a || { folder: '' };
+    A.db.articles.forEach(function (x) { if ((x.company || '') === (cid || '') && x.folder) folders[x.folder] = 1; });
+    A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', wide: true, guard: true,
+      body: A.field('Title', 'name', a.name, { required: true }) + '<label class="field"><span>Folder</span><input type="text" name="folder" list="kb-folders" value="' + esc(a.folder) + '"><datalist id="kb-folders">' + Object.keys(folders).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>' +
+        A.editorField('Content', 'html', a.html, true, true) + '<label class="check"><input type="checkbox" name="public"' + (a.public ? ' checked' : '') + '>Show it in the client portal</label>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), folder: d.folder.trim(), public: !!d.public };
-        if (n || d.body.trim() !== before) body.html = toHtml(d.body);
+        var body = { name: d.name.trim(), folder: d.folder.trim(), public: !!d.public, html: d.html };
         Api.try(n ? Api.post(cid ? '/api/companies/' + encodeURIComponent(cid) + '/articles' : '/api/kb', body) : Api.put('/api/articles/' + encodeURIComponent(a.id), body), n ? 'Article created' : 'Article saved')
           .then(function (r) {
             if (!r) return;

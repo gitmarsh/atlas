@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SessionUser } from '../auth.js';
 import { nextRun, type IntegrationRow } from '../integrations/runner.js';
 import type { DB } from '../db.js';
+import { fileJson, type FileRow } from '../lib/files.js';
+import { brandingUrls } from '../routes/branding.routes.js';
 import { passwordAccess, recordFilter } from '../identity/access.js';
 import { all, one } from '../db.js';
 
@@ -44,6 +46,10 @@ const shared: Collector = (db, user) => {
       .map((f) => ({ id: f.id, type: f.record_type, record: f.record_id, flag: f.flag_type_id, desc: f.description, by: f.created_by ?? '', date: f.created_at.slice(0, 10) })),
     labels: all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
     recordLabels: all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels').filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
+    files: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE").filter((f) => visible(f.record_type, f.record_id)).map(fileJson),
+    photos: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'photo' ORDER BY name COLLATE NOCASE").map((f) => ({ ...fileJson(f), company: f.record_id, folder: f.folder_id ?? '' })),
+    photoFolders: all(db, 'SELECT id, company_id AS company, name FROM photo_folders ORDER BY name COLLATE NOCASE'),
+    branding: brandingUrls(db),
     favorites: all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC', userId)
       .filter((f) => visible(f.record_type, f.record_id))
       .map((f) => ({ type: f.record_type, id: f.record_id })),

@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { LIST_FIELDS } from './list-fields.js';
 
-export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox', 'list', 'email', 'phone', 'asset', 'secret'] as const;
+export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'url', 'checkbox', 'list', 'email', 'phone', 'asset', 'secret', 'rich'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 export interface LayoutField {
@@ -64,7 +64,7 @@ export function deriveLayoutFields(layoutId: string, assetFields: SeedField[]): 
     const list = lists.find(([l]) => l === label);
     if (list) { out.push({ id: `fld_${layoutId}_${i}`, label, section, type: 'list', listId: list[1], wide: false, expiry: false }); return; }
     if (expiry) type = 'date';
-    else if (f.html || f.full) type = 'textarea';
+    else if (f.html || f.full) type = 'rich';
     else if (/^https?:\/\/\S+$/.test(value)) type = 'url';
     else if (/^\d{1,6}$/.test(value) && !/imei|serial|sim|mac|tag/i.test(label)) type = 'number';
     out.push({ id: `fld_${layoutId}_${i}`, label, section, type, wide: !!(f.full || f.html), expiry });
@@ -135,6 +135,12 @@ export function coerceFieldValue(field: LayoutField, raw: unknown): string {
       return s;
   }
 }
+
+/** The readable text of a formatted value, for search, tables and exports. */
+export function plainText(html: string): string {
+  return html.replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+}
+export const looksLikeHtml = (s: string) => /<(p|br|b|strong|i|em|u|s|ul|ol|li|h[1-6]|table|a|img|div|span|pre|code|blockquote|hr)\b[^>]*>/i.test(s);
 
 /** The `{h}` / `{l, v}` row order the frontend renders, headings taken from the layout's section order. */
 export function templateRows(fields: LayoutField[]): Array<{ h: string } | { field: LayoutField }> {

@@ -32,7 +32,7 @@ describe('slice A — identity & admin', () => {
   it('serves /api/meta without a session', async () => {
     const r = await t.anon({ method: 'GET', url: '/api/meta' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', sso: null });
+    expect(r.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', sso: null, branding: {} });
   });
 
   /* ---------- auth ---------- */
@@ -218,7 +218,7 @@ describe('slice A — identity & admin', () => {
     const r = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants', weekStart: 'Monday', timezone: '(GMT+00:00) UTC' } });
     expect(r.statusCode).toBe(200);
     expect(r.json().weekStart).toBe('Monday');
-    expect((await t.anon({ method: 'GET', url: '/api/meta' })).json()).toEqual({ instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants', sso: null });
+    expect((await t.anon({ method: 'GET', url: '/api/meta' })).json()).toEqual({ instance: 'Ariat Labs', singular: 'Tenant', plural: 'Tenants', sso: null, branding: {} });
     const empty = await t.asAdmin({ method: 'PUT', url: '/api/admin/settings/general', payload: { instance: ' ' } });
     expect(empty.statusCode).toBe(400);
     expect(empty.json().error.details.instance).toBeTruthy();

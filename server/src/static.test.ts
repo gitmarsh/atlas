@@ -11,10 +11,10 @@ describe('static files', () => {
   const status = async (url: string) => (await app.inject({ url })).statusCode;
 
   it('serves the page and its assets', async () => {
-    for (const url of ['/', '/index.html', '/share.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
+    for (const url of ['/', '/index.html', '/share.html', '/article.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
   });
   it('loads every script there is', async () => {
-    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body;
+    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body + (await app.inject({ url: '/article.html' })).body;
     const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
     expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual([]);
   });

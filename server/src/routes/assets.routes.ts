@@ -5,9 +5,10 @@ import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity, removeRecordMeta } from '../records.js';
-import { coerceFieldValue, parseDateValue, templateRows, type Layout } from '../lib/asset-fields.js';
+import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type Layout } from '../lib/asset-fields.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
+import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { getCompany } from './companies.routes.js';
@@ -54,7 +55,7 @@ export function assetFields(db: DB, assetId: string, layoutId: string) {
     const f = t.field, r = left.get(f.id) ?? left.get(f.label);
     left.delete(f.id); left.delete(f.label);
     if (f.type === 'secret') return { l: f.label, v: '', full: 0, t: 'secret', f: f.id, has: !!r?.value };
-    return { ...value(r, f.label, f.wide), ...(['email', 'phone', 'asset', 'date'].includes(f.type) ? { t: f.type } : {}) };
+    return { ...value(r, f.label, f.wide), ...(['email', 'phone', 'asset', 'date', 'rich'].includes(f.type) ? { t: f.type } : {}) };
   });
   // A leftover that is encrypted belonged to a secret field: it is not shown.
   for (const r of left.values()) if (r.value && !r.value.startsWith('v1:')) out.push(value(r, r.label ?? '', false));
@@ -123,6 +124,12 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
       // A secret that was not sent stays as it is; an empty one is removed.
       let value = field.type === 'secret' ? (raw === undefined ? old?.value ?? '' : encryptSecret(raw)) : coerceFieldValue(field, raw);
       if (field.type === 'asset' && value) value = linkedAsset(db, assetId, value);
+      if (field.type === 'rich') {
+        // Sent with tags: the formatting goes to `html`, the words to `value`. Plain text stays plain.
+        const rich = looksLikeHtml(value) ? value : null, same = !rich && old?.html && old.value === value;
+        out.push({ position, heading: null, label: field.label, value: rich ? plainText(rich) : value, full: 1, href: null, html: same ? old.html : rich, fieldId: field.id, expiry: null });
+        return;
+      }
       const changed = !old || old.value !== value;
       const html = !changed && old?.html && field.type !== 'secret' ? old.html : null;
       const href = html ? null : !changed && old?.href ? old.href : /^https?:\/\/\S+$/.test(value) ? value : null;
@@ -133,6 +140,9 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     }
   });
   if (Object.keys(details).length) throw ApiError.badRequest('Validation failed', details);
+  // All formatted fields together: a picture stays as long as one of them shows it.
+  const mark = '\u0000', texts = keepInlineImages(db, out.map((r) => r.html ?? '').join(mark), 'asset', assetId, null).split(mark);
+  out.forEach((r, i) => { if (r.html) r.html = texts[i]!; });
   run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', assetId);
   const ins = db.prepare(
     'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -141,6 +151,7 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
 }
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
+  const LARGE = { bodyLimit: 40 * 1024 * 1024 };
   const listFor = (where: string, args: string[], withCompany = true) => ({
     items: all<AssetRow>(db, `SELECT ${COLS} FROM assets ${where} ORDER BY name COLLATE NOCASE`, ...args).map((r) => assetJson(db, r, withCompany)),
   });
@@ -158,7 +169,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return listFor('WHERE layout_id = ?', [layoutId], true);
   });
 
-  app.post('/api/companies/:cid/assets', async (req, rep: FastifyReply) => {
+  app.post('/api/companies/:cid/assets', LARGE, async (req, rep: FastifyReply) => {
     const { cid } = req.params as { cid: string };
     const body = parse(assetCreate, req.body);
     getCompany(db, cid);
@@ -177,7 +188,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.get('/api/assets/:id', async (req) => assetJson(db, getAsset(db, (req.params as { id: string }).id)));
 
-  app.put('/api/assets/:id', async (req) => {
+  app.put('/api/assets/:id', LARGE, async (req) => {
     const { id } = req.params as { id: string };
     const body = parse(assetUpdate, req.body);
     const row = getAsset(db, id);
