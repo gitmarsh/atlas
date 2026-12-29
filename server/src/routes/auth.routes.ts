@@ -173,6 +173,14 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
     return { user: me(user.id) };
   });
 
+  /** How this person likes the pages: theme, columns, dashboard, what is folded. Only the page itself reads it. */
+  app.put('/api/auth/prefs', async (req) => {
+    const { prefs } = parse(z.object({ prefs: z.record(z.unknown()) }), req.body), json = JSON.stringify(prefs);
+    if (json.length > 100_000) throw ApiError.badRequest('These settings are too large');
+    run(db, 'UPDATE users SET prefs = ? WHERE id = ?', json, req.user!.id);
+    return { ok: true };
+  });
+
   /* ---------- picture ---------- */
 
   app.put('/api/auth/avatar', async (req) => {

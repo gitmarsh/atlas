@@ -8,6 +8,7 @@ import type { SessionUser } from '../auth.js';
 import { ApiError, parse } from '../http.js';
 import { passwordAccess, requirePasswordAccess } from '../identity/access.js';
 import { removeRecordMeta } from '../records.js';
+import { passwordHistory, rememberPassword } from '../slices/password-history.js';
 import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, requireAllCopies, pushEdit, type Fields } from '../integrations/password-sync.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
@@ -163,6 +164,8 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
       updated_at: nowIso(),
     };
     tx(db, () => {
+      const before = decryptSecret(row.secret);
+      if (body.password !== undefined && body.password !== before) rememberPassword(db, row.id, before, req.user!.name);
       db.prepare('UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, asset_id = ?, folder = ?, otp = ?, password_changed_at = ?, updated_at = ? WHERE id = ?')
         .run(next.name, next.username, next.secret, next.url, next.notes, next.asset_id, next.folder, next.otp, next.password_changed_at, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'password', id: next.id }, companyId: next.company_id });
@@ -187,6 +190,15 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     const row = load(db, params(req).id, req.user!), otp = parseOtp(decryptSecret(row.otp));
     if (!otp) throw ApiError.notFound('One-time password');
     return otpCode(otp);
+  });
+
+  /** When it was changed and by whom; the old values one by one, each written to the activity log like the current one. */
+  app.get('/api/passwords/:id/history', async (req) => ({ items: passwordHistory(db, load(db, params(req).id, req.user!).id).map((h) => ({ id: h.id, until: h.until, by: h.changed_by })) }));
+  app.get('/api/passwords/:id/history/:hid/reveal', async (req, reply) => {
+    const row = load(db, params(req).id, req.user!), h = passwordHistory(db, row.id).find((x) => x.id === (req.params as { hid: string }).hid);
+    if (!h) throw ApiError.notFound('Earlier password');
+    tx(db, () => log(db, req, { action: 'revealed an earlier password of', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
+    return reply.header('Cache-Control', 'no-store').send({ password: decryptSecret(h.secret) });
   });
 
   app.get('/api/passwords/:id/reveal', async (req) => {

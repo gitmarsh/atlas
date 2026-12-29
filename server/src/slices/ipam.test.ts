@@ -10,7 +10,7 @@ describe('ipam', () => {
   it('seeds the office LAN with the prototype allocation', async () => {
     const r = await get(t, '/api/companies/exampleco/networks');
     expect(r.json().items).toHaveLength(1);
-    expect(r.json().items[0]).toMatchObject({ id: 'net-1', cidr: '192.168.1.0/24', assigned: 4, available: 250, utilization: 2, firstFree: '192.168.1.5', mask: '255.255.255.0', wildcard: '0.0.0.255', usable: 254, subnets: 0 });
+    expect(r.json().items[0]).toMatchObject({ id: 'net-1', cidr: '192.168.1.0/24', assigned: 4, available: 250, utilization: 2, firstFree: '192.168.1.6', mask: '255.255.255.0', wildcard: '0.0.0.255', usable: 254, subnets: 0 });
     expect((await get(t, '/api/global/networks')).json().items[0].companyName).toBe('ExampleCo');
   });
 

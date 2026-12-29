@@ -152,3 +152,40 @@ it('sends pages and scripts compressed to those who can read it', async () => {
   expect(small.rawPayload.length).toBeLessThan(whole.rawPayload.length / 2);
   await app.close();
 });
+
+it('keeps what a password was before, for people who may see it', async () => {
+  const id = (await post(t, '/api/companies/exampleco/passwords', { name: 'Router', password: 'first-1' })).json().id;
+  for (const p of ['second-2', 'second-2', 'third-3']) await put(t, `/api/passwords/${id}`, { password: p });
+  await put(t, `/api/passwords/${id}`, { notes: 'no change' });
+  const { items } = (await get(t, `/api/passwords/${id}/history`)).json();
+  expect(items).toHaveLength(2); expect(JSON.stringify(items)).not.toMatch(/first|second/);
+  expect(await Promise.all(items.map(async (h: Row) => (await get(t, `/api/passwords/${id}/history/${h.id}/reveal`)).json().password))).toEqual(['second-2', 'first-1']);
+  const { token } = await tech();
+  expect((await t.as(token, { method: 'GET', url: `/api/passwords/${id}/history` })).statusCode).toBe(404);
+  for (let i = 0; i < 12; i++) await put(t, `/api/passwords/${id}`, { password: `n-${i}` });
+  expect((await get(t, `/api/passwords/${id}/history`)).json().items).toHaveLength(10);
+});
+
+it('offers no address as free that an asset already names', async () => {
+  const net = row("SELECT id FROM networks LIMIT 1").id, n = (await get(t, `/api/networks/${net}`)).json();
+  expect(row("SELECT COUNT(*) AS n FROM asset_fields WHERE value LIKE '%192.168.1.5%'").n).toBeGreaterThan(0);
+  expect(n).toMatchObject({ assigned: 4 }); expect(n.firstFree).not.toBe('192.168.1.5'); expect(n.firstFree).toMatch(/^192\.168\.1\.\d+$/);
+});
+
+it('moves the ticks of a run along with their steps', async () => {
+  const p = (await post(t, '/api/companies/exampleco/processes', { name: 'P', tasks: [{ name: 'A', subs: ['one', 'two'] }, { name: 'B', subs: ['three'] }] })).json().id;
+  const r = (await post(t, `/api/processes/${p}/runs`, {})).json(), run = r.id ?? r.item?.id;
+  for (const k of ['0.1', '1.0']) await post(t, `/api/processes/${p}/runs/${run}/tasks`, { taskKey: k, done: true });
+  await put(t, `/api/processes/${p}`, { tasks: [{ name: 'B', subs: ['three'] }, { name: 'A', subs: ['new', 'one', 'two'] }], was: [['1.0'], ['', '0.0', '0.1']] });
+  expect(JSON.parse(row('SELECT done FROM process_runs WHERE id = ?', run).done)).toEqual({ '0.0': true, '1.2': true });
+});
+
+it('remembers how each person likes the pages', async () => {
+  const { token } = await tech(), ws = async (k?: string) => (k ? await t.as(k, { method: 'GET', url: '/api/workspace' }) : await get(t, '/api/workspace')).json();
+  expect((await ws()).prefsSaved).toBe(false);
+  await put(t, '/api/auth/prefs', { prefs: { theme: 'light', cols: { x: ['y'] } } });
+  expect(await ws()).toMatchObject({ prefsSaved: true, prefs: { theme: 'light', cols: { x: ['y'] }, dash: { order: [] } } });
+  expect((await ws(token)).prefs.theme).toBe('dark');
+  expect((await ws()).layouts.find((l: Row) => l.id === 'firewalls')).toMatchObject({ category: 'Network' });
+  expect((await ws()).layouts.filter((l: Row) => !l.category).map((l: Row) => l.name)).toEqual([]);
+});

@@ -10,6 +10,7 @@ import { ApiError } from '../http.js';
 import { passwordAccess } from '../identity/access.js';
 import { logActivity, removeRecordMeta } from '../records.js';
 import { decryptSecret, encryptSecret, usesDevSecret } from '../slices/crypto.js';
+import { rememberPassword } from '../slices/password-history.js';
 import { withVault, type Bw } from './bitwarden-cli.js';
 import { configOf, contextFor, type IntegrationRow } from './runner.js';
 import { refreshSources, sources } from './sources.js';
@@ -63,6 +64,7 @@ export async function testVault(ctx: ConnectContext): Promise<void> {
 
 function writeCopy(db: DB, id: string, f: Fields, revision: string): void {
   const before = decryptSecret(one<{ secret: string }>(db, 'SELECT secret FROM passwords WHERE id = ?', id)?.secret ?? '');
+  if (before !== f.password) rememberPassword(db, id, before, 'Bitwarden');
   run(db, 'UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, updated_at = ?, password_changed_at = CASE WHEN ? THEN ? ELSE password_changed_at END WHERE id = ?',
     f.name, f.username, encryptSecret(f.password), f.url, f.notes, revision, before !== f.password ? 1 : 0, revision, id);
 }

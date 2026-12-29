@@ -1,6 +1,7 @@
 /* Sample companies and the asset layouts derived from the prototype's seed. Runs after the core seed. */
 import type { SeedContext } from './seed-database.js';
 import { nowIso } from '../db.js';
+import { LAYOUT_GROUPS } from '../lib/layout-groups.js';
 import { deriveLayoutFields, type SeedField } from '../lib/asset-fields.js';
 
 export default function seedCompanies({ db, seed, adminUserId, demo }: SeedContext): void {
@@ -19,7 +20,7 @@ export default function seedCompanies({ db, seed, adminUserId, demo }: SeedConte
 
   const adminName = (db.prepare('SELECT name FROM users WHERE id = ?').get(adminUserId) as { name: string } | undefined)?.name ?? 'System';
   const insLayout = db.prepare(
-    'INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   seed.layouts.forEach((l, i) => {
     const id = String(l.id);
@@ -28,6 +29,6 @@ export default function seedCompanies({ db, seed, adminUserId, demo }: SeedConte
       id: `fld_${id}_${n}`, label: String(label), section: null, type: 'text', wide: false, expiry: false,
     }));
     const now = nowIso();
-    insLayout.run(id, String(l.name), String(l.icon ?? 'circle'), String(l.desc ?? ''), i, JSON.stringify(l.cols ?? []), JSON.stringify(fields), now, now, adminName);
+    insLayout.run(id, String(l.name), String(l.icon ?? 'circle'), String(l.desc ?? ''), i, JSON.stringify(l.cols ?? []), JSON.stringify(fields), now, now, adminName, LAYOUT_GROUPS[id] ?? '');
   });
 }

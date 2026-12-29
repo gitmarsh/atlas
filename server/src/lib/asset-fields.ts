@@ -46,6 +46,9 @@ export const layoutSchema = z.object({
   name: z.string().trim().min(1, 'Name is required'),
   icon: z.string().trim().min(1).default('circle'),
   desc: z.string().trim().default(''),
+  /** Group in the sidebar, and what one record is called. */
+  category: z.string().trim().max(40, 'Keep it under 40 characters').optional(),
+  singular: z.string().trim().max(60, 'Keep it under 60 characters').optional(),
   listColumns: z.array(z.string().trim().min(1)).default([]),
   fields: z.array(layoutFieldSchema).default([]),
 });

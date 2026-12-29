@@ -32,7 +32,7 @@ describe('workspace: slice C collections', () => {
     expect(ws.runs[0].done).toEqual({});
     expect(ws.vault).toEqual([]);
     expect(ws.websites).toEqual([expect.objectContaining({ id: 'web-1', company: 'exampleco', name: 'https://www.example.com', domainExpires: '2026-08-12' })]);
-    expect(ws.networks).toEqual([expect.objectContaining({ id: 'net-1', cidr: '192.168.1.0/24', subnets: 0, assigned: 4, firstFree: '192.168.1.5', utilization: '2%' })]);
+    expect(ws.networks).toEqual([expect.objectContaining({ id: 'net-1', cidr: '192.168.1.0/24', subnets: 0, assigned: 4, firstFree: '192.168.1.6', utilization: '2%' })]);
     expect(ws.racks.length).toBe(1);
     expect(ws.racks[0]).toMatchObject({ id: 'ba17d9eddc78', height: 42, start: 1 });
     expect(ws.racks[0].units['3']).toEqual({ a: 'b950cad05d1e' });
