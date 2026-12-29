@@ -26,7 +26,7 @@ server/src/
 ```
 
 Nobody edits `app.ts` to add a route or a seeder: dropping a file in `routes/` or `seed/` is enough.
-Run: `npm run dev` (port 4000), `npm test`, `npm run typecheck`.
+Run: `npm run dev` (port 4000, sample data), `npm test`, `npm run typecheck`. For real use see *A new installation*.
 
 ## Conventions (the contract between slices)
 
@@ -72,7 +72,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 ### A — Identity & admin
 
 - `POST /api/auth/login {email, password}` -> `{user}`, sets cookie. Scrypt hashes (`node:crypto`).
-  Dev password for the seeded admin: `atlas-dev` (set in `identity.seed.ts`).
+  Password of the sample administrator: `atlas-dev` (set in `identity.seed.ts`). Only `ATLAS_DEMO=1` and the tests have that account.
 - `GET /api/auth/me` -> `{user}`; `POST /api/auth/logout`; `POST /api/auth/password {current, next}`.
 - `GET /api/meta` (public, add to `ctx.publicPaths`) -> `{instance, singular, plural}` — login screen
   and labels.
@@ -250,7 +250,7 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   has a value. A field an admin removes stays removed.
 - **Matching**: a device links to an asset of the same client with the same serial number, else the same name in the same
   layout. Placeholder serials ("Default string") never match, and two candidates count as none.
-- **Who wins**: NinjaOne updates what it wrote. A value typed in Atlas stays until it is cleared.
+- **Who wins**: NinjaOne updates what it wrote. A value typed in Atlas stays until it is cleared, also when NinjaOne reports the same one for a while.
 - **Nothing is deleted**: a device that left NinjaOne gets *NinjaOne status* "Removed from NinjaOne". An asset deleted in
   Atlas is not imported again unless its organization is mapped anew. An empty device list fails the run.
 - **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
@@ -415,7 +415,25 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   `test/fake-hudu.ts` stands in for Hudu in the tests and follows the API description of a current Hudu.
 - **Vault**: folders are names on the entries. `POST /api/vault/export` answers with readable passwords, for the owner only.
 
+- **Moving to another client** (`slices/moving.ts`), by hand or because a connection was mapped anew, cuts the links to the old client and ends every
+  sharing: portal, share and request links, public articles. Moving an asset with secret fields takes password access to both clients.
+
+### A new installation
+
+```
+cd server && npm ci --omit=dev
+ATLAS_SECRET="$(openssl rand -base64 32)"   # keep it: nothing can be read without it
+ATLAS_SECRET=... ATLAS_DB_PATH=/var/lib/atlas/atlas.db npm start
+```
+
+It starts with layouts, lists and flags, and without any account or client. The server prints a code; whoever opens the page first enters it to create the
+first administrator (`POST /api/auth/setup`). It listens on 127.0.0.1 only: put a proxy with HTTPS in front, or set `ATLAS_HOST`.
+Without `ATLAS_SECRET` it does not start, except with `ATLAS_DEMO=1`, which means sample data, a known password and a known key.
+
 ### Backup and restore
+
+Each run compares the files named by the saved database with what lies in the bucket and sends what is not there. When a file is missing in both places,
+the backup is marked as failed, although the database was saved, and no older backup is deleted.
 
 Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) and every file (`files/<id>`) into an S3 bucket. To restore on a server:
 
@@ -426,7 +444,7 @@ Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) an
 
 ### Settings from the environment
 
-`PORT`, `ATLAS_HOST`, `ATLAS_DB_PATH`, `ATLAS_SECRET` (needed for real use), `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
+`PORT`, `ATLAS_HOST` (127.0.0.1), `ATLAS_DB_PATH`, `ATLAS_SECRET` (required), `ATLAS_DEMO`, `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
 `ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`.
 
 ## Size of the interface

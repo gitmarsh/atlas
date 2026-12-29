@@ -3,12 +3,12 @@ import type { SeedContext } from './seed-database.js';
 import { nowIso } from '../db.js';
 import { deriveLayoutFields, type SeedField } from '../lib/asset-fields.js';
 
-export default function seedCompanies({ db, seed, adminUserId }: SeedContext): void {
+export default function seedCompanies({ db, seed, adminUserId, demo }: SeedContext): void {
   const insCompany = db.prepare(
     `INSERT INTO companies (id, company_id, name, type, id_number, address, city, state, zip, phone, fax, website, notes, archived, created_at, updated_at, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  for (const c of seed.companies) {
+  for (const c of demo ? seed.companies : []) {
     const id = String(c.id);
     const created = typeof c.created === 'string' ? c.created : nowIso();
     insCompany.run(

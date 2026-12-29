@@ -3,15 +3,17 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext, RoutePlugin } from '../app.js';
 import { clearSessionCookie, createSession, deleteSession, setSessionCookie, tokenHash, userById } from '../auth.js';
-import { nowIso, one, tx } from '../db.js';
+import { newId, nowIso, one, run, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
+import { randomInt, timingSafeEqual } from 'node:crypto';
 import { hashPassword, sha256, verifyPassword } from '../identity/crypto.js';
 import { assertEmailFree, emailSchema, getSettings, publicUser, requestToken, type UserRow } from '../identity/shared.js';
 import { mailOn, publicUrl } from '../mail/mailer.js';
 import { brandingUrls } from './branding.routes.js';
 import { ssoSettings } from '../identity/oidc.js';
 import { Throttle } from '../identity/throttle.js';
+import { dropTokens } from '../identity/tokens.js';
 import * as twoFactor from '../identity/two-factor.js';
 
 const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200), code: z.string().trim().max(40).optional() });
@@ -54,9 +56,34 @@ async function authenticate(db: RequestContext['db'], email: string, password: s
   return row && usable && ok ? row : null;
 }
 
+const setupSchema = z.object({ code: z.string().trim().min(1, 'Enter the setup code').max(40), name: z.string().trim().min(1, 'Enter your name').max(120), email: emailSchema, password: z.string().min(8, 'Use at least 8 characters').max(200) });
+/** Without the letters and digits that look alike. */
+const newCode = () => Array.from({ length: 12 }, (_, i) => (i && i % 4 === 0 ? '-' : '') + 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[randomInt(31)]).join('');
+
 const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
   ctx.publicPaths.add('/api/meta');
   const { db } = ctx, throttle = new Throttle();
+  const empty = () => one(db, 'SELECT 1 AS x FROM users LIMIT 1') === null;
+
+  /* The first administrator of a new installation. Whoever can read the server's output has the code; a stranger who
+     finds the page first does not. */
+  if (empty()) ctx.setupCode = newCode();
+  ctx.publicPaths.add('/api/auth/setup');
+  app.post('/api/auth/setup', async (req, reply) => {
+    if (!ctx.setupCode || !empty()) throw new ApiError(409, 'conflict', 'Atlas is already set up. Sign in instead');
+    const body = parse(setupSchema, req.body), given = Buffer.from(sha256(body.code.toUpperCase())), real = Buffer.from(sha256(ctx.setupCode));
+    throttle.check('setup', req.ip);
+    if (!timingSafeEqual(given, real)) { throttle.fail('setup', req.ip); throw ApiError.badRequest('That code is wrong', { code: 'That code is wrong. The server printed it when it started' }); }
+    const hash = await hashPassword(body.password), id = newId('usr'), now = nowIso();
+    tx(db, () => {
+      if (!empty()) throw new ApiError(409, 'conflict', 'Atlas is already set up. Sign in instead');
+      run(db, "INSERT INTO users (id, email, name, role, password_hash, created_at, updated_at, last_login_at) VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)", id, body.email, body.name, hash, now, now, now);
+      logActivity(db, { actorUserId: id, actorName: body.name, action: 'set up Atlas', title: body.name });
+    });
+    ctx.setupCode = null;
+    setSessionCookie(reply, createSession(db, id), req.protocol === 'https');
+    return reply.code(201).send({ user: publicUser(userById(db, id)!) });
+  });
 
   /** The signed-in person's own password, before anything that could lock them out or let somebody else in. */
   const confirm = async (req: FastifyRequest, password: string | undefined, field = 'password') => {
@@ -96,7 +123,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
 
   app.get('/api/meta', async () => {
     const general = getSettings<GeneralSettings>(ctx.db, 'general') ?? { instance: 'Atlas', singular: 'Client', plural: 'Clients' };
-    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: ssoSettings(db).enabled ? ssoSettings(db).label : null, branding: brandingUrls(db), forgot: mailOn(db) && publicUrl(db) !== '' };
+    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: ssoSettings(db).enabled ? ssoSettings(db).label : null, branding: brandingUrls(db), forgot: mailOn(db) && publicUrl(db) !== '', setup: empty() };
   });
 
   app.post('/api/auth/login', async (req, reply) => {
@@ -140,6 +167,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
     }
     tx(db, () => {
       db.prepare('UPDATE users SET name = ?, email = COALESCE(?, email), timezone = COALESCE(?, timezone), updated_at = ? WHERE id = ?').run(body.name, body.email ?? null, body.timezone ?? null, nowIso(), user.id);
+      if (body.email && body.email !== user.email.toLowerCase()) dropTokens(db, user.id);
       logActivity(db, { actorUserId: user.id, actorName: body.name, action: 'updated profile', title: body.name });
     });
     return { user: me(user.id) };
@@ -218,6 +246,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
     const hash = await hashPassword(body.next);
     tx(ctx.db, () => {
       ctx.db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, nowIso(), user.id);
+      dropTokens(ctx.db, user.id);
       // other sessions of this user are dropped; the current one stays
       const keep = tokenHash(requestToken(req) ?? '');
       ctx.db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(user.id, keep);

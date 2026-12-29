@@ -5,7 +5,9 @@
    (config.push), a change made in Atlas is written to Bitwarden first and then to the copy; otherwise the copies
    are read-only here. The secrets are encrypted at rest like every other password. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import type { SessionUser } from '../auth.js';
 import { ApiError } from '../http.js';
+import { passwordAccess } from '../identity/access.js';
 import { logActivity, removeRecordMeta } from '../records.js';
 import { decryptSecret, encryptSecret, usesDevSecret } from '../slices/crypto.js';
 import { withVault, type Bw } from './bitwarden-cli.js';
@@ -149,10 +151,17 @@ export function linkOf(db: DB, passwordId: string): PasswordLink | null {
   const integration = one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id)!;
   return { integration, itemId: l.item_id, writable: writable(integration) };
 }
-/** What the API shows about a synced record. */
-export function linkJson(db: DB, passwordId: string): { name: string; writable: boolean } | null {
+/** The clients that hold a copy of the same login. */
+const clientsOf = (db: DB, link: PasswordLink): string[] => all<{ c: string }>(db, 'SELECT DISTINCT p.company_id AS c FROM password_links l JOIN passwords p ON p.id = l.password_id WHERE l.integration_id = ? AND l.item_id = ?', link.integration.id, link.itemId).map((r) => r.c);
+/** What the API shows about a synced record. `clients` is how many of them a change reaches. */
+export function linkJson(db: DB, passwordId: string): { name: string; writable: boolean; clients: number } | null {
   const l = linkOf(db, passwordId);
-  return l && { name: l.integration.name, writable: l.writable };
+  return l && { name: l.integration.name, writable: l.writable, clients: clientsOf(db, l).length };
+}
+/** A login in several collections is one login: changing or deleting it does so for every client that has it. */
+export function requireAllCopies(db: DB, user: SessionUser, link: PasswordLink): void {
+  const access = passwordAccess(db, user);
+  if (!clientsOf(db, link).every((c) => access.has(c))) throw new ApiError(403, 'shared_login', 'Other clients share this login in Bitwarden, and you do not have access to all of them. Ask an administrator to change it');
 }
 
 function requireWritable(link: PasswordLink): void {

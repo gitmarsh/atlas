@@ -9,6 +9,7 @@
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { coerceFieldValue, parseDateValue, templateRows, type FieldType, type LayoutField } from '../lib/asset-fields.js';
 import { logActivity } from '../records.js';
+import { leaveClient } from '../slices/moving.js';
 import type { IntegrationRow } from './runner.js';
 import { refreshSources, type SourceInput } from './sources.js';
 import { ConnectError } from './types.js';
@@ -79,7 +80,7 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
       const facts = [...d.facts, { spec: status, value: 'Active' }];
       const changed = fill(db, layouts, asset, facts, synced, isNew);
       if (asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
-      if (asset.company_id !== client) { run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
+      if (asset.company_id !== client) { leaveClient(db, 'asset', asset.id); run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
       synced[NAME] = d.name;
       if (changed.size && !isNew) { touch(db, asset.id, integration.name); if (link) count.updated++; }
       save(db, id, d.id, d.sourceId, asset.id, synced, link);
@@ -122,8 +123,10 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
     let value: string;
     try { value = coerceFieldValue(field, raw); } catch { continue; } // the admin gave this field another type
     const label = key(field.label), now = current.get(label) ?? '', last = synced[label];
+    // What somebody typed stays theirs, also when the provider happens to report the same for a while.
+    if (now !== '' && last !== undefined && now !== last) continue;
     synced[label] = value;
-    if (now === value || (now !== '' && now !== last)) continue;
+    if (now === value || now !== '' && last === undefined) continue;
     writes.set(label, value);
     if (!spec.volatile) stamped.add(label);
   }

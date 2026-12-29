@@ -55,7 +55,7 @@ describe('bitwarden password sync', () => {
     const got = await synced();
     expect(got.map((p: { name: string; url: string; notes: string }) => [p.name, p.url, p.notes])).toEqual([['Evil link', '', ''], ['Firewall', 'https://fw.example.com', 'HA pair']]);
     expect(await reveal(got[1].id)).toBe('fw-pass');
-    expect(got[1].synced).toEqual({ name: 'Team vault', writable: false });
+    expect(got[1].synced).toEqual({ name: 'Team vault', writable: false, clients: 1 });
   });
 
   it('keeps secrets out of arguments, responses, objects and the database', async () => {

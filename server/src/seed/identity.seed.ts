@@ -3,11 +3,11 @@ import { hashPasswordSync } from '../identity/crypto.js';
 import { defaultSettings } from '../identity/shared.js';
 import type { SeedContext } from './seed-database.js';
 
-export default function seedIdentity({ db, seed, adminUserId }: SeedContext): void {
+export default function seedIdentity({ db, seed, adminUserId, demo }: SeedContext): void {
   const now = new Date().toISOString();
 
-  // Dev password for the seeded admin (docs/BACKEND.md: atlas-dev).
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPasswordSync('atlas-dev'), adminUserId);
+  // The sample administrator's password. Without `demo` there is no such account.
+  if (demo) db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPasswordSync('atlas-dev'), adminUserId);
 
   // Admin > Groups: the prototype ships one "Default Group" with no members.
   db.prepare('INSERT INTO groups (id, name, type, created_at) VALUES (?, ?, ?, ?)').run('grp-default', 'Default Group', 'allow', '2026-05-30');
@@ -17,11 +17,11 @@ export default function seedIdentity({ db, seed, adminUserId }: SeedContext): vo
   const integrations = seed.integrations as { name: string; next?: string }[];
   const activity = seed.activity as { who?: string; title?: string; action?: string; at?: string; type?: string; id?: string; company?: string }[];
   db.prepare('INSERT INTO settings (section, value, updated_at, updated_by) VALUES (?, ?, ?, ?)')
-    .run('general', JSON.stringify({ ...defaultSettings('general'), instance: seed.instance }), now, adminUserId);
+    .run('general', JSON.stringify({ ...defaultSettings('general'), instance: demo ? seed.instance : 'Atlas' }), now, adminUserId || null);
   db.prepare('INSERT INTO settings (section, value, updated_at, updated_by) VALUES (?, ?, ?, ?)')
-    .run('security', JSON.stringify(defaultSettings('security', more.frameSources ?? [])), now, adminUserId);
+    .run('security', JSON.stringify(defaultSettings('security', more.frameSources ?? [])), now, adminUserId || null);
   db.prepare('INSERT INTO settings (section, value, updated_at, updated_by) VALUES (?, ?, ?, ?)')
-    .run('design', JSON.stringify(defaultSettings('design')), now, adminUserId);
+    .run('design', JSON.stringify(defaultSettings('design')), now, adminUserId || null);
 
   // Admin > Lists (ids list-0 … as in the prototype).
   // Their items come from migration 122.
@@ -29,6 +29,7 @@ export default function seedIdentity({ db, seed, adminUserId }: SeedContext): vo
     db.prepare('INSERT OR IGNORE INTO lists (id, name, items, created_at) VALUES (?, ?, 0, ?)').run(`list-${i}`, l.name, '2026-05-30T00:00:00.000Z');
   });
 
+  if (!demo) return;
   // Integrations shown as active on the dashboard.
   integrations.forEach((i, n) => {
     db.prepare('INSERT INTO integrations (id, name, provider, next_run, created_at) VALUES (?, ?, ?, ?, ?)').run(`int-${n + 1}`, i.name, 'ninjaone', i.next ?? null, now);

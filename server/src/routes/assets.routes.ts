@@ -2,6 +2,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
+import type { SessionUser } from '../auth.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity, removeRecordMeta } from '../records.js';
@@ -102,6 +103,12 @@ function linkedAsset(db: DB, assetId: string, value: string): string {
   return hit.id;
 }
 
+/** A secret field is set, changed or emptied only by people who may see this client's passwords. */
+function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, isNew: boolean): void {
+  const secret = new Set(layout.fields.filter((f) => f.type === 'secret').map((f) => f.id));
+  if (input.some((f) => secret.has(f.fieldId) && !(isNew && String(f.value ?? '') === ''))) requirePasswordAccess(db, user, companyId);
+}
+
 function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
@@ -175,6 +182,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     getCompany(db, cid);
     const layout = layoutFields(db, body.layoutId);
     const user = req.user!;
+    requireSecretAccess(db, user, cid, layout, body.fields ?? [], true);
     const id = newId('ast');
     const now = nowIso();
     tx(db, () => {
@@ -195,6 +203,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     if (body.name === undefined && body.fields === undefined) throw ApiError.badRequest('Nothing to update');
     const layout = layoutFields(db, row.layout_id);
     const user = req.user!;
+    requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
     tx(db, () => {
       if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
       if (body.fields !== undefined) {
@@ -301,7 +310,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const parsed: Array<{ name: string; values: Array<{ fieldId: string; value: string }> }> = [];
     rows.slice(1).forEach((r, i) => {
       const cells = new Map<string, string>();
-      head.forEach((h, j) => cells.set(h, (r[j] ?? '').trim()));
+      head.forEach((h, j) => cells.set(h, byLabel.get(h)?.type === 'secret' ? r[j] ?? '' : (r[j] ?? '').trim())); // a secret keeps its spaces
       const name = cells.get('name') ?? '';
       if (!name) return;
       const values: Array<{ fieldId: string; value: string }> = [];
@@ -317,6 +326,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     if (Object.keys(problems).length) throw ApiError.badRequest('Some rows do not match the layout', problems);
     if (!parsed.length) throw ApiError.badRequest('No rows with a name were found', { csv: 'No rows with a name were found' });
     const user = req.user!;
+    for (const p of parsed) requireSecretAccess(db, user, cid, layout, p.values, true);
     const now = nowIso();
     tx(db, () => {
       for (const p of parsed) {

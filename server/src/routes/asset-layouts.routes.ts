@@ -71,7 +71,7 @@ function checkFields(db: DB, fields: LayoutField[], before: LayoutField[] = []):
   }
 }
 /** Values typed before a field became secret are encrypted along with the change. */
-function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutField[]): void {
+export function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutField[]): void {
   for (const f of fields.filter((f) => f.type === 'secret' && before.some((b) => b.id === f.id && b.type !== 'secret'))) {
     for (const r of all<{ id: string; value: string }>(db, "SELECT id, value FROM asset_fields WHERE field_id = ? AND value <> ''", f.id)) run(db, 'UPDATE asset_fields SET value = ?, html = NULL, href = NULL, expiry_date = NULL WHERE id = ?', encryptSecret(r.value), r.id);
   }

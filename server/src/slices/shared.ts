@@ -44,10 +44,10 @@ export function assetName(db: DB, id: string | null): string | null {
   return (db.prepare('SELECT name FROM assets WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
 }
 
-/** Throws 404 when `assetId` names no existing asset (skipped until the assets table exists). */
-export function requireAsset(db: DB, assetId: string | null | undefined): void {
+/** Throws when `assetId` names no asset of this client. An asset of another client reads the same as one that does not exist. */
+export function requireAsset(db: DB, assetId: string | null | undefined, companyId: string): void {
   if (!assetId) return;
-  if (tableExists(db, 'assets') && !assetName(db, assetId)) throw ApiError.notFound('Asset');
+  if (!db.prepare('SELECT 1 FROM assets WHERE id = ? AND company_id = ?').get(assetId, companyId)) throw ApiError.notFound('Asset');
 }
 
 /** Names of the standard record columns every slice C table shares. */

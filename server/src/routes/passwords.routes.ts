@@ -8,7 +8,7 @@ import type { SessionUser } from '../auth.js';
 import { ApiError, parse } from '../http.js';
 import { passwordAccess, requirePasswordAccess } from '../identity/access.js';
 import { removeRecordMeta } from '../records.js';
-import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, pushEdit, type Fields } from '../integrations/password-sync.js';
+import { linkJson, linkOf, passwordTargets, pushCreate, pushDelete, requireAllCopies, pushEdit, type Fields } from '../integrations/password-sync.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
 import { assetName as assetLabel, companyName, creatorName, log, meta, requireAsset, requireCompany, params, query } from '../slices/shared.js';
@@ -101,7 +101,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     const company = requireCompany(db, params(req).cid);
     requirePasswordAccess(db, req.user!, company.id);
     const body = parse(createSchema, req.body);
-    requireAsset(db, body.assetId ?? null);
+    requireAsset(db, body.assetId ?? null, company.id);
     if (body.target) {
       const id = await pushCreate(db, company.id, body.target, { name: body.name, username: body.username ?? '', password: body.password ?? '', url: body.url ?? '', notes: body.notes ?? '' });
       tx(db, () => {
@@ -139,13 +139,13 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   app.put('/api/passwords/:id', async (req) => {
     const body = parse(updateSchema, req.body);
     let row = load(db, params(req).id, req.user!);
-    requireAsset(db, body.assetId ?? null);
+    requireAsset(db, body.assetId ?? null, row.company_id);
     const link = linkOf(db, row.id);
     if (link) {
       // The parent asset is Atlas's own; everything else belongs to Bitwarden, and only real changes go there.
       const now: Fields = { name: row.name, username: row.username, password: decryptSecret(row.secret), url: row.url, notes: row.notes };
       const change = Object.fromEntries((Object.keys(now) as (keyof Fields)[]).filter((k) => body[k] !== undefined && body[k] !== now[k]).map((k) => [k, body[k]])) as Partial<Fields>;
-      if (Object.keys(change).length) { await pushEdit(db, row.id, link, change); row = load(db, row.id, req.user!); }
+      if (Object.keys(change).length) { requireAllCopies(db, req.user!, link); await pushEdit(db, row.id, link, change); row = load(db, row.id, req.user!); }
       for (const k of Object.keys(now) as (keyof Fields)[]) delete body[k];
     }
     if (body.assetId === undefined) body.assetId = row.asset_id;
@@ -173,7 +173,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   app.delete('/api/passwords/:id', async (req) => {
     const row = load(db, params(req).id, req.user!);
     const link = linkOf(db, row.id);
-    if (link) await pushDelete(db, link);
+    if (link) { requireAllCopies(db, req.user!, link); await pushDelete(db, link); }
     tx(db, () => {
       db.prepare('DELETE FROM passwords WHERE id = ?').run(row.id);
       removeRecordMeta(db, 'password', row.id);

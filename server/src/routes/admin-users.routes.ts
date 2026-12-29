@@ -8,6 +8,7 @@ import { logActivity } from '../records.js';
 import { hashPassword } from '../identity/crypto.js';
 import { flushMail } from '../mail/mailer.js';
 import { invite } from './mail.routes.js';
+import { dropTokens } from '../identity/tokens.js';
 import { turnOff } from '../identity/two-factor.js';
 import { assertEmailFree, emailSchema, getUser, groupClients, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupClients, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
 
@@ -96,6 +97,7 @@ const users: RoutePlugin = (app, ctx) => {
         .run(body.name ?? existing.name, body.email ?? existing.email, nextRole, company, hash, nowIso(), id);
       // What an open session may see follows the role at the next request; keys made before a demotion do not.
       if (nextRole === 'portal') db.prepare('DELETE FROM api_keys WHERE created_by = ?').run(id);
+      if (hash || (body.email && body.email.toLowerCase() !== existing.email.toLowerCase())) dropTokens(db, id); // links sent before lead nowhere
       writeGroups(db, id, body.groupIds);
       logActivity(db, { actorUserId: req.user!.id, action: 'updated user', title: body.name ?? existing.name });
     });
@@ -109,6 +111,7 @@ const users: RoutePlugin = (app, ctx) => {
     const hash = await hashPassword(body.password);
     tx(db, () => {
       db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, nowIso(), id);
+      dropTokens(db, id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       logActivity(db, { actorUserId: req.user!.id, action: 'set password', title: getUser(db, id).name });
     });

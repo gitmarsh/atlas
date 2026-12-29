@@ -6,7 +6,10 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createGzip, gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
 import { SESSION_COOKIE, tokenHash, userForToken, type SessionUser } from './auth.js';
@@ -22,6 +25,8 @@ export interface RequestContext {
   routes: { method: string; url: string }[];
   /** Paths served without a session. Add to it from a plugin before `ready`. */
   publicPaths: Set<string>;
+  /** While there is no account yet: the code that lets somebody create the first administrator. */
+  setupCode: string | null;
   /** Installed by the identity slice before `ready`; the auth hook asks it about `X-API-Key` when no session was found. */
   apiKeyAuth?: (req: FastifyRequest) => Promise<SessionUser | null>;
 }
@@ -41,8 +46,8 @@ declare module 'fastify' {
 export interface BuildOptions {
   /** SQLite path or ':memory:'. Default: $ATLAS_DB_PATH or ./data/atlas.db */
   dbPath?: string;
-  /** Run the sample-data seeders when the database has no users yet. Default true. */
-  seed?: boolean;
+  /** What an empty database starts with: `true` a sample client and a sample administrator (tests and demos), 'base' only layouts, flags and settings. */
+  seed?: boolean | 'base';
   /** Skip auto-discovering route plugins (used by foundation tests). Default false. */
   noRoutes?: boolean;
   /** Serve the prototype (../index.html and ../assets) at `/`. Default true; off in tests. */
@@ -55,7 +60,7 @@ const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
   const db = openDb(dbPath);
-  const ctx: RequestContext = { db, routes: [], publicPaths: new Set(['/api/health', '/api/auth/login']) };
+  const ctx: RequestContext = { db, routes: [], publicPaths: new Set(['/api/health', '/api/auth/login']), setupCode: null };
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024, trustProxy: process.env.ATLAS_TRUST_PROXY || false });
   app.ctx = ctx;
@@ -72,7 +77,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     app.get('/share.html', (_req, reply) => reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').sendFile('share.html', web));
   }
 
-  if (opts.seed !== false) await seedDatabase(db);
+  if (opts.seed !== false) await seedDatabase(db, opts.seed !== 'base');
 
   /* Scripts only from Atlas itself: an article or note with HTML in it cannot run anything. Pages may embed only the
      frame sources listed in Admin > Security, and nobody may embed Atlas. */
@@ -84,6 +89,19 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (!PAGES.has(req.url.split('?')[0]!)) return;
     const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);
+  });
+
+  /* Scripts, styles, pages and the workspace travel compressed. Other answers stay as they are: compressing what
+     mixes secrets with something a stranger can put in would tell them about the secrets. */
+  app.addHook('onSend', async (req, reply, payload) => {
+    const path = req.url.split('?')[0]!;
+    if (reply.statusCode !== 200 || !payload || reply.hasHeader('content-encoding') || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) return payload;
+    if (!(path.startsWith('/assets/') || PAGES.has(path) || path === '/api/workspace') || !/javascript|css|html|json|svg/.test(String(reply.getHeader('content-type') ?? ''))) return payload;
+    reply.header('Content-Encoding', 'gzip').header('Vary', 'Accept-Encoding').removeHeader('content-length');
+    if (typeof payload === 'string' || Buffer.isBuffer(payload)) return promisify(gzip)(payload);
+    const packed = createGzip(), source = payload as Readable;
+    source.on('error', (e) => packed.destroy(e));
+    return source.pipe(packed);
   });
 
   /* resolve the user for every /api request: cookie, bearer header, or an API-key hook a slice installs */
