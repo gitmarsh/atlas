@@ -29,9 +29,21 @@
   };
 
   /* accent colours chosen on Admin > Design */
+  /* A chosen accent brings its companions along: text on top of it, a readable shade for links, a soft background. */
+  var ACCENT = ['--accent', '--accent-hover', '--accent-ink', '--accent-soft', '--on-accent'];
+  function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
+  function mix(a, b, part) { return a.map(function (x, i) { return Math.round(x + (b[i] - x) * part); }); }
+  function light(c) { var l = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; }
+  function contrast(a, b) { var x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  A.accentShades = function (hex, dark) {
+    var c = rgb(hex), ground = dark ? [31, 36, 45] : [243, 244, 246], away = dark ? [255, 255, 255] : [0, 0, 0], ink = c, black = [0, 0, 0], white = [255, 255, 255];
+    for (var part = 0.05; contrast(ink, ground) < 4.5 && part <= 1; part += 0.05) ink = mix(c, away, part);
+    var css = function (x) { return 'rgb(' + x.join(', ') + ')'; };
+    return [hex, css(mix(c, white, 0.18)), css(ink), css(mix(c, dark ? [24, 28, 35] : white, dark ? 0.78 : 0.85)), css(contrast(c, black) >= contrast(c, white) ? black : white)];
+  };
   function applyAccent() {
-    var s = A.db.settings, v = s && (A.db.prefs.theme === 'dark' ? s.accentDark : s.accentLight), st = document.documentElement.style;
-    if (v) { st.setProperty('--accent', v); st.setProperty('--accent-hover', v); } else { st.removeProperty('--accent'); st.removeProperty('--accent-hover'); }
+    var s = A.db.settings, dark = A.db.prefs.theme === 'dark', v = s && (dark ? s.accentDark : s.accentLight), st = document.documentElement.style, shades = v && A.accentShades(v, dark);
+    ACCENT.forEach(function (k, i) { if (v) st.setProperty(k, shades[i]); else st.removeProperty(k); });
   }
   var header0 = V.header; V.header = function (nav) { applyAccent(); return header0(nav); };
   var login0 = V.login; V.login = function (step) { applyAccent(); return login0(step); };
@@ -244,7 +256,7 @@
       '<div class="settings"><section class="card"><h2>Defaults</h2>' + inp('business', 'Business name', A.db.instance) + H.local(inp('singular', 'Structure name (singular)', s.singular, 'How to refer to a singular version of a "Company"') +
       inp('plural', 'Structure name (plural)', s.plural, 'How to refer to a plural version of a "Company"') + sel(['weekStart', 'Start of week'], s.weekStart, ['Sunday', 'Monday']) +
       sel(['timezone', 'Time zone'], s.timezone, ['(GMT-08:00) Pacific Time (US & Canada)', '(GMT-07:00) Mountain Time (US & Canada)', '(GMT-06:00) Central Time (US & Canada)', '(GMT-05:00) Eastern Time (US & Canada)', '(GMT+00:00) UTC', '(GMT+00:00) London', '(GMT+01:00) Berlin'])) +
-      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown in the header, on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
+      btn('Save', 'settings-save', '', 'check', 'btn--primary') + '<p class="note">' + (A.remote ? 'Shown on the sign-in page and in page titles.' : 'Only the business name takes effect in the prototype (header, sign-in and page titles). The other values are saved but not applied.') + '</p></section></div>';
   }
   function securityPage() {
     var s = A.db.settings, chk = function (k, l) { return '<label class="check"><input type="checkbox" data-act="csp" data-key="' + k + '"' + (s.csp[k] ? ' checked' : '') + '>' + l + '</label>'; };
@@ -262,8 +274,8 @@
   function designPage() {
     var s = A.db.settings, col = function (k, l, def) { return '<div class="line"><label for="acc-' + k + '"><strong>' + l + '</strong></label><input type="color" id="acc-' + k + '" data-act="accent" data-key="' + k + '" value="' + (s[k] || def) + '"></div>'; };
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
-      '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#0b5cad') + col('accentDark', 'Dark mode accent color', '#7db7ff') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
-      '<p class="note">The accent colours apply straight away. Check that text on buttons stays readable with the colour you pick.</p></section>' +
+      '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f0870f') + col('accentDark', 'Dark mode accent color', '#72a9e3') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
+      '<p class="note">The accent colours apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
       H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
   function integrationsPage() {

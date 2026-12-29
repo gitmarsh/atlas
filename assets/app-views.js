@@ -46,7 +46,7 @@
     var exp = expiringSoon().map(function (e) { var a = A.asset(e.asset); return a ? '<a class="menu__item" href="#/a/' + a.id + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type + ' · ' + A.daysLabel(e.date)) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
       '<button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
-      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard"><img src="assets/brand/atlas-favicon-dark-64x64.png" alt="" width="28" height="28"><span>' + esc(db.instance) + '</span></a>' +
+      '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard"><img src="assets/brand/atlas-logo-dark.png" alt="Atlas" width="245" height="86"></a>' +
       '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
