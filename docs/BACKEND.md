@@ -154,6 +154,29 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `PUT /api/racks/:id/units {units: {"3": {assetId} | "8": {label}}}`; reject an asset placed in two
   racks; compute `utilization`, `power`, `draw`.
 
+#### Slice C implementation notes
+
+- Secret values (password records, vault) are AES-256-GCM encrypted via `src/slices/crypto.ts`; the key is
+  HKDF-derived from `ATLAS_SECRET` (dev fallback `atlas-dev-secret-change-me`). Both `POST`/`PUT` accept a
+  `password` field; responses carry `hasPassword` and never the value — `GET …/:id/reveal` returns `{password}`
+  and logs `revealed`. Vault entries return 403 (not 404) for anyone but their owner.
+- Password records expose `assetId` + `assetName` (the prototype's `asset`); an unknown `assetId` is a 404.
+- Articles: `?archived=` unset/`false` = active, `true` = archived, `all` = both. `POST /api/articles/:id/archive`
+  logs `archived` / `restored`. Also `GET /api/global/articles` and `GET /api/companies/:cid/article-folders`
+  (`{items: [{name, count}]}`, active articles only).
+- Processes: `created` is the seed's date string; runs live in `process_runs`, `by` is the starter's name. Task
+  ticks accept `taskKey` `"<task>.<sub>"` or `taskKey: <task>, subKey: <sub>`; a task without a sub ticks every
+  subtask; keys for removed tasks are dropped. Stale keys never count towards `complete`.
+- Networks/subnets are stored with host bits masked off. `assigned` = the network's tracked count (`assigned`,
+  editable) + every address of each subnet; `utilization` and `firstFree` are computed from that (sequential
+  allocation, so `firstFree` is the next address after `assigned`). VLANs are a thin CRUD (`/api/vlans/:id`
+  GET/PUT/DELETE added) with a unique `tag` per company.
+- Racks: `units` is returned in the API shape `{"3": {assetId}} / {"8": {label}}` (the seed's `{a}` / `{r}` is
+  converted); a device may span several units of one rack, and `PUT /units` replaces the whole map. `power` /
+  `draw` stay `0` until assets carry power data.
+- Numbers (`utilization`, `runs`, `complete`, `assigned`…) are numbers in JSON, not the prototype's `"10%"`
+  strings.
+
 ## Not in phase 1 (integrate after the slices land)
 
 Global search (`/api/search`, the `App.search` scopes), dashboard aggregates, the `photo` folder
