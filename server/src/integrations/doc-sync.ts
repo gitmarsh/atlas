@@ -1,0 +1,434 @@
+/* Keeps documentation in step with a provider that has one (NinjaOne): its articles with the knowledge base, its
+   documents with assets.
+
+   config.docs says which way. `in`: the provider is right and Atlas holds read-only copies. `out`: Atlas is right.
+   `both`: a change goes to the side that does not have it yet, and what was changed on both waits for a person. With
+   config.docsNew, what exists only in Atlas is created there too; until somebody agreed to that, it stays here.
+
+   Nothing is ever deleted: what goes away on one side is archived on the other. An edit in Atlas is sent within a
+   minute, everything else follows with the next run of the connection. */
+import { all, nowIso, one, run, tx, type DB } from '../db.js';
+import { ApiError } from '../http.js';
+import { isImage, readFile, sniff, type FileRow } from '../lib/files.js';
+import { logActivity } from '../records.js';
+import { leaveClient } from '../slices/moving.js';
+import { baseOf, clashOf, docsMode, dropLink, kindMode, wantsSecrets, linkOf, type DocKind, type DocLink, type DocRecord } from './doc-links.js';
+import { alike, decide, hash, HELD, isSecret, type Base, type Decision, type Mode, type Values } from './doc-merge.js';
+import { archiveDoc, createDoc, DocLayouts, looseDocs, readDoc, writeDoc, type LocalDoc, type Template, type TemplateField } from './doc-records.js';
+import { configOf, type IntegrationRow } from './runner.js';
+import { sources } from './sources.js';
+import { ConnectError } from './types.js';
+
+/** A document as the provider has it. A value it did not tell (a list without the texts) is missing from `values`. */
+export interface Remote { kind: DocKind; id: string; source: string; template?: string; name: string; revision: string; archived: boolean; values: Values }
+/** `values` by "node:12", "organization:3", "location:4". What has no values at all may be missing. */
+export interface FieldReport { /** All there are, chosen or not. */ known: { name: string; label: string; scopes: string[]; script: boolean }[]; fields: Record<'node' | 'organization' | 'location', TemplateField[]>; values: Map<string, Values>; organizations: { id: string; name: string }[]; locations: { id: string; name: string; source: string }[]; /** The organization each device is in now. */ devices: Map<string, string> }
+export interface Provider {
+  name: string;
+  read(sources: string[], global: boolean): Promise<{ found: Remote[]; templates: Template[]; files: number }>;
+  /** `source` is where it was last seen; the answer has the one it is in now. */
+  one(kind: DocKind, id: string, source: string): Promise<Remote | null>;
+  /** Names of values that cannot be written there. */
+  fixed(r: Pick<Remote, 'kind' | 'template'>): ReadonlySet<string>;
+  /** Names of the values that are synced at all; null when that is every one. */
+  part(r: Pick<Remote, 'kind' | 'template'>): ReadonlySet<string> | null;
+  change(r: Remote, values: Values): Promise<Remote>;
+  create(kind: DocKind, source: string, template: string | undefined, values: Values): Promise<Remote>;
+  archive(kind: DocKind, id: string, on: boolean): Promise<void>;
+  /** Why passwords did not come along, or nothing. */
+  trouble(): string;
+  /** The custom fields of these names, with the values of every device, organization and location. */
+  fields(names: string[]): Promise<FieldReport>;
+  /** Fresh addresses of the pictures in it. */
+  pictures(r: Remote): Promise<Map<string, string>>;
+}
+
+/** Documents created there in one run; the rest follows in the next. */
+const CREATE_AT_ONCE = 100;
+const MAX_PICTURE = 10 * 1024 * 1024;
+const GLOBAL = 'global';
+const recordType = (kind: DocKind): DocRecord => (kind === 'article' ? 'article' : 'asset');
+/** The provider understood and said no: that is about this one document. */
+export const refusal = (e: unknown): e is ConnectError => e instanceof ConnectError && [400, 403, 404, 409, 413, 422].includes(e.status ?? 0);
+
+/* ---------- links ---------- */
+
+export function saveLink(db: DB, l: DocLink): void {
+  run(db, `INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, name, revision, base, clash, problem, pictures, resting, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET source_id = excluded.source_id, company_id = excluded.company_id, resting = excluded.resting, name = excluded.name, revision = excluded.revision, base = excluded.base, clash = excluded.clash, problem = excluded.problem, pictures = excluded.pictures, checked_at = excluded.checked_at`,
+    l.integration_id, l.kind, l.external_id, l.source_id, l.company_id, l.record_type, l.record_id, l.name, l.revision, l.base, l.clash, l.problem, l.pictures, l.resting, l.checked_at);
+}
+export const newLink = (i: IntegrationRow, r: Remote, recordId: string, company: string | null): DocLink => ({ integration_id: i.id, kind: r.kind, external_id: r.id, source_id: r.source, company_id: company, record_type: recordType(r.kind), record_id: recordId, name: r.name, revision: r.revision, base: '{}', clash: '', problem: '', pictures: '{}', resting: 0, checked_at: nowIso() });
+const wasArchived = (l: DocLink) => baseOf(l).archived?.[0] === '1';
+function markArchived(db: DB, l: DocLink, on: boolean): void {
+  const base = baseOf(l); base.archived = on ? ['1', '1'] : ['0', '0'];
+  l.base = JSON.stringify(base); l.checked_at = nowIso(); saveLink(db, l);
+}
+
+/** The client an organization of the provider belongs to: null for the knowledge base of everybody, undefined for none. */
+export function clientsBySource(db: DB, row: IntegrationRow): (source: string) => string | null | undefined {
+  const orgs = new Map(sources(db, row.id).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
+  return (source) => (source === GLOBAL ? (row.company_id ? undefined : null) : orgs.get(source) ?? undefined);
+}
+/** The organization was given to another client, and the record here is still with the old one. Until a run moved it,
+    nothing may go either way: it would end up with the wrong client. */
+const strayed = (db: DB, row: IntegrationRow, r: Remote, mine: LocalDoc) => clientsBySource(db, row)(r.source) !== mine.company;
+const STRAYED = (name: string) => `It belongs to another client in ${name} now. The next sync moves it`;
+
+/* ---------- pictures ---------- */
+
+const IMG = /<img\b[^>]*?\bsrc="([^"]*)"/gi;
+const FILE = /^\/api\/files\/(file_[\w-]+)/;
+const SIGNED = /^https:\/\/[^?]+\?.*(signature|x-amz-|sig=|expires|token)/i;
+const pictureSources = (html: string) => [...html.matchAll(IMG)].map((m) => m[1]!);
+const lossy = (l: DocLink) => (JSON.parse(l.pictures) as Record<string, string>).lost === '1';
+
+/** Pictures behind addresses that expire come along; others stay where they are. */
+async function withPictures(p: Provider, r: Remote, html: string): Promise<string> {
+  const need = pictureSources(html).filter((s) => /^cid:/i.test(s) || SIGNED.test(s.replace(/&amp;/g, '&')));
+  if (!need.length) return html;
+  const fresh = await p.pictures(r);
+  let out = html;
+  for (const src of new Set(need)) {
+    const url = fresh.get(src.replace(/&amp;/g, '&').split('?')[0]!) ?? fresh.get(src.replace(/^cid:/i, ''));
+    const bytes = url ? await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) }).then(async (a) => (a.ok && Number(a.headers.get('content-length') ?? 0) <= MAX_PICTURE ? Buffer.from(await a.arrayBuffer()) : null), () => null) : null;
+    if (bytes && bytes.length <= MAX_PICTURE && isImage(sniff(bytes))) out = out.replaceAll(`src="${src}"`, `src="data:${sniff(bytes)};base64,${bytes.toString('base64')}"`);
+  }
+  return out;
+}
+/** Files here -> the addresses the same pictures have there. */
+function pictureMap(db: DB, theirs: string, stored: string): string {
+  const a = pictureSources(theirs), b = pictureSources(stored), map: Record<string, string> = {};
+  if (a.length === b.length) b.forEach((s, i) => { const id = FILE.exec(s)?.[1]; if (id && !a[i]!.startsWith('data:')) map[id] = a[i]!; });
+  return JSON.stringify(map);
+}
+/** The text as the provider can show it: its own pictures by their address there, new ones inside the text. */
+function forThem(db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, html: string): string {
+  const known = JSON.parse(l.pictures) as Record<string, string>;
+  return html.replace(IMG, (tag, src: string) => {
+    const id = FILE.exec(src)?.[1]; if (!id) return tag;
+    if (known[id]) return tag.replace(src, known[id]!);
+    const f = one<FileRow>(db, 'SELECT * FROM files WHERE id = ? AND record_type = ? AND record_id = ?', id, l.record_type, l.record_id);
+    try { return f ? tag.replace(src, `data:${f.type};base64,${readFile(db, id).toString('base64')}`) : tag; } catch { return tag; }
+  });
+}
+const outgoing = (db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, v: Values): Values => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.includes('/api/files/') ? forThem(db, l, x) : x]));
+
+/* ---------- one document ---------- */
+
+export interface Work { db: DB; row: IntegrationRow; mode: Mode; p: Provider; layouts: DocLayouts }
+/** What is compared. An asset for custom fields has a name of its own, which the provider knows nothing about. */
+const compared = (l: DocLink, mine: LocalDoc): [string, string][] => Object.entries(mine.values).filter(([k]) => l.kind !== 'fields' || k !== 'name');
+/** What both sides agreed on. What was typed for one client and not sent yet does not go to the next one by itself. */
+function agreed(l: DocLink, mine: LocalDoc): Base {
+  const base = baseOf(l);
+  if (l.company_id !== mine.company) for (const [k, v] of compared(l, mine)) if (base[k] ? base[k][0] !== hash(v) : v !== '') base[k] = [HELD, HELD];
+  return base;
+}
+export function judge(w: Work, l: DocLink, r: Remote, mine: LocalDoc): Decision {
+  const part = w.p.part(r), values = Object.fromEntries(compared(l, mine).filter(([k]) => !part || part.has(k)));
+  const d = decide(w.mode, agreed(l, mine), values, r.values, w.p.fixed(r));
+  // Their text lost pictures on the way there. It must not come back over the one that has them.
+  if (w.mode === 'both' && lossy(l) && d.take.includes('html')) { d.take = d.take.filter((k) => k !== 'html'); d.clash.push('html'); }
+  // A decision that is open stays open while nobody can see the other version.
+  d.clash.push(...clashOf(l).filter((k) => d.unread.includes(k)));
+  return d;
+}
+
+/** Brings both versions of a linked document together. `keep` is a person's decision about what both sides changed;
+    `may` hears what that is about, and throws when it is not for this person. */
+export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<{ took: boolean; sent: boolean; clash: boolean; refused: string }> {
+  const { db, p, layouts } = w, done = { took: false, sent: false, clash: false, refused: '' };
+  const start = readDoc(db, layouts, l.record_type, l.record_id); if (!start) return done;
+  let first = judge(w, l, r, start);
+  if (first.unread.length) { r = (await p.one(r.kind, r.id, r.source)) ?? r; first = judge(w, l, r, start); }
+  if (keep) may?.(first.clash);
+  const incoming: Values = {};
+  for (const k of [...first.take, ...(keep === 'theirs' ? first.clash : [])]) if (r.values[k] !== undefined) incoming[k] = r.values[k]!.includes('<img') ? await withPictures(p, r, r.values[k]!) : r.values[k]!;
+
+  // Somebody may have typed while the pictures came in, so what happens is decided again, on what is there now.
+  let toSend: Values = {}, sentFrom: Values = {};
+  tx(db, () => {
+    const mine = readDoc(db, layouts, l.record_type, l.record_id); if (!mine) return;
+    const d = judge(w, l, r, mine), base = agreed(l, mine);
+    if (keep) { may?.(d.clash); const seen = (k: string) => (keep === 'atlas' ? r.values[k] : incoming[k]) !== undefined; (keep === 'atlas' ? d.send : d.take).push(...d.clash.filter(seen)); d.clash = d.clash.filter((k) => !seen(k)); }
+    const take = Object.fromEntries(d.take.filter((k) => incoming[k] !== undefined).map((k) => [k, incoming[k]!]));
+    l.problem = d.unread.length && w.mode !== 'in' ? `What was changed here could not be compared with ${p.name}, so it was not sent` : '';
+    const agree = [...d.agree];
+    if (Object.keys(take).length) {
+      const bad = writeDoc(db, layouts, l.record_type, l.record_id, take, w.row.name);
+      if (bad.size) l.problem = unfit(bad);
+      // What did not fit is not agreed on: it comes again, until the field can take it.
+      const took = Object.keys(take).filter((k) => !bad.has(k)); agree.push(...took); done.took = took.length > 0;
+      if (done.took) logActivity(db, { actorName: w.row.name, action: 'updated', title: take.name || mine.name, record: { type: l.record_type, id: l.record_id }, companyId: mine.company });
+    }
+    const now = readDoc(db, layouts, l.record_type, l.record_id)!;
+    for (const k of agree) base[k] = [hash(now.values[k]!), hash(r.values[k]!)];
+    if (take.html !== undefined) l.pictures = pictureMap(db, r.values.html!, now.values.html!);
+    base.archived ??= ['0', '0'];
+    for (const k of d.send) sentFrom[k] = now.values[k]!;
+    toSend = outgoing(db, l, sentFrom);
+    done.clash = d.clash.length > 0;
+    Object.assign(l, { base: JSON.stringify(base), clash: d.clash.length ? JSON.stringify(d.clash) : '', name: now.name, source_id: r.source, company_id: now.company, resting: 0, revision: r.revision, checked_at: nowIso() });
+    saveLink(db, l);
+  });
+  if (!Object.keys(toSend).length) return done;
+  try {
+    const saved = await p.change(r, toSend);
+    agree(w, l, sentFrom, saved, toSend.html); done.sent = true;
+  } catch (e) {
+    if (!refusal(e)) throw e;
+    done.refused = e.message; l.problem = e.message; saveLink(db, l);
+  }
+  return done;
+}
+const unfit = (bad: Map<string, string>) => `The value of ${[...bad.values()].map((b) => `“${b}”`).join(', ')} does not fit the type this field has in Atlas`;
+/** After a write: what was sent, and what the provider made of it, is what both sides agree on. */
+function agree(w: Work, l: DocLink, sent: Values, saved: Remote, html?: string, isNew = false): void {
+  const base = baseOf(l); base.archived ??= ['0', '0'];
+  // A password a new document could not take is not agreed on. It is sent once it can be.
+  for (const [k, v] of Object.entries(sent)) if (!(isNew && isSecret(k) && saved.values[k] === undefined)) base[k] = [hash(v), hash(saved.values[k] ?? v)];
+  if (html !== undefined && saved.values.html !== undefined) {
+    const lost = pictureSources(saved.values.html).length < pictureSources(html).length;
+    l.pictures = JSON.stringify({ ...(JSON.parse(l.pictures) as object), lost: lost ? '1' : '' });
+    if (lost) l.problem = `${w.p.name} did not keep the pictures of this text`;
+  }
+  l.base = JSON.stringify(base); l.revision = saved.revision; saveLink(w.db, l);
+}
+
+/* ---------- a whole run ---------- */
+
+export interface Entry { name: string; client: string }
+export interface DocReport {
+  here: { added: Entry[]; changed: Entry[]; archived: Entry[] };
+  there: { added: Entry[]; changed: Entry[]; archived: Entry[] };
+  clashes: Entry[];
+  /** Only in Atlas, and their client has several organizations. */
+  noPlace: Entry[];
+  /** Uploaded files in the provider's knowledge base, which are not articles. */
+  files: number;
+  /** Deleted in Atlas; a one-way copy does not come back. */
+  skipped: number;
+}
+type Todo =
+  | { do: 'import'; r: Remote; client: string | null } | { do: 'meet'; r: Remote; id: string }
+  | { do: 'settle'; l: DocLink; r: Remote; client: string | null }
+  | { do: 'hide' | 'show' | 'archive' | 'restore' | 'both-archived' | 'forget'; l: DocLink; r?: Remote; client?: string | null; name: string }
+  | { do: 'create'; doc: LocalDoc; source: string };
+
+function plan(w: Work, found: Remote[], files: number): { todo: Todo[]; report: DocReport } {
+  const { db, row, mode, layouts } = w, id = row.id, todo: Todo[] = [];
+  const report: DocReport = { here: { added: [], changed: [], archived: [] }, there: { added: [], changed: [], archived: [] }, clashes: [], noPlace: [], files, skipped: 0 };
+  const clientOf = clientsBySource(db, row);
+  const names = new Map(all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => [c.id, c.name]));
+  const entry = (name: string, client: string | null): Entry => ({ name, client: client ? names.get(client) ?? '' : 'Knowledge Base' });
+  const links = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind <> 'fields'", id).map((l) => [`${l.kind}:${l.external_id}`, l]));
+  const documents = [...links.values()].filter((l) => l.kind === 'document' && !wasArchived(l) && clientOf(l.source_id) !== undefined).length;
+  // Somebody who lost access sees an empty list, not an error. That must not empty Atlas.
+  if (documents >= 3 && !found.some((r) => r.kind === 'document')) throw new ConnectError(`${w.p.name} returned no documents, so the ${documents} in Atlas were left alone. Check what this API app can see`);
+
+  const loose = looseDocs(db, layouts), nameKey = (type: string, client: string | null, template: string | undefined, name: string) => [type, client, template ?? '', name.trim().toLowerCase()].join('|');
+  const mineByName = new Map<string, LocalDoc[]>(), theirsByName = new Map<string, number>();
+  for (const d of loose) { const k = nameKey(d.type, d.company, d.templateId, d.name); mineByName.set(k, [...(mineByName.get(k) ?? []), d]); }
+  const remoteKey = (r: Remote, client: string | null) => nameKey(recordType(r.kind), client, r.template, r.name);
+  for (const r of found) { const c = clientOf(r.source); if (c !== undefined) theirsByName.set(remoteKey(r, c), (theirsByName.get(remoteKey(r, c)) ?? 0) + 1); }
+  const met = new Set<string>();
+
+  for (const r of found) {
+    const client = clientOf(r.source); if (client === undefined) continue;
+    const l = links.get(`${r.kind}:${r.id}`); links.delete(`${r.kind}:${r.id}`);
+    if (l) {
+      const mine = readDoc(db, layouts, l.record_type, l.record_id);
+      if (!mine) {
+        if (mode === 'in') { report.skipped++; continue; }
+        if (mode === 'out' || r.revision === l.revision) { todo.push({ do: 'archive', l, r, name: r.name }); report.there.archived.push(entry(r.name, client)); continue; }
+        todo.push({ do: 'forget', l, name: r.name }, { do: 'import', r, client }); report.here.added.push(entry(r.name, client)); continue;
+      }
+      if (mine.archived && !(wasArchived(l) && mode !== 'out') && mode !== 'in') { todo.push({ do: 'archive', l, r, name: mine.name }); report.there.archived.push(entry(mine.name, client)); continue; }
+      if (mine.archived) { todo.push({ do: 'show', l, r, client, name: mine.name }); report.here.added.push(entry(mine.name, client)); continue; }
+      const d = judge(w, l, r, mine);
+      if (d.take.length || mine.company !== client) report.here.changed.push(entry(mine.name, client));
+      if (d.send.length) report.there.changed.push(entry(mine.name, client));
+      if (d.clash.length) report.clashes.push(entry(mine.name, client));
+      todo.push({ do: 'settle', l, r, client });
+      continue;
+    }
+    const twins = mineByName.get(remoteKey(r, client)) ?? [], twin = twins.length === 1 && theirsByName.get(remoteKey(r, client)) === 1 ? twins[0]! : undefined;
+    if (twin) {
+      const d = judge(w, newLink(row, r, twin.id, twin.company), r, twin);
+      // A one-way copy may not swallow what somebody wrote here: it joins only a record that says the same or nothing.
+      if (mode !== 'in' || Object.entries(twin.values).every(([k, v]) => v === '' || r.values[k] === undefined || alike(v, r.values[k]!))) { met.add(twin.id); todo.push({ do: 'meet', r, id: twin.id }); if (d.clash.length) report.clashes.push(entry(r.name, client)); else if (d.send.length) report.there.changed.push(entry(r.name, client)); continue; }
+    }
+    if (mode !== 'out') { todo.push({ do: 'import', r, client }); report.here.added.push(entry(r.name, client)); }
+  }
+
+  /* what the provider no longer lists */
+  for (const l of links.values()) {
+    const mine = readDoc(db, layouts, l.record_type, l.record_id), client = clientOf(l.source_id);
+    if (!mine || client === undefined) { todo.push({ do: 'forget', l, name: l.name }); continue; }
+    if (mine.archived) { if (!wasArchived(l)) todo.push({ do: 'both-archived', l, name: mine.name }); continue; }
+    if (mode === 'out' || (mode === 'both' && wasArchived(l))) { todo.push({ do: 'restore', l, name: mine.name }); report.there.changed.push(entry(mine.name, client)); continue; }
+    todo.push({ do: 'hide', l, name: mine.name }); report.here.archived.push(entry(mine.name, client));
+  }
+
+  /* what only Atlas has */
+  if (mode !== 'in') {
+    const places = new Map<string, string[]>(); for (const o of wanted(db, row)) { const c = clientOf(o); if (c) places.set(c, [...(places.get(c) ?? []), o]); }
+    for (const doc of loose) {
+      if (met.has(doc.id)) continue;
+      const at = doc.company ? places.get(doc.company) ?? [] : row.company_id || doc.type !== 'article' ? [] : [GLOBAL];
+      if (at.length > 1) report.noPlace.push(entry(doc.name, doc.company));
+      if (at.length !== 1) continue;
+      report.there.added.push(entry(doc.name, doc.company));
+      if (configOf(row).docsNew === true) todo.push({ do: 'create', doc, source: at[0]! });
+    }
+  }
+  return { todo, report };
+}
+
+/** Everything there. An article whose text the list left out is asked for when it is new, or was changed on either side. */
+async function readAll(db: DB, row: IntegrationRow, p: Provider) {
+  const got = await p.read(wanted(db, row), !row.company_id), known = new Map(all<DocLink & { html: string | null }>(db, "SELECT l.*, a.html FROM doc_links l LEFT JOIN articles a ON a.id = l.record_id WHERE l.integration_id = ? AND l.kind = 'article'", row.id).map((l) => [l.external_id, l]));
+  const same = (r: Remote) => { const l = known.get(r.id); return !!l && !!r.revision && l.revision === r.revision && !l.clash && (l.html === null || baseOf(l).html?.[0] === hash(l.html)); };
+  for (const [i, r] of got.found.entries()) if (r.kind === 'article' && r.values.html === undefined && !same(r)) got.found[i] = (await p.one(r.kind, r.id, r.source)) ?? r;
+  return got;
+}
+/** The organizations whose documentation is read. */
+const wanted = (db: DB, row: IntegrationRow) => sources(db, row.id).filter((s) => s.kind === 'organization' && (s.client_id || row.company_id)).map((s) => s.external_id);
+
+export async function syncDocs(db: DB, row: IntegrationRow, p: Provider): Promise<{ fetched: number; upserted: number; note: string | null }> {
+  const mode = docsMode(row); if (!mode) return { fetched: 0, upserted: 0, note: null };
+  const got = await readAll(db, row, p), w: Work = { db, row, mode, p, layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
+  if (mode !== 'out') tx(db, () => got.templates.forEach((t) => w.layouts.ensure(t)));
+  const { todo, report } = plan(w, got.found, got.files), n = { added: 0, updated: 0, archived: 0, made: 0, sent: 0, away: 0, refused: 0 };
+  let why = '';
+  const refuse = (message: string) => { n.refused++; why ||= message; };
+  const added = new Map<string | null, number>(), later: Todo[] = [];
+
+  // First what changes in Atlas. If the API app may not write, that much is done.
+  const creates = todo.filter((t): t is Extract<Todo, { do: 'create' }> => t.do === 'create');
+  const order = [...todo.filter((t) => t.do === 'forget'), ...todo.filter((t) => t.do === 'import'), ...todo.filter((t) => !['forget', 'import', 'create'].includes(t.do))];
+  for (const t of order) {
+    if (t.do === 'forget') dropLink(db, t.l);
+    else if (t.do === 'import') { await bring(w, t.r, t.client); n.added++; added.set(t.client, (added.get(t.client) ?? 0) + 1); }
+    else if (t.do === 'hide') {
+      if (t.l.kind === 'article') { const still = await p.one('article', t.l.external_id, t.l.source_id); if (still && !still.archived) continue; }
+      tx(db, () => { archiveDoc(db, t.l.record_type, t.l.record_id, true); markArchived(db, t.l, true); note(db, row, 'archived (no longer in NinjaOne)', t.l); }); n.archived++;
+    } else if (t.do === 'both-archived') markArchived(db, t.l, true);
+    else later.push(t);
+  }
+  for (const [client, count] of added) logActivity(db, { actorName: row.name, action: `imported ${count} ${count === 1 ? 'document' : 'documents'} from`, title: p.name, companyId: client });
+  for (const t of later) {
+    if (t.do === 'show') { tx(db, () => { archiveDoc(db, t.l.record_type, t.l.record_id, false); markArchived(db, t.l, false); }); n.updated++; }
+    if (t.do === 'archive' || t.do === 'restore') {
+      try {
+        await p.archive(t.l.kind, t.l.external_id, t.do === 'archive');
+        if (t.do === 'archive' && !readDoc(db, w.layouts, t.l.record_type, t.l.record_id)) dropLink(db, t.l); else markArchived(db, t.l, t.do === 'archive');
+        if (t.do === 'archive') n.away++; else n.sent++;
+      } catch (e) { if (!refusal(e)) throw e; if (e.status === 404) dropLink(db, t.l); else refuse(e.message); }
+      continue;
+    }
+    let l: DocLink, r: Remote;
+    if (t.do === 'meet') { l = newLink(row, t.r, t.id, clientsBySource(db, row)(t.r.source) ?? null); r = t.r; if (linkOf(db, l.record_type, t.id)) continue; } else if (t.do === 'settle' || t.do === 'show') { l = t.l; r = t.r!; move(w, l, t.client ?? null); } else continue;
+    const res = await settle(w, l, r);
+    if (res.took) n.updated++; if (res.sent) n.sent++; if (res.refused) refuse(res.refused);
+  }
+  for (const { doc, source } of creates.slice(0, CREATE_AT_ONCE)) { const no = await make(w, doc, source); if (no) refuse(no); else n.made++; }
+
+  const s = (count: number, text: string) => (count ? `${count} ${text}` : ''), P = p.name, waiting = report.there.added.length - (configOf(row).docsNew === true ? report.there.added.length : 0);
+  const text = [s(n.added, 'added'), s(n.updated, 'updated'), s(n.archived, 'archived'), s(n.made, `created in ${P}`), s(n.sent, `changed in ${P}`), s(n.away, `archived in ${P}`),
+    s(report.clashes.length, report.clashes.length === 1 ? 'needs a decision' : 'need a decision'), s(Math.max(0, creates.length - CREATE_AT_ONCE), 'more to create, next run'), s(waiting, 'only in Atlas'), s(report.noPlace.length, 'only in Atlas, client has several organizations'),
+    s(n.refused, `refused by ${P} (${why.replace(/[()]/g, '')})`), s(got.files, `uploaded ${got.files === 1 ? 'file stays' : 'files stay'} in ${P}`), s(report.skipped, 'skipped, deleted in Atlas'), p.trouble()].filter(Boolean).join(', ');
+  return { fetched: got.found.length, upserted: n.added + n.updated, note: text || null };
+}
+const note = (db: DB, row: IntegrationRow, action: string, l: DocLink) => { const r = one<{ name: string; company_id: string | null }>(db, `SELECT name, company_id FROM ${l.record_type === 'article' ? 'articles' : 'assets'} WHERE id = ?`, l.record_id); if (r) logActivity(db, { actorName: row.name, action, title: r.name, record: { type: l.record_type, id: l.record_id }, companyId: r.company_id }); };
+
+async function bring(w: Work, r: Remote, client: string | null): Promise<void> {
+  const { db, layouts } = w;
+  const values: Values = {}; for (const [k, v] of Object.entries(r.values)) values[k] = v.includes('<img') ? await withPictures(w.p, r, v) : v;
+  tx(db, () => {
+    const made = createDoc(db, layouts, r.kind, client, r.name || 'Untitled', r.template, w.row.name), bad = writeDoc(db, layouts, made.type, made.id, values, w.row.name), now = readDoc(db, layouts, made.type, made.id)!, l = newLink(w.row, r, made.id, client), base: Base = { archived: ['0', '0'] };
+    for (const [k, v] of Object.entries(r.values)) if (now.values[k] !== undefined && !bad.has(k)) base[k] = [hash(now.values[k]!), hash(v)];
+    if (r.values.html) l.pictures = pictureMap(db, r.values.html, now.values.html!);
+    if (bad.size) l.problem = unfit(bad);
+    saveLink(db, { ...l, base: JSON.stringify(base), checked_at: nowIso() });
+  });
+}
+/** The organization was given to another client, or the document moved to another organization. */
+export function move(w: Work, l: DocLink, client: string | null): void {
+  const { db } = w, table = l.record_type === 'article' ? 'articles' : 'assets', now = one<{ c: string | null }>(db, `SELECT company_id AS c FROM ${table} WHERE id = ?`, l.record_id);
+  if (!now || now.c === client || (!client && l.record_type === 'asset')) return;
+  tx(db, () => { leaveClient(db, l.record_type, l.record_id); run(db, `UPDATE ${table} SET company_id = ? WHERE id = ?`, client, l.record_id); });
+}
+/** Creates a document of Atlas there. Returns why it was refused, or nothing. */
+async function make(w: Work, doc: LocalDoc, source: string): Promise<string> {
+  const { db, layouts } = w, now = readDoc(db, layouts, doc.type, doc.id);
+  if (!now || now.archived || linkOf(db, doc.type, doc.id)) return '';
+  const kind: DocKind = doc.type === 'article' ? 'article' : 'document', fixed = w.p.fixed({ kind, template: doc.templateId }), mine: Values = Object.fromEntries(Object.entries(now.values).filter(([k]) => !fixed.has(k)));
+  const values = outgoing(db, { pictures: '{}', record_type: doc.type, record_id: doc.id }, mine);
+  let made: Remote;
+  try { made = await w.p.create(kind, source, doc.templateId, values); } catch (e) { if (refusal(e)) return e.message; throw e; }
+  agree(w, newLink(w.row, made, doc.id, now.company), mine, made, values.html, true);
+  return '';
+}
+
+/** What the next run would do with these settings, by name. Nothing is changed on either side. */
+export async function previewDocs(db: DB, row: IntegrationRow, p: Provider): Promise<DocReport> {
+  const mode = docsMode(row); if (!mode) throw ApiError.badRequest('Documentation is turned off for this connection');
+  const got = await readAll(db, row, p), undo = new Error('preview');
+  let report: DocReport | null = null;
+  try { tx(db, () => { const w: Work = { db, row, mode, p, layouts: new DocLayouts(db, row.id, wantsSecrets(row)) }; if (mode !== 'out') got.templates.forEach((t) => w.layouts.ensure(t)); report = plan(w, got.found, got.files).report; throw undo; }); } catch (e) { if (e !== undo) throw e; }
+  return report!;
+}
+
+/* ---------- one record, for the page ---------- */
+
+export type Connect = (db: DB, row: IntegrationRow) => Provider;
+async function open(db: DB, type: DocRecord, id: string, connect: Connect) {
+  const l = linkOf(db, type, id), row = l && one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id), mode = row && kindMode(row, l.kind);
+  if (!l || !row || !mode || l.resting) throw ApiError.notFound('Synced document');
+  if (row.status === 'paused') throw new ApiError(409, 'conflict', `“${row.name}” is paused. Resume it first: Admin, Integrations`);
+  const w: Work = { db, row, mode, p: connect(db, row), layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
+  const r = await w.p.one(l.kind, l.external_id, l.source_id);
+  if (!r || r.archived) throw new ApiError(409, 'conflict', `It is no longer in ${w.p.name}. The next sync takes care of that`);
+  const mine = readDoc(db, w.layouts, type, id); if (!mine || strayed(db, row, r, mine)) throw new ApiError(409, 'conflict', STRAYED(w.p.name));
+  return { l, w, r };
+}
+/** What differs, for the person who decides. */
+export async function docClash(db: DB, type: DocRecord, id: string, connect: Connect, reveal = false) {
+  const { l, w, r } = await open(db, type, id, connect), mine = readDoc(db, w.layouts, type, id)!, d = judge(w, l, r, mine), keys = d.clash;
+  if (keys.some((k) => d.unread.includes(k))) throw new ApiError(409, 'conflict', `${w.p.name} does not show its version right now${w.p.trouble() ? `: ${w.p.trouble()}` : ''}`);
+  const map = mine.templateId ? w.layouts.of(mine.templateId)!.fields : {}, layout = type === 'asset' ? (JSON.parse(one<{ f: string }>(db, 'SELECT l.fields AS f FROM asset_layouts l JOIN assets a ON a.layout_id = l.id WHERE a.id = ?', id)!.f) as { id: string; label: string; type: string }[]) : [];
+  const label = (k: string) => ({ name: 'Title', folder: 'Folder', html: 'Text' })[k] ?? layout.find((f) => f.id === map[k])?.label ?? k;
+  return { provider: w.p.name, fields: keys.map((k) => ({ field: k, label: label(k), rich: k === 'html' || layout.find((f) => f.id === map[k])?.type === 'rich', secret: isSecret(k), atlas: isSecret(k) && !reveal ? '' : mine.values[k]!, theirs: isSecret(k) && !reveal ? '' : r.values[k] ?? '' })) };
+}
+export async function settleDoc(db: DB, type: DocRecord, id: string, connect: Connect, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<void> {
+  const { l, w, r } = await open(db, type, id, connect);
+  await settle(w, l, r, keep, may);
+}
+
+/** Sends what was edited in Atlas since it was last compared. `busy` keeps it off a connection that is syncing. */
+export async function sendEdited(db: DB, connect: Connect, busy: { has(id: string): boolean; add(id: string): void; delete(id: string): void }): Promise<void> {
+  for (const row of all<IntegrationRow>(db, "SELECT * FROM integrations WHERE status <> 'paused'")) {
+    if (busy.has(row.id) || ![docsMode(row), kindMode(row, 'fields')].some((m) => m === 'out' || m === 'both')) continue;
+    const edited = all<DocLink>(db, `SELECT l.* FROM doc_links l LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id AND a.archived = 0 LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id AND s.archived_at IS NULL
+      WHERE l.integration_id = ? AND l.resting = 0 AND COALESCE(a.updated_at, s.updated_at) > l.checked_at LIMIT 50`, row.id);
+    if (!edited.length) continue;
+    busy.add(row.id);
+    try {
+      const p = connect(db, row), layouts = new DocLayouts(db, row.id, wantsSecrets(row));
+      for (const l of edited) {
+        const mode = kindMode(row, l.kind), mine = readDoc(db, layouts, l.record_type, l.record_id), base = baseOf(l);
+        // Touched, but not in what is synced: a device was seen again, or a field of Atlas's own was filled in.
+        if (!mode || mode === 'in' || !mine || compared(l, mine).every(([k, v]) => (base[k] ? base[k][0] === hash(v) : v === ''))) { saveLink(db, { ...l, checked_at: nowIso() }); continue; }
+        const w: Work = { db, row, mode, p, layouts };
+        const r = await w.p.one(l.kind, l.external_id, l.source_id);
+        if (r && !r.archived && strayed(db, row, r, mine)) saveLink(db, { ...l, problem: STRAYED(p.name), checked_at: nowIso() });
+        else if (r && !r.archived) await settle(w, l, r); else saveLink(db, { ...l, checked_at: nowIso() });
+      }
+    } catch (e) {
+      // Not reachable: said on the record, and tried again with the next run.
+      for (const l of edited) run(db, "UPDATE doc_links SET problem = ?, checked_at = ? WHERE integration_id = ? AND kind = ? AND external_id = ? AND checked_at = ?", e instanceof Error ? e.message : String(e), nowIso(), l.integration_id, l.kind, l.external_id, l.checked_at);
+    } finally { busy.delete(row.id); }
+  }
+}

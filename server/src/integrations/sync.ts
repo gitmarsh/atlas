@@ -4,9 +4,12 @@ import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
 import { checkSomePasswords } from '../slices/pwned.js';
 import { adapterFor } from './adapters/index.js';
+import { sendEdited } from './doc-sync.js';
+import { docsProvider } from './doc-providers.js';
+import { sendPasswordFields } from './password-fields.js';
 import { PROVIDERS } from './providers.js';
 import { retryWaiting, wantsRun } from './password-sync.js';
-import { contextFor, missingCredentials, nextRun, runJson, storeObjects, type IntegrationRow } from './runner.js';
+import { configOf, contextFor, missingCredentials, nextRun, runJson, storeObjects, type IntegrationRow } from './runner.js';
 
 const KEEP_RUNS = 50;
 const running = new Set<string>();
@@ -15,7 +18,7 @@ const running = new Set<string>();
 export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string | null, only?: string): Promise<Record<string, unknown>[]> {
   const provider = PROVIDERS.find((p) => p.code === row.provider);
   if (!provider) throw ApiError.badRequest(`Unknown provider "${row.provider}"`);
-  const syncs = only ? provider.syncs.filter((s) => s.key === only) : provider.syncs;
+  const config = configOf(row), syncs = provider.syncs.filter((s) => (!only || s.key === only) && (!s.needs || config[s.needs]));
   if (!syncs.length) throw ApiError.badRequest('Unknown sync', { sync: 'No such sync for this provider' });
   const missing = missingCredentials(row.provider, contextFor(row).credentials);
   if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
@@ -80,6 +83,6 @@ export function startScheduler(db: DB, everyMs = 60_000): NodeJS.Timeout {
   return setInterval(() => {
     if (busy) return;
     busy = true;
-    void runDue(db).then(() => retryWaiting(db)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
+    void runDue(db).then(() => retryWaiting(db)).then(() => sendPasswordFields(db, running)).then(() => sendEdited(db, docsProvider, running)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
   }, everyMs).unref();
 }

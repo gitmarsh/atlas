@@ -3,7 +3,7 @@
    know whether a place is code, inside quotes, or somewhere no value can go safely; such a place is refused with a
    word on what to do instead. */
 export type Syntax = 'powershell' | 'bash' | 'python' | 'batch' | 'json' | 'text';
-export interface Value { text: string; type: 'text' | 'number' | 'switch' | 'login'; user?: string }
+export interface Value { text: string; type: 'text' | 'number' | 'switch' | 'login'; user?: string; /** A custom field of NinjaOne, read when the script runs there. It takes the place of the text. */ read?: string }
 export interface Problem { line: number; name: string; what: string }
 
 export const BLANK = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
@@ -25,8 +25,20 @@ function check(syntax: Syntax, v: Value): void {
   if (v.type === 'number' && syntax !== 'text' && !isNumber(v.text)) refuse('This is not a number');
 }
 
+/** The command that reads a field of NinjaOne on the device the script runs on. */
+function reading(syntax: Syntax, name: string): string {
+  if (!/^[A-Za-z_][\w-]*$/.test(name)) refuse(`“${name}” is not a name a script can use`);
+  if (syntax === 'powershell') return `Ninja-Property-Get ${name}`;
+  if (syntax === 'bash') return `"\${NINJA_DATA_PATH:-/opt/NinjaRMMAgent/programdata}/ninjarmm-cli" get ${name}`;
+  return refuse('Only PowerShell and Bash can read a field of NinjaOne');
+}
 /** The value as this language writes it in code, quotes included. */
 export function literal(syntax: Syntax, v: Value): string {
+  if (v.read) {
+    const get = reading(syntax, v.read), login = v.type === 'login';
+    if (syntax === 'bash') return `${login ? `'${shSingle(v.user ?? '')}:'` : ''}"$(${get})"`;
+    return login ? `(New-Object System.Management.Automation.PSCredential('${psSingle(v.user ?? '')}', (ConvertTo-SecureString (${get}) -AsPlainText -Force)))` : `(${get})`;
+  }
   check(syntax, v);
   const on = v.text === 'true', bare = v.type === 'switch' || v.type === 'number';
   switch (syntax) {
@@ -46,6 +58,11 @@ function written(syntax: Syntax, p: Place, v: Value, before: string, body: strin
   const dull = p.t === 'sq' || p.t === 'hsq' || p.t === 'ansi' || (p.t === 'here' && p.raw);
   if (!dull && /[$`]$/.test(before) && (syntax === 'powershell' || syntax === 'bash')) refuse('Take the sign before it away');
   if (p.t === 'code') return literal(syntax, v);
+  if (v.read) {
+    if (v.type === 'login') refuse('Put it into a variable first, and use that here');
+    if ((syntax === 'powershell' && (p.t === 'dq' || p.t === 'hdq')) || (syntax === 'bash' && (p.t === 'dq' || (p.t === 'here' && !p.raw)))) return `$(${reading(syntax, v.read)})`;
+    refuse(dull ? 'Use double quotes here, or none. Between single quotes NinjaOne cannot fill it in' : 'Put it into a variable first, and use that here');
+  }
   check(syntax, v);
   if (v.type === 'login' && syntax === 'powershell') refuse('A login becomes a credential, which cannot stand between quotes');
   const s = both(v), ends = (q: string) => new RegExp(`\\n[${q}]@`).test((/(^|\n)$/.test(before) ? '\n' : '') + s);
@@ -136,7 +153,8 @@ export function insertValues(body: string, syntax: Syntax, values: Map<string, V
 
 /** How to start the script with the values it takes from outside. */
 export function commandLine(syntax: Syntax, file: string, body: string, values: { name: string; value: Value }[]): string {
-  const plain = /^[\w.-]+$/.test(file);
+  const plain = /^[\w.-]+$/.test(file), field = values.find((x) => x.value.read);
+  if (field) refuse(`Write {{${field.name}}} in the script, where it is needed. NinjaOne cannot read a field for a parameter`);
   if (syntax === 'powershell') return [plain ? `.\\${file}` : `& '.\\${psSingle(file)}'`, ...values.map(({ name, value: v }) => {
     if (v.type === 'switch') return v.text === 'true' ? `-${name}` : '';
     const securely = new RegExp(`\\[(?:[\\w.]+\\.)?securestring\\]\\s*\\$${name}\\b`, 'i').test(body);

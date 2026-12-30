@@ -560,6 +560,13 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 @media (min-width: 761px) { html[data-aide="docked"] .cards { right: calc(var(--aide-w) + var(--s4)); width: min(368px, 100vw / var(--ui) - var(--aide-w) - 2 * var(--s4)); } html[data-aide="bar"] .cards { bottom: 88px; } }
 @media (max-width: 760px) { .cards { right: var(--s3); bottom: var(--s3); left: var(--s3); width: auto; } }
 
+/* The parts of a longer dialog. */
+.setup { padding: var(--s4); } .setup + .setup { margin-top: var(--s3); } .setup h3 + p { margin: 2px 0 var(--s3); } .setup .field:last-child { margin-bottom: 0; } .setup .check + p { margin-top: var(--s1); } #docs-fields { margin-top: var(--s3); } #docs-signin { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.setup__steps { margin: var(--s2) 0 var(--s3); padding-left: 20px; list-style: disc; } .setup__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--s4); margin-top: var(--s3); }
+/* Two versions of a text next to each other. */
+.versus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin-bottom: var(--s4); } .versus h3 { grid-column: 1 / -1; } .versus h4 { margin-bottom: var(--s1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; }
+.versus__text { max-height: calc(44 * var(--vh)); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: auto; overflow-wrap: anywhere; } @media (max-width: 760px) { .versus { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---------- responsive ---------- */
 /* Window widths, so 1.2 times the width the layout needs. */
 @media (max-width: 1320px) {

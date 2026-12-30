@@ -130,8 +130,9 @@
       (other && !open ? btn(typed(p) && p.type !== 'login' ? 'From Atlas' : 'Change', 'fill-open', 'data-key="' + esc(p.name) + '"', '', 'btn--sm btn--ghost') : '<span></span>') + '</li>';
   }
   function says(p) {
+    var there = p.read ? '<span class="muted">' + icon(p.secret ? 'alert' : 'lock', 'icon--sm') + ' ' + esc(p.read) + '</span> ' : '';
     if (p.error) return '<span class="' + (p.error === 'Still missing' ? 'muted' : 'warn') + '">' + esc(p.error) + '</span>';
-    return typed(p) || !p.from ? '' : (p.secret ? icon('lock', 'icon--sm') + ' ' : '<span class="mono">' + esc(p.shown) + '</span> ') + '<span class="muted">' + esc(p.from) + '</span>';
+    return typed(p) || !p.from ? '' : there + (there ? '<span class="muted">· ' + esc(p.from) + '</span>' : (p.secret ? icon('lock', 'icon--sm') + ' ' : '<span class="mono">' + esc(p.shown) + '</span> ') + '<span class="muted">' + esc(p.from) + '</span>');
   }
   function drawFill(all) {
     var r = F.res, list = D.getElementById('fill-list'); if (!list || !r) return;
@@ -144,15 +145,18 @@
     D.getElementById('fill-do').innerHTML = (bare ? btn('Copy the command', 'fill-go', 'data-key="command"' + (r.ready ? '' : ' disabled'), 'copy') : '') + btn(F.s.kind ? 'Copy the prompt' : 'Copy the script', 'fill-go', 'data-key="body"' + (r.ready ? '' : ' disabled'), 'copy', 'btn--primary') + (F.s.kind ? '' : btn('Download', 'fill-go', 'data-key="file"' + (r.ready ? '' : ' disabled'), 'download')) +
       (r.secrets ? '<p class="small muted">' + icon('lock', 'icon--sm') + ' What you copy or download holds ' + many(r.secrets, 'secret', 'secrets') + ' in plain text. Using ' + (r.secrets === 1 ? 'it' : 'them') + ' is written to the activity log.</p>' : '');
   }
+  /* Whether it can be made to read its secrets in NinjaOne. */
+  function ninja(s) { return !s.kind && /^(powershell|bash)$/.test(s.language) && (A.db.integrations || []).some(function (i) { return i.provider === 'ninjaone'; }); }
   function askFill(all, reveal) {
     var n = ++asked, f = F;
-    return Api.post(C.url(f.s) + '/fill', { companyId: f.cid || null, values: f.values, reveal: !!reveal }).then(function (r) { if (reveal) return r; if (n === asked && F === f) { f.res = r; drawFill(all); } return r; }, function (e) { if (!e.ended) A.toast(Api.words(e), true); return null; });
+    return Api.post(C.url(f.s) + '/fill', { companyId: f.cid || null, values: f.values, reveal: !!reveal, ninja: !!(UI.fillNinja && ninja(f.s)) }).then(function (r) { if (reveal) return r; if (n === asked && F === f) { f.res = r; drawFill(all); } return r; }, function (e) { if (!e.ended) A.toast(Api.words(e), true); return null; });
   }
   A.fillIn = function (s) {
     var clients = A.db.companies.filter(function (c) { return !c.archived; }), last = UI.fillFor && A.company(UI.fillFor) ? UI.fillFor : '';
     F = { s: s, cid: s.company || last, values: {}, open: {}, res: null };
     A.modal({ title: (s.kind ? 'Use “' : 'Fill in “') + s.name + '”', wide: true, cancel: 'Close', body: (C.dirty(s.id) ? '<div class="banner banner--warn">' + icon('alert') + '<div class="grow">Your unsaved changes are not in it. ' + btn('Save them', 'fill-save', '', 'check', 'btn--sm') + '</div></div>' : '') +
       (s.company ? '' : '<label class="field"><span>' + W('For which client') + '</span><select data-act="fill-client"><option value="">' + W('No client') + '</option>' + clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === F.cid ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>') +
+      (ninja(s) ? '<label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="fill-ninja"' + (UI.fillNinja ? ' checked' : '') + '><span>It runs in NinjaOne<span class="small muted" style="display:block">Secrets that are a custom field there are read when it runs, and are not in the script.</span></span></label>' : '') +
       '<ul class="fills" id="fill-list"><li class="muted">Looking it up…</li></ul><div class="btn-group fill__do" id="fill-do"></div><div id="fill-out"></div>' });
     askFill(true);
   };
@@ -219,8 +223,9 @@
     }
     if (act === 'par-type') {
       D.getElementById('par-options').hidden = el.value !== 'choice'; var hush = el.value === 'secret' || el.value === 'login', z2 = D.querySelector('.src[data-key="par"]'), now = read(z2); opts.par.guard = hush;
-      if (hush && (!now || now.from !== 'password')) now = { from: 'password', part: 'password' }; z2.innerHTML = inner(now, opts.par); return;
+      if (hush && (!now || now.from !== 'password' && now.from !== 'asset')) now = { from: 'password', part: 'password' }; z2.innerHTML = inner(now, opts.par); return;
     }
+    if (act === 'fill-ninja') { UI.fillNinja = el.checked; askFill(true); return; }
     if (act === 'fill-client') { F.cid = el.value; UI.fillFor = el.value; F.values = {}; F.open = {}; askFill(true); return; }
     if (act === 'fill-text' && (el.type === 'checkbox' || el.tagName === 'SELECT')) { F.values[el.getAttribute('data-key')] = { from: 'text', text: el.type === 'checkbox' ? String(el.checked) : el.value }; askFill(false); return; }
     if (act === 'drop-files') { var l = files(el.files); el.value = ''; if (l.length && taker) taker(l); return; }

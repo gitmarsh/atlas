@@ -4,7 +4,7 @@ import { ConnectError } from './types.js';
 export interface FetchOptions {
   headers?: Record<string, string>;
   query?: Record<string, string | number | boolean | undefined>;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   form?: Record<string, string>;
   timeoutMs?: number;

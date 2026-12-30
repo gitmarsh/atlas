@@ -6,6 +6,7 @@ import { passwordAccess } from '../identity/access.js';
 import type { Collections } from './registry.js';
 import { templateJson, type TemplateRow } from '../routes/process-templates.routes.js';
 import { pwnedCheckOn } from '../slices/pwned.js';
+import { docJsonAll } from '../integrations/doc-links.js';
 import { linkJson, passwordTargets, sendingClients } from '../integrations/password-sync.js';
 import { creatorName } from '../slices/shared.js';
 import { byAddress, networkJson, type NetworkRow } from '../slices/networks.js';
@@ -82,6 +83,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
     return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, folder: v.folder, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: creator(v.created_by) };
   });
 
+  const docs = docJsonAll(db, 'article');
   const articles = db.prepare('SELECT * FROM articles ORDER BY name COLLATE NOCASE').all().map((r) => {
     const a = r as unknown as ArticleRow;
     return {
@@ -93,6 +95,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
       public: a.public === 1,
       archived: a.archived === 1,
       share: a.share_token,
+      synced: docs.get(a.id) ?? null,
       created: a.created_at,
       updated: a.updated_at,
       createdBy: creator(a.created_by),

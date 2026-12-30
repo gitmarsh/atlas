@@ -1,6 +1,7 @@
 /* Connector contract. Every adapter gets a ready context and returns plain objects;
    the runner upserts them into integration_objects. Only an adapter with `sync` writes records itself. */
 import type { DB } from '../db.js';
+import { ApiError } from '../http.js';
 import type { IntegrationRow } from './runner.js';
 
 export interface ConnectContext {
@@ -36,4 +37,9 @@ export interface Adapter {
 export class ConnectError extends Error {
   /** `status` is the provider's HTTP status, when it answered at all. */
   constructor(message: string, public status?: number) { super(message); }
+}
+/** A provider's trouble, as an answer to the person who asked. */
+export function asProblem(e: unknown): never {
+  if (e instanceof ConnectError) throw new ApiError(502, 'provider', e.message);
+  throw e;
 }

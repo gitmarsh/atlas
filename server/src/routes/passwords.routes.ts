@@ -1,6 +1,6 @@
 /* Passwords (slice C): company password records whose secret is encrypted at rest and only ever
    returned by /reveal. Vault entries live in vault.routes.ts. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, type DB, all, one } from '../db.js';
@@ -10,6 +10,8 @@ import { passwordAccess, requirePasswordAccess } from '../identity/access.js';
 import { removeRecordMeta } from '../records.js';
 import { passwordHistory, rememberPassword } from '../slices/password-history.js';
 import { clashJson, decide, linkJson, linkOf, passwordTargets, pushCreate, pushDelete, requireAllCopies, pushEdit, sendWaiting, type Fields } from '../integrations/password-sync.js';
+import { addField, canHaveFields, dropField, fieldsOfPassword, fieldTargets, settleField } from '../integrations/password-fields.js';
+import { asProblem } from '../integrations/types.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
 import { assetName as assetLabel, companyName, creatorName, log, meta, requireAsset, requireCompany, params, query } from '../slices/shared.js';
@@ -215,6 +217,35 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
     if (!link) throw ApiError.notFound('Bitwarden login');
     await sendWaiting(db, row.id, link);
     return present(db, load(db, row.id, req.user!));
+  });
+
+  /* ---------- a secret field in NinjaOne that is this password, for scripts there ---------- */
+
+  const fieldsJson = (req: FastifyRequest, row: PasswordRow) => ({ items: fieldsOfPassword(db, row.id), possible: req.user!.role === 'admin' && canHaveFields(db, row.company_id) });
+  /** It reads and writes secrets in NinjaOne with the rights of whoever signed in there, so choosing a field is for administrators. */
+  const onlyAdmin = (req: FastifyRequest) => { if (req.user!.role !== 'admin') throw ApiError.forbidden('Only an administrator can connect a password with a field in NinjaOne'); };
+  const wish = z.object({ integrationId: z.string().min(1), entity: z.string().regex(/^(organization|location|node):\d+$/, 'Choose a place'), field: z.string().min(1, 'Choose a field').max(200), replace: z.enum(['atlas', 'theirs']).optional() });
+  app.get('/api/passwords/:id/fields', async (req) => fieldsJson(req, load(db, params(req).id, req.user!)));
+  app.get('/api/passwords/:id/field-targets', async (req) => { onlyAdmin(req); return { items: await fieldTargets(db, load(db, params(req).id, req.user!).company_id).catch(asProblem) }; });
+  app.post('/api/passwords/:id/fields', async (req) => {
+    onlyAdmin(req);
+    const row = load(db, params(req).id, req.user!), body = parse(wish, req.body);
+    await addField(db, row.id, body, req.user!.name).catch(asProblem);
+    tx(db, () => log(db, req, { action: 'connected with a NinjaOne field:', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
+    return fieldsJson(req, row);
+  });
+  app.post('/api/passwords/:id/fields/:fid', async (req) => {
+    const row = load(db, params(req).id, req.user!), { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), bw = linkOf(db, row.id);
+    if (bw) requireAllCopies(db, req.user!, bw);
+    await settleField(db, row.id, (req.params as { fid: string }).fid, req.user!.name, keep).catch(asProblem);
+    if (keep) tx(db, () => log(db, req, { action: keep === 'atlas' ? 'kept the version of Atlas of' : 'took the version of NinjaOne of', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
+    return fieldsJson(req, row);
+  });
+  app.delete('/api/passwords/:id/fields/:fid', async (req) => {
+    onlyAdmin(req);
+    const row = load(db, params(req).id, req.user!); dropField(db, row.id, (req.params as { fid: string }).fid);
+    tx(db, () => log(db, req, { action: 'disconnected from a NinjaOne field:', title: row.name, record: { type: 'password', id: row.id }, companyId: row.company_id }));
+    return fieldsJson(req, row);
   });
 
   /** The current code only; the key itself never leaves the server again. */

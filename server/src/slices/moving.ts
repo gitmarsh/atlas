@@ -17,6 +17,7 @@ export function leaveClient(db: DB, type: RecordType, id: string): void {
   if (type === 'password') {
     run(db, 'UPDATE passwords SET asset_id = NULL WHERE id = ?', id);
     run(db, 'DELETE FROM password_shares WHERE password_id = ?', id);
+    run(db, 'DELETE FROM password_fields WHERE password_id = ?', id);
   }
   if (type === 'script' || type === 'ai') {
     const table = RECORD_TABLES[type];

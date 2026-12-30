@@ -267,6 +267,71 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   Device notes are left out for the same reason.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
 
+### Documentation sync (NinjaOne)
+
+`doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,
+`doc-records.ts` the Atlas side, `doc-merge.ts` decides. Knowledge base articles are articles (global ones in the Knowledge Base),
+organization documents are assets of a layout made per template. It is the sync `docs`, which runs only when `config.docs` is set.
+
+- **Direction** (`config.docs`): `in`: NinjaOne is right, and copies answer 409 to edits. `out`: Atlas is right, and changes made
+  there are put back; documents are created only in layouts that came from a template. `both`: a three-way merge per value. With `out`, nothing
+  comes in: a field that is empty here and was never compared waits to be filled in, and what NinjaOne has in it stays.
+- **What both sides agreed on** is kept as two hashes per value, one for each side, because NinjaOne may store a text differently from how it was sent.
+  Signatures in the addresses of pictures do not count.
+- **Not told is not unchanged**: a list without the texts, or a password shown as dots, leaves the value out. It is asked for by itself, and if that
+  does not help nothing is sent over it, the record says so, and an open decision stays open (`Decision.unread`).
+- **A value that does not fit** the type an admin gave the field is not agreed on: the record says so and it comes again with every run. One that is
+  already there stays as it is.
+- **Changed on both sides**: `doc_links.clash` names the values, both sides keep theirs, and `GET/POST /api/articles|assets/:id/sync` shows and decides,
+  judged on what both sides have at that moment, also whether it takes password access. A paused connection answers 409.
+- **Only in Atlas**: counted, and created there only with `config.docsNew`, which the preview asks for. Same title and client: joined, not doubled.
+- **Nothing is deleted**: gone on one side is archived on the other. A document deleted in Atlas but changed there afterwards comes back.
+- **When**: edits go out within a minute (`sendEdited`), the rest with the run of the connection.
+- **Rights**: reading uses the scope `monitoring`, writing asks for `monitoring management`. Without it the run says so; what came in stays.
+- **Pictures** behind addresses that expire are copied; when a text goes back, they go by their address there, new ones as `data:`. If NinjaOne
+  drops one, the record says so, and its text does not overwrite the one here.
+- **Not synced**: uploaded files in the knowledge base (counted), checklists, attachments and fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
+
+### Custom fields and passwords (NinjaOne)
+
+`field-sync.ts` syncs the fields named in `config.customFields` in the direction of `config.fields`, with the same merge and the same
+decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
+
+- **Devices**: fields of the asset, in the section "NinjaOne custom fields". With `in`, `asset-sync.ts` brings them as part of the device, and what
+  somebody typed stays. A name the device sync fills itself gets a field of its own ("Service tag 2"), or the two would never agree.
+- **Organizations and locations**: one asset each, in "Organization details" and "Location details".
+- **No longer chosen** (`doc_links.resting`): the values become ordinary ones, and are found again when the fields are chosen again.
+- An entity that is missing from the report but had values is asked for by itself, so an empty report empties nothing.
+- **Passwords** (`config.secrets`): `TEXT_ENCRYPTED` and `TOTP`, in documents and custom fields, into fields of the type `secret`: encrypted,
+  revealed only with password access, and never written into a field an admin has turned into plain text.
+- **Sign-in** (`adapters/ninjaone-user.ts`): NinjaOne masks these for client credentials and refuses to write them. An administrator signs in once through a
+  second API app (platform Web, grants Authorization Code and Refresh Token, redirect `/api/admin/integrations/signin`). Only passwords go this way; lists
+  come from the API app, because the person may not see every organization. Without a sign-in the run says so, and the rest still syncs.
+- **Dots are not a password**: a masked answer counts as not read, so it neither overwrites nor is sent back.
+- **Another client** (`clientsBySource`, `homeOf`): an organization can be mapped to another client, and a device or a location can move to another
+  organization. A run moves the record first and syncs then. Whatever is not moved yet (`strayed`) is neither read into Atlas nor sent; the record
+  says so until the next run. The same holds for documents. What was typed for the old client and not sent yet (`doc_links.company_id`) is not sent
+  to the new one either: a person decides.
+- **Emptied in NinjaOne**: with `both` a person decides, because the field may only be out of sight for whoever signed in. With `in` it is emptied here.
+- The fingerprints in `doc_links.base` are keyed with `ATLAS_SECRET`, so a short password cannot be guessed from them.
+
+### Passwords as NinjaOne fields, and scripts that run there
+
+`password-fields.ts` keeps a password of Atlas and a secret custom field of an organization, a location or a device the same, value for value
+(`password_fields`, the sync `passwords`, `/api/passwords/:id/fields`). Only administrators choose a field; it needs the same sign-in as above.
+
+- A change in Atlas goes out within a minute. A value a script wrote there comes back with the next run, and the old one goes to the history. With a
+  Bitwarden connection that works both ways the new one goes there too; with one that works one way, Bitwarden stays right and NinjaOne is corrected.
+- Changed on both sides, or empty on one: `clash`, and a person decides. A blank is never passed on by itself.
+- Before every read and write NinjaOne is asked which organization the device or location is in now. If that belongs to another client, nothing goes
+  either way and the field says why: a password never follows a device to another client.
+- The field has to be a secret one still: made anew as plain text it gets nothing.
+- `provider_fields` remembers which fields scripts may read and whether they reach devices, so a script can be filled in without asking NinjaOne.
+- `POST /api/scripts/:id/fill` with `ninja: true` writes `Ninja-Property-Get name` (PowerShell) or `ninjarmm-cli get name` (Bash) where a secret has such a
+  field, also for secret custom fields that are synced into an asset. What NinjaOne does not have is written in as before, and the answer says so.
+  A password that should be the same there and is not (a decision, a problem, not sent yet) stops the script instead.
+  In single quotes, for a parameter on the command line and in other languages it is refused with what to do instead.
+
 ### CIPP
 
 `adapters/cipp.ts` documents every Microsoft 365 tenant an MSP manages in CIPP (CyberDrain Improved Partner Portal) with one connection. It only reads.

@@ -18,6 +18,8 @@ export interface Sync {
   kinds: string[];
   /** What the pulled objects become in Atlas once mapped. */
   mapsTo: ('company' | 'asset' | 'password' | 'article')[];
+  /** Runs only when this setting of the connection is filled. */
+  needs?: string;
 }
 
 export interface Provider {
@@ -105,7 +107,7 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'ninjaone', name: 'NinjaOne', category: 'rmm',
-    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details.',
+    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details. Keep documentation in step, one way or both ways.',
     baseUrl: 'https://app.ninjarmm.com',
     regions: [
       { name: 'United States', url: 'https://app.ninjarmm.com' }, { name: 'United States 2', url: 'https://us2.ninjarmm.com' }, { name: 'Europe', url: 'https://eu.ninjarmm.com' },
@@ -118,6 +120,9 @@ export const PROVIDERS: Provider[] = [
     syncs: [
       { key: 'devices', label: 'Organizations and devices', kinds: ['asset'], mapsTo: ['company', 'asset'] },
       { key: 'software', label: 'Software inventory', kinds: ['software'], mapsTo: ['asset'] },
+      { key: 'fields', label: 'Custom fields', kinds: [], mapsTo: ['asset'], needs: 'fields' },
+      { key: 'passwords', label: 'Passwords in custom fields', kinds: [], mapsTo: ['password'], needs: 'passwordFields' },
+      { key: 'docs', label: 'Documentation', kinds: [], mapsTo: ['article', 'asset'], needs: 'docs' },
     ],
     layoutId: 'computer-assets',
     docs: 'https://app.ninjarmm.com/apidocs-beta/',

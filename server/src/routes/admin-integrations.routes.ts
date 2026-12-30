@@ -9,8 +9,14 @@ import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { previewPasswords, syncState } from '../integrations/password-sync.js';
+import { get as ninjaGet } from '../integrations/adapters/ninjaone-api.js';
+import { customFieldList } from '../integrations/adapters/ninjaone-docs.js';
+import { beginSignIn, finishSignIn, signedIn, SignInError, signOut } from '../integrations/adapters/ninjaone-user.js';
+import { docsMode, docState, fieldsMode } from '../integrations/doc-links.js';
+import { docsProvider } from '../integrations/doc-providers.js';
+import { previewDocs } from '../integrations/doc-sync.js';
 import { runSyncs } from '../integrations/sync.js';
-import { ConnectError } from '../integrations/types.js';
+import { asProblem, ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
 import {
@@ -45,7 +51,7 @@ function getRow(db: DB, id: string): IntegrationRow {
 const integrations: RoutePlugin = (app, ctx) => {
   requireAdmin(app);
   const db = ctx.db;
-  const listed = (r: IntegrationRow) => ({ ...integrationJson(db, r), ...(r.provider === 'bitwarden' ? { passwordSync: syncState(db, r.id) } : {}) });
+  const listed = (r: IntegrationRow) => ({ ...integrationJson(db, r), ...(r.provider === 'bitwarden' ? { passwordSync: syncState(db, r.id) } : {}), ...(docsMode(r) || fieldsMode(r) ? { docs: docState(db, r.id) } : {}), ...(r.provider === 'ninjaone' ? { signedIn: signedIn(r), webApp: !!contextFor(r).credentials.webClientId } : {}) });
 
   app.get('/api/admin/integrations/providers', async () => ({ items: PROVIDERS }));
 
@@ -157,13 +163,40 @@ const integrations: RoutePlugin = (app, ctx) => {
     return listSources(row);
   });
 
-  /* What the next sync of a Bitwarden connection would do, with these settings instead of the saved ones. */
+  /* What there is to choose from: the custom fields NinjaOne has. */
+  const ninja = (req: { params: unknown }) => { const row = getRow(db, (req.params as { id: string }).id); if (row.provider !== 'ninjaone') throw ApiError.badRequest('Only a NinjaOne connection has this'); return row; };
+  app.get('/api/admin/integrations/:id/custom-fields', async (req) => ({
+    items: customFieldList(await ninjaGet(contextFor(ninja(req)), '/v2/device-custom-fields', { scopes: 'all' }).catch(asProblem)).filter((f) => f.readable).map(({ values: _, ...f }) => f).sort((a, b) => a.label.localeCompare(b.label)),
+  }));
+
+  /* Passwords are only shown to a person, so an administrator signs in to NinjaOne: off to them, and back here. */
+  app.put('/api/admin/integrations/:id/signin', async (req) => {
+    const body = parse(z.object({ address: z.string().trim().regex(/^https?:\/\/[^\s?#]+$/, 'The address of Atlas starts with https://'), clientId: z.string().trim().max(300).optional(), clientSecret: z.string().trim().max(500).optional() }), req.body);
+    try { return { url: beginSignIn(ninja(req), req.user!.id, body.address, body) }; } catch (e) { if (e instanceof ConnectError) throw ApiError.badRequest(e.message); throw e; }
+  });
+  app.delete('/api/admin/integrations/:id/signin', async (req) => { const row = ninja(req); signOut(db, row); logActivity(db, { actorUserId: req.user!.id, action: 'ended the NinjaOne sign-in of', title: row.name }); return listed(getRow(db, row.id)); });
+  app.get('/api/admin/integrations/signin', async (req, reply) => {
+    try {
+      const row = getRow(db, await finishSignIn(db, req.user!.id, req.query as Record<string, string>));
+      logActivity(db, { actorUserId: req.user!.id, action: 'signed in to NinjaOne for', title: row.name });
+      return reply.redirect('/#/admin/integrations/signed-in');
+    } catch (e) {
+      if (!(e instanceof SignInError)) throw e;
+      return reply.redirect(`/#/admin/integrations/signin-${e.reason}`);
+    }
+  });
+
+  /* What the next sync of passwords or documentation would do, with these settings instead of the saved ones. */
   app.post('/api/admin/integrations/:id/preview', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    if (row.provider !== 'bitwarden') throw ApiError.badRequest('Only a Bitwarden connection has a preview');
+    if (row.provider !== 'bitwarden' && row.provider !== 'ninjaone') throw ApiError.badRequest('This connection has no preview');
     const missing = missingCredentials(row.provider, contextFor(row).credentials);
     if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
     const body = parse(z.object({ push: z.boolean().optional(), sendNew: z.boolean().optional() }), req.body ?? {});
+    if (row.provider === 'ninjaone') try { return await previewDocs(db, row, docsProvider(db, row)); } catch (e) {
+      if (e instanceof ConnectError) throw new ApiError(502, 'provider', e.message);
+      throw e;
+    }
     try { return await previewPasswords(db, { ...row, status: 'active', config: JSON.stringify({ ...contextFor(row).config, ...body }) }); } catch (e) {
       if (e instanceof ConnectError) throw new ApiError(502, 'bitwarden', e.message);
       throw e;

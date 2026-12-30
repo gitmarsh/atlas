@@ -9,6 +9,10 @@ import { fileHeaders, keepInlineImages, openFile, type FileRow } from '../lib/fi
 import { getSettings } from '../identity/shared.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
+import { docClash, settleDoc } from '../integrations/doc-sync.js';
+import { docJson, refuseCopy } from '../integrations/doc-links.js';
+import { docsProvider } from '../integrations/doc-providers.js';
+import { asProblem } from '../integrations/types.js';
 import { companyName, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
 
 interface ArticleRow {
@@ -42,6 +46,7 @@ function present(db: RequestContext['db'], r: ArticleRow, withCompany: boolean) 
     public: r.public === 1,
     archived: r.archived === 1,
     share: r.share_token,
+    synced: docJson(db, 'article', r.id),
     ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -158,6 +163,8 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       public: body.public === undefined ? row.public : body.public ? 1 : 0,
       updated_at: nowIso(),
     };
+    // Whether the client sees it in the portal stays up to Atlas, also for a copy.
+    if (next.name !== row.name || next.folder !== row.folder || next.html !== row.html) refuseCopy(db, 'article', row.id);
     tx(db, () => {
       if (body.html !== undefined) next.html = keepInlineImages(db, next.html, 'article', row.id, req.user!.name);
       db.prepare('UPDATE articles SET name = ?, folder = ?, html = ?, "public" = ?, updated_at = ? WHERE id = ?')
@@ -170,6 +177,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   app.post('/api/articles/:id/archive', async (req) => {
     const body = parse(z.object({ archived: z.boolean() }), req.body);
     const row = load(db, params(req).id);
+    refuseCopy(db, 'article', row.id);
     tx(db, () => {
       db.prepare('UPDATE articles SET archived = ?, updated_at = ? WHERE id = ?').run(body.archived ? 1 : 0, nowIso(), row.id);
       log(db, req, { action: body.archived ? 'archived' : 'restored', title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
@@ -187,6 +195,16 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       log(db, req, { action: 'deleted', title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
     });
     return { ok: true };
+  });
+
+  /* ---------- in step with the documentation of a provider ---------- */
+
+  app.get('/api/articles/:id/sync', async (req) => docClash(db, 'article', load(db, params(req).id).id, docsProvider).catch(asProblem));
+  app.post('/api/articles/:id/sync', async (req) => {
+    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = load(db, params(req).id);
+    await settleDoc(db, 'article', row.id, docsProvider, keep).catch(asProblem);
+    if (keep) log(db, req, { action: `kept the ${keep === 'atlas' ? 'Atlas' : 'synced'} version of`, title: row.name, record: { type: 'article', id: row.id }, companyId: row.company_id });
+    return present(db, load(db, row.id), true);
   });
 
   /* ---------- public link: anybody who has it can read the article ---------- */
