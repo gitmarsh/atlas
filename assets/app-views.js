@@ -224,17 +224,17 @@
     var db = A.db, cid = c.id, base = '#/c/' + cid, all = !!db.prefs.showEmpty;
     var n = function (list) { return byCompany(list, cid).length; }, may = A.canUsePasswords(cid);
     var core = [
-      { key: 'home', name: 'Home', icon: 'home', href: base },
-      { key: 'passwords', name: 'Passwords', icon: 'key', href: base + '/passwords', count: may ? n(db.passwords) : null, locked: !may, quick: may ? 'data-act="new-password" data-company="' + cid + '"' : '' },
-      { key: 'processes', name: 'Processes', icon: 'check', href: base + '/processes', count: n(db.processes) },
-      { key: 'kb', name: 'Knowledge Base', icon: 'book', href: base + '/kb', count: n(db.articles.filter(function (a) { return !a.archived; })), quick: 'data-act="new-article" data-company="' + cid + '"' },
-      { key: 'photos', name: 'Photos', icon: 'camera', href: base + '/photos', count: n(db.photos) },
-      { key: 'networks', name: 'Networks', icon: 'network', href: base + '/networks', count: n(db.networks) },
-      { key: 'racks', name: 'Racks', icon: 'rack', href: base + '/racks', count: n(db.racks) },
-      { key: 'websites', name: 'Websites', icon: 'globe', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
-      { key: 'scripts', name: 'Scripts', icon: 'code', href: base + '/scripts', count: n(db.scripts || []), quick: 'data-act="scr-new" data-company="' + cid + '"' },
-      { key: 'ai', name: 'AI', icon: 'sparkle', href: base + '/ai', count: n(db.ai || []) },
-      { key: 'expirations', name: 'Expirations', icon: 'calendar', href: base + '/expirations' }
+      { key: 'home', name: 'Home', icon: 'glo:home', href: base },
+      { key: 'passwords', name: 'Passwords', icon: 'glo:passwords', href: base + '/passwords', count: may ? n(db.passwords) : null, locked: !may, quick: may ? 'data-act="new-password" data-company="' + cid + '"' : '' },
+      { key: 'processes', name: 'Processes', icon: 'glo:process-completion', href: base + '/processes', count: n(db.processes) },
+      { key: 'kb', name: 'Knowledge Base', icon: 'glo:knowledge-base', href: base + '/kb', count: n(db.articles.filter(function (a) { return !a.archived; })), quick: 'data-act="new-article" data-company="' + cid + '"' },
+      { key: 'photos', name: 'Photos', icon: 'glo:photos', href: base + '/photos', count: n(db.photos) },
+      { key: 'networks', name: 'Networks', icon: 'glo:networks', href: base + '/networks', count: n(db.networks) },
+      { key: 'racks', name: 'Racks', icon: 'glo:racks', href: base + '/racks', count: n(db.racks) },
+      { key: 'websites', name: 'Websites', icon: 'glo:websites', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
+      { key: 'scripts', name: 'Scripts', icon: 'glo:scripts', href: base + '/scripts', count: n(db.scripts || []), quick: 'data-act="scr-new" data-company="' + cid + '"' },
+      { key: 'ai', name: 'AI', icon: 'glo:ai', href: base + '/ai', count: n(db.ai || []) },
+      { key: 'expirations', name: 'Expirations', icon: 'glo:expirations', href: base + '/expirations' }
     ].filter(function (x) { return !off(x.key) && (A.remote || (x.key !== 'scripts' && x.key !== 'ai')); });
     var used = {}, hidden = 0; db.assets.forEach(function (a) { if (a.company === cid) used[a.layout] = (used[a.layout] || 0) + 1; });
     var item = function (o) { o.current = o.key === cur; return sideItem(o); };
@@ -490,22 +490,22 @@
   V.clientSection = function (c, key, sub) {
     var db = A.db, cid = c.id, base = [[W('Clients'), '#/c'], [c.name, '#/c/' + cid]], main, title, cur = key;
     var C = 'data-company="' + cid + '"';
-    if (key === 'passwords' && !A.canUsePasswords(cid)) { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '') + '<div class="card"><div class="empty">' + icon('lock', 'icon--lg') + W('<h2>No access</h2><p>You do not have access to this client’s passwords. An administrator can give it to you through a group.</p></div></div>'); }
-    else if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'key', title, '', demoBtn('New Folder', 'Password folders', 'folder') + serverBtn('New Folder', 'folder-new', C + ' data-kind="password"', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + (A.remote ? A.folders.bar('pw-' + cid, byCompany(db.passwords, cid)) : '') + passwordsTable('pw-' + cid, byCompany(db.passwords, cid), false, cid); }
-    else if (key === 'processes') { title = 'Processes'; main = listHead(base.concat([[title]]), 'check', title, '', serverBtn('New Process', 'mut-new', C + ' data-kind="process"', 'plus', 'btn--primary')) + processList(byCompany(db.processes, cid), cid); }
-    else if (key === 'kb') { title = 'Knowledge Base'; main = listHead(base.concat([[title]]), 'book', c.name + ' Knowledge Base', '', btn('New Article', 'new-article', C, 'plus', 'btn--primary')) + articlesTable('kb-' + cid, byCompany(db.articles, cid).filter(function (a) { return !a.archived; })); }
-    else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'camera', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +
+    if (key === 'passwords' && !A.canUsePasswords(cid)) { title = 'Passwords'; main = listHead(base.concat([[title]]), 'glo:passwords', title, '') + '<div class="card"><div class="empty">' + icon('lock', 'icon--lg') + W('<h2>No access</h2><p>You do not have access to this client’s passwords. An administrator can give it to you through a group.</p></div></div>'); }
+    else if (key === 'passwords') { title = 'Passwords'; main = listHead(base.concat([[title]]), 'glo:passwords', title, '', demoBtn('New Folder', 'Password folders', 'folder') + serverBtn('New Folder', 'folder-new', C + ' data-kind="password"', 'folder') + btn('New', 'new-password', C, 'plus', 'btn--primary')) + (A.remote ? A.folders.bar('pw-' + cid, byCompany(db.passwords, cid)) : '') + passwordsTable('pw-' + cid, byCompany(db.passwords, cid), false, cid); }
+    else if (key === 'processes') { title = 'Processes'; main = listHead(base.concat([[title]]), 'glo:process-completion', title, '', serverBtn('New Process', 'mut-new', C + ' data-kind="process"', 'plus', 'btn--primary')) + processList(byCompany(db.processes, cid), cid); }
+    else if (key === 'kb') { title = 'Knowledge Base'; main = listHead(base.concat([[title]]), 'glo:knowledge-base', c.name + ' Knowledge Base', '', btn('New Article', 'new-article', C, 'plus', 'btn--primary')) + articlesTable('kb-' + cid, byCompany(db.articles, cid).filter(function (a) { return !a.archived; })); }
+    else if (key === 'photos') { title = 'Photos'; var ph = byCompany(db.photos, cid); main = listHead(base.concat([[title]]), 'glo:photos', title, '', demoBtn('New Folder', 'Photo folders', 'folder')) +
       (ph.length ? '<div class="linkcards">' + ph.map(function (p) { return '<div class="card"><div class="empty">' + icon('camera', 'icon--lg') + '<p>' + esc(p.name) + '</p><p class="small">Photo files were not copied into the prototype.</p></div></div>'; }).join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>'); }
     else if (key === 'networks') { title = 'Networks'; var nt = tabState('ipam', 'networks'), nets = byCompany(db.networks, cid), vlans = byCompany(db.vlans || [], cid), zones = byCompany(db.vlanZones || [], cid);
-      main = listHead(base.concat([[title]]), 'network', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="group">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
+      main = listHead(base.concat([[title]]), 'glo:networks', title, '', serverBtn('New Network', 'mut-new', C + ' data-kind="network"', 'plus', nt === 'networks' ? 'btn--primary' : '') + serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus', nt === 'vlans' ? 'btn--primary' : '') + serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus', nt === 'zones' ? 'btn--primary' : '')) + '<div class="tabs" role="group">' + tab('ipam', 'networks', 'Networks', nets.length) + tab('ipam', 'vlans', 'VLANs', vlans.length) + tab('ipam', 'zones', 'VLAN Zones', zones.length) + '</div>' +
         (nt === 'networks' ? networksTable('net-' + cid, nets, false, cid) : nt === 'vlans' && vlans.length ? vlansTable('vlan-' + cid, vlans) : nt === 'zones' && zones.length ? zonesTable('zone-' + cid, zones) : '<div class="card"><div class="empty"><p>' + (nt === 'vlans' ? 'VLANs with their numbers, names and what they are for.' : W('Zones reserve a range of VLAN numbers for a building or a purpose.')) + '</p>' + (nt === 'vlans' ? serverBtn('New VLAN', 'mut-new', C + ' data-kind="vlan"', 'plus') : serverBtn('New VLAN Zone', 'mut-new', C + ' data-kind="zone"', 'plus')) + '</div></div>'); }
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
-      main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
-        : listHead(base.concat([[title]]), 'rack', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
-    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'globe', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
+      main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:racks') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
+        : listHead(base.concat([[title]]), 'glo:racks', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
+    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'glo:websites', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
     else if (key === 'scripts' && A.remote) { title = 'Scripts'; main = A.scriptsOf(c); }
     else if (key === 'ai' && A.remote) { title = 'AI'; main = A.aiOf(c); }
-    else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
+    else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'glo:expirations', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
       title = l.name; cur = 'l:' + l.id;
@@ -526,7 +526,7 @@
     }).join('');
     var where = a.rack;
     if (A.remote) db.racks.forEach(function (r) { var us = Object.keys(r.units).filter(function (u) { return r.units[u].a === id; }).map(Number); if (us.length) where = { name: r.name, id: r.id, pos: 'Unit ' + Math.min.apply(null, us) + (us.length > 1 ? ' to ' + Math.max.apply(null, us) : '') }; });
-    var rack = where ? '<div class="banner"><span class="icon-tile">' + icon('rack') + '</span><div class="grow"><strong>' + esc(where.name) + '</strong><p class="small muted">' + esc(where.pos) + '</p></div>' + link(where.id ? '#/racks/' + where.id : '#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
+    var rack = where ? '<div class="banner"><span class="icon-tile">' + icon('glo:racks') + '</span><div class="grow"><strong>' + esc(where.name) + '</strong><p class="small muted">' + esc(where.pos) + '</p></div>' + link(where.id ? '#/racks/' + where.id : '#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
     var views = db.prefs.visits['asset:' + id] || 0;
     var aside = (A.remote ? A.warranty.group(a) : '') +
       group('related', 'Related Items', A.relCount('asset', id), A.relatedBody('asset', id)) +
@@ -555,7 +555,7 @@
     var c = A.company(p.company), a = p.asset && A.asset(p.asset), shown = UI.reveal[id];
     var row = function (l, v) { return '<div class="fields__row fields__row--full" style="grid-template-columns:minmax(120px,30%) minmax(0,1fr)"><dt>' + l + '</dt><dd>' + v + '</dd></div>'; };
     var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Passwords', '#/c/' + c.id + '/passwords'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('key') + '</span><h1>' + esc(p.name) + '</h1></div>' + recordButtons('password', id) + '</div>' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:passwords') + '</span><h1>' + esc(p.name) + '</h1></div>' + recordButtons('password', id) + '</div>' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) +
       '<dl class="card fields measure" style="margin:0">' +
       row('Username', '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>') +
       row('Password', A.remote && !p.hasPassword ? '<span class="muted">Not set</span> ' + (p.synced && !p.synced.writable ? '' : btn('Set a password', 'rec-edit', 'data-type="password" data-id="' + esc(id) + '"', 'key')) :
@@ -577,7 +577,7 @@
     aside +=
       group('art-related', 'Related Items', A.relCount('article', id), A.relatedBody('article', id)) + (A.remote ? A.filesGroup('article', id) : '') +
       group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar(a.createdBy || 'Atlas', 'avatar--sm') + '<span class="grow"><span>' + (A.remote && a.createdBy ? esc(a.createdBy) + ' created' : 'Created') + '</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
-    var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('article', id) + asideToggle() + '</div></div>' +
+    var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:knowledge-base') + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('article', id) + asideToggle() + '</div></div>' +
       '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + (A.remote ? A.docs.banner('article', id, a.synced) + A.docs.line(a.synced) : '') + flagBanners('article', id) + '<article class="card" style="padding:24px"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p><div class="rich">' + show(a.html) + '</div></article></div>' +
       '<aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return c ? { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'kb'), main), cur: { type: 'article', id: id } }
@@ -593,7 +593,7 @@
         (t.subs || []).map(function (s, j) { var k = i + '.' + j; total++; if (done[k]) n++; return '<label class="check"><input type="checkbox" data-act="proc-task" data-id="' + esc(id) + '" data-key="' + k + '"' + (done[k] ? ' checked' : '') + '>' + esc(s) + '</label>'; }).join('') + '</div></section>';
     }).join('');
     var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' + demoBtn('Start Run', 'Starting a tracked process run', 'play') + '</div></div>' +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:process-completion') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' + demoBtn('Start Run', 'Starting a tracked process run', 'play') + '</div></div>' +
       '<p class="page-desc">' + p.runs + (p.runs === 1 ? ' run' : ' runs') + ' · ' + n + ' of ' + total + ' subtasks ticked in this browser</p><div class="measure">' + (tasks || '<div class="card"><div class="empty"><p>No tasks</p></div></div>') + '</div>';
     return { nav: 'c', title: p.name, html: shell(clientSidebar(c, 'processes'), main) };
   };
@@ -601,7 +601,7 @@
   V.rack = function (id) {
     var r = A.find(A.db.racks, id); if (!r) return notFound('Rack');
     var c = A.company(r.company);
-    var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Racks', '#/c/' + c.id + '/racks'], [r.name]]) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(r.name) + '</h1></div><div class="btn-group">' + editButtons('rack', r.id) + '</div></div>' + rackView(r);
+    var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Racks', '#/c/' + c.id + '/racks'], [r.name]]) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:racks') + '</span><h1>' + esc(r.name) + '</h1></div><div class="btn-group">' + editButtons('rack', r.id) + '</div></div>' + rackView(r);
     return { nav: 'c', title: r.name, html: shell(clientSidebar(c, 'racks'), main) };
   };
 
@@ -647,7 +647,7 @@
   V.kb = function () {
     var db = A.db, t = tabState('kb', 'active');
     var rows = db.articles.filter(function (a) { return !a.company && (t === 'archived' ? a.archived : !a.archived); });
-    return { nav: 'kba', title: 'Knowledge Base', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>Knowledge Base</h1></div><div class="btn-group">' + btn('New Article', 'new-article', 'data-company=""', 'plus', 'btn--primary') + '</div></div>' +
+    return { nav: 'kba', title: 'Knowledge Base', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:knowledge-base') + '</span><h1>Knowledge Base</h1></div><div class="btn-group">' + btn('New Article', 'new-article', 'data-company=""', 'plus', 'btn--primary') + '</div></div>' +
       '<div class="tabs" role="group">' + tab('kb', 'active', 'Active') + tab('kb', 'archived', 'Archived') + '</div>' + articlesTable('kb-central-' + t, rows) + '</div>' };
   };
   V.vault = function () {
