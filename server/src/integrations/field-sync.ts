@@ -1,7 +1,7 @@
 /* The custom fields of a provider (NinjaOne), those chosen in config.customFields, in the direction of config.fields.
 
-   Those of a device are fields of its asset. An organization and a location get an asset of their own, made when there is
-   something to show or something to fill in. One way in, the values of devices come with the device itself
+   Those of a device or a location are fields of its asset. An organization, and a location without a record, get an asset
+   of their own, made when there is something to show or something to fill in. One way in, the values of devices come with the device itself
    (asset-sync.ts), where what somebody typed stays; only passwords are handled here then. */
 import { all, one, tx, type DB } from '../db.js';
 import { baseOf, dropLink, fieldsMode, restLink, wantsSecrets, type DocLink } from './doc-links.js';
@@ -45,7 +45,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
   /* devices: the asset is there already */
   const forDevices = mode === 'in' ? got.fields.node.filter((f) => isSecret(f.key)) : got.fields.node;
   if (forDevices.length) {
-    const devices = all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL', row.id);
+    const devices = all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'location:%\'', row.id);
     tx(db, () => { for (const layout of new Set(devices.map((d) => d.layout_id))) w.layouts.adopt(layout, forDevices); });
     for (const d of devices) {
       const id = `node:${d.external_id}`, l = links.get(id), source = got.devices.get(d.external_id); seen.add(id);
@@ -61,12 +61,16 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
   /* organizations and locations: an asset of their own */
   const places = [...got.organizations.map((o) => ({ scope: 'organization' as const, id: o.id, source: o.id, name: o.name })), ...got.locations.map((l) => ({ scope: 'location' as const, ...l }))];
   tx(db, () => { for (const s of ['organization', 'location'] as const) if (w.layouts.of(s)) w.layouts.ensure({ id: s, ...KINDS[s], fields: got.fields[s] }); });
+  const records = new Map(all<{ id: string; asset: string; layout: string; client: string | null }>(db, "SELECT l.external_id AS id, a.id AS asset, a.layout_id AS layout, a.company_id AS client FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id LIKE 'location:%'", row.id).map((r) => [r.id, r]));
+  tx(db, () => { if (got.fields.location.length) for (const layout of new Set([...records.values()].filter((r) => links.has(r.id)).map((r) => r.layout))) w.layouts.adopt(layout, got.fields.location); });
   for (const x of places) {
     const id = `${x.scope}:${x.id}`, client = clientOf(x.source), l = links.get(id); if (!client) continue;
     seen.add(id);
     const values = await valuesOf(id, x.source, got.fields[x.scope], l); if (!values) continue;
     if (l) { move(w, l, client); await meet(id, x.source, x.scope, l.record_id, values, l); continue; }
     if (mode === 'in' && Object.values(values).every((v) => v === '')) continue;
+    const home = records.get(id);
+    if (home?.client === client && !one(db, "SELECT 1 AS x FROM doc_links WHERE record_type = 'asset' AND record_id = ?", home.asset)) { tx(db, () => w.layouts.adopt(home.layout, got.fields.location)); await meet(id, x.source, x.scope, home.asset, values); continue; }
     const made = tx(db, () => {
       w.layouts.ensure({ id: x.scope, ...KINDS[x.scope], fields: got.fields[x.scope] });
       return createDoc(db, w.layouts, 'document', client, x.name || KINDS[x.scope].name, x.scope, row.name);

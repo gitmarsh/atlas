@@ -5,6 +5,7 @@ import { expirations } from '../automation/rules.js';
 import { all, one, type DB } from '../db.js';
 import { recordFilter } from '../identity/access.js';
 import { plainText } from '../lib/asset-fields.js';
+import { siteLines } from '../lib/site-facts.js';
 import { assetFields } from '../routes/assets.routes.js';
 import { Mask } from '../lib/script-secrets.js';
 import { networkJson, type NetworkRow } from '../slices/networks.js';
@@ -121,7 +122,7 @@ export class Lookup {
       case 'article': return [v('Folder', r.folder), `Last change: ${r.updated_at}`, '', plainText(String(r.html))];
       case 'password': return [v('User name', r.username), v('Address', r.url), 'The password itself is only shown in Atlas.'];
       case 'process': return [v('Description', r.description), ...(JSON.parse(String(r.tasks)) as { name: string; desc?: string; subs: string[] }[]).map((x, i) => `${i + 1}. ${x.name}${x.desc ? `: ${x.desc}` : ''}${x.subs.map((s) => `\n   - ${s}`).join('')}`)];
-      case 'website': return [v('State', r.status), v('Domain until', r.domain_expires), v('Certificate until', r.ssl_expires), v('Notes', r.notes)];
+      case 'website': return [v('State', r.status), v('Domain until', r.domain_expires), v('Certificate until', r.ssl_expires), ...siteLines(String(r.name), String(r.info), String(r.details)), v('Notes', r.notes)];
       case 'network': { const n = networkJson(this.db, r as unknown as NetworkRow); return [v('Range', n.cidr), v('Status', n.status), v('Role', n.role), v('VLAN', n.vlan), v('Description', n.description), `In use: ${n.assigned} of ${n.usable}, next free ${n.firstFree ?? 'none'}`, ...n.subnetItems.map((s) => `Subnet ${s.cidr} ${s.name}`), ...n.addresses.map((a) => `${a.address} ${a.name} ${a.status} ${a.mac}`.trim()), v('Notes', n.notes)]; }
       case 'script': return [v('Language', LANGUAGES[r.language as Language]), v('Category', r.category), v('Description', r.description), `Last change: ${r.updated_at}`, '', new Mask().hide(String(r.body))];
       case 'ai': return aiText(this.db, r as unknown as AiRow, this.user.scope);

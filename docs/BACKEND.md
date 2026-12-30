@@ -556,6 +556,21 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
   mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Website fields** (migration 140, `lib/site-facts.ts`): `info` is what people typed (purpose from the list `list-website-purpose`, looked after by, contact, admin page, renewal), `found`
+  what monitoring found: registrar, registration date, transfer lock, DNSSEC, DNS and email provider (by the names of their servers), hosting (whose network the address is in), platform, title,
+  web server, redirect. A typed provider wins over the found one; `PUT` takes one field at a time and an empty one away. The registry (rdap.org) allows ten questions in ten seconds, so
+  `checkDueDomains` asks in a job of its own, once a day per site, and again in an hour when there is no answer. The assistant gets no text that a page wrote itself.
+- **Finding websites** (`automation/find-websites.ts`, migration 139, `POST /api/websites/find`): every minute Atlas looks at the domains it knows of each client: its
+  website field, `Default domain` and `Domains` of its Cloud Accounts, or else the domain at least half of its people have. One that answers becomes a website with monitoring
+  on. `website_domains` remembers what was tried (again after a week) and what somebody deleted (never again). A domain two clients have an equal claim to is left out.
+  Off under Admin > General Settings.
+- **Locations of NinjaOne** come with the device sync: one record in the Locations layout each (`location:<id>` in `asset_links`), matched by name with one that is there. The address is one text there;
+  `lib/address.ts` takes an American one apart when that is certain, else it stays whole in the first line. Devices carry the name the location has in Atlas, and the page links the
+  two by that name. When NinjaOne does not answer for locations, theirs stay as they are. Their custom fields go on the same record.
+- **Backups** (`datto-bcdr.ts`, `slide-bcdr.ts`): one record in the Backup layout per appliance. "Protected systems" says what needs attention, "System details" how each
+  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, Endpoint Backup and
+  Microsoft 365 tenants are records of their own (`saas:`, `dtc:`, `cc4pc:` in `asset_links`). A list that does not answer is named in the run; its fields and records stay as
+  they are. On a Slide Box shared by clients, each client sees only its own systems. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied.
 - **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
@@ -601,7 +616,12 @@ Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) an
 ### Settings from the environment
 
 `PORT`, `ATLAS_HOST` (127.0.0.1), `ATLAS_DB_PATH`, `ATLAS_SECRET` (required), `ATLAS_DEMO`, `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
-`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`.
+`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`, `ATLAS_PROXY`, `ATLAS_PROXY_HOSTS`.
+
+**A provider that accepts only known addresses** (Meraki can limit an organization to them): let Atlas go out through a server that is
+allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PROXY=socks5://127.0.0.1:1080` uses it, and
+`ATLAS_PROXY_HOSTS=meraki.com` limits it to these hosts and their subdomains (without it: every integration). It covers what goes through
+`integrations/http.ts` (`proxy.ts`). When the proxy is down, the sync fails and says so; Atlas never goes around it.
 
 ## Size of the interface
 

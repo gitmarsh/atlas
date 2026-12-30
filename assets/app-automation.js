@@ -97,10 +97,25 @@
   A.stateHtml = function (w) { return w.state === 'up' ? '<span class="pill pill--ok">Up</span>' : w.state === 'down' ? '<span class="pill pill--bad">Down</span>' : ''; };
   function loadUp(id) { S.up[id] = S.up[id] || {}; if (S.up[id].busy) return; S.up[id].busy = true; Api.get('/api/websites/' + enc(id) + '/uptime').then(function (r) { S.up[id] = Object.assign(r, { at: Date.now() }); if (location.hash.indexOf(id) >= 0) A.render(); }, function () { S.up[id].busy = false; }); }
   function table(title, cols, rows) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (x) { return '<td class="mono">' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + cols.length + '" class="muted">None</td></tr>') + '</tbody></table></div></section>'; }
+  /* What a site is about: the typed value, else the one Atlas found. */
+  A.siteValue = function (w, k) { return (w.info || {})[k] || (w.found || {})[k] || ''; };
+  var ABOUT = [['Site', [['purpose', 'Purpose'], ['platform', 'Platform'], ['title', 'Page title'], ['redirectsTo', 'Leads to'], ['hosting', 'Hosting'], ['server', 'Web server'], ['adminUrl', 'Admin page'], ['managedBy', 'Looked after by'], ['contact', 'Contact']]],
+    ['Domain', [['registrar', 'Registrar'], ['registered', 'Registered since'], ['autoRenew', 'Renews automatically'], ['cost', 'Renewal cost'], ['transferLock', 'Transfer lock'], ['dnssec', 'DNSSEC'], ['dnsProvider', 'DNS provider'], ['emailProvider', 'Email provider']]]];
+  function about(w) {
+    var LINK = { redirectsTo: 1, adminUrl: 1 };
+    return ABOUT.map(function (g) {
+      var rows = g[1].map(function (f) {
+        var v = A.siteValue(w, f[0]); if (!v) return '';
+        return '<div class="fields__row"><dt>' + f[1] + '</dt><dd>' + (LINK[f[0]] && /^https?:\/\//i.test(v) ? '<a href="' + esc(v) + '" target="_blank" rel="noopener noreferrer">' + esc(v) + ' ' + icon('external', 'icon--sm') + '</a>' : f[0] === 'registered' ? A.date(v) : esc(v)) + '</dd></div>';
+      }).join('');
+      return rows ? '<h2 class="fields__heading">' + g[0] + '</h2>' + rows : '';
+    }).join('');
+  }
   A.websiteBody = function (w) {
     var d = w.details || {}, u = S.up[w.id], dns = d.dns, R = 'data-id="' + esc(w.id) + '"', out = '';
     if (w.monitor && (!u || !u.busy && Date.now() - (u.at || 0) > 60000)) loadUp(w.id);
-    var pct = function (x) { return x && x.uptime !== null ? x.uptime + '%' : '—'; }, dl = function (l, v) { return '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>'; };
+    var pct = function (x) { return x && x.uptime !== null ? x.uptime + '%' : '—'; }, dl = function (l, v) { return '<div><dt>' + l + '</dt><dd>' + v + '</dd></div>'; }, facts = about(w);
+    if (facts) out += '<dl class="card fields" style="margin-bottom:12px">' + facts + '</dl>';
     if (w.monitor && u && u.slots) out += '<section class="card" style="padding:16px;margin-bottom:12px"><h2>Availability</h2><div class="uptime" role="img" aria-label="Last 24 hours: ' + pct(u.day) + ' available">' + u.slots.map(function (s) { return '<span class="' + (!s.checks ? '' : s.ok === s.checks ? 'is-up' : s.ok ? 'is-part' : 'is-down') + '" title="' + esc(A.date(s.at, true) + ': ' + (!s.checks ? 'not checked' : s.ok + ' of ' + s.checks + ' checks good' + (s.ms ? ', ' + s.ms + ' ms' : ''))) + '"></span>'; }).join('') + '</div>' +
       '<p class="small muted" style="display:flex;justify-content:space-between"><span>24 hours ago</span><span>Now</span></p><dl class="summary" style="margin:12px 0 0">' + dl('Last 24 hours', pct(u.day)) + dl('Last 7 days', pct(u.week)) + dl('Last 30 days', pct(u.month)) + dl('Answers in', u.day.ms === null ? '—' : u.day.ms + ' ms') + '</dl></section>';
     if (d.tls) out += '<section class="card" style="padding:16px;margin-bottom:12px"><h2>Certificate</h2><p>' + (d.tls.valid ? '<span class="pill pill--ok">Trusted</span>' : '<span class="pill pill--bad">Not trusted</span> ' + esc(d.tls.error)) + (d.tls.issuer ? ' Issued by ' + esc(d.tls.issuer) : '') + (d.tls.expires ? ', valid until ' + A.date(d.tls.expires) : '') + '</p></section>';
@@ -145,6 +160,10 @@
       case 'rule-del': r = rule(id); if (r) A.confirm('Delete ' + r.kind, 'Delete “' + r.name + '”?', 'Delete', function () { Api.try(Api.del('/api/admin/rules/' + id), 'Deleted ' + r.name).then(loadRules); }); return;
       case 'rule-test': A.toast('Sending…'); Api.try(Api.post('/api/admin/rules/' + id + '/test'), 'Test sent').then(loadRules); return;
       case 'do-add': var k = el.getAttribute('data-kind'); document.getElementById('rule-do').insertAdjacentHTML('beforeend', doRow({ do: 'email' }, k)); return;
+      case 'web-find': var cid = el.getAttribute('data-company'); A.toast('Looking at the domains…'); Api.try(Api.post('/api/websites/find', cid ? { companyId: cid } : {}), null).then(function (r) {
+        if (!r) return; var n = r.added.length, no = r.silent.map(function (x) { return x.domain; });
+        A.toast((n ? n + (n === 1 ? ' website' : ' websites') + ' added' : 'Nothing new') + (no.length ? '. No website at ' + no.slice(0, 3).join(', ') + (no.length > 3 ? ' and ' + (no.length - 3) + ' more' : '') : '')); reload();
+      }); return;
       case 'web-check': A.toast('Checking…'); Api.try(Api.post('/api/websites/' + enc(id) + '/check'), 'Checked').then(function () { delete S.up[id]; reload(); }); return;
       case 'web-watch': A.toast('First check…'); Api.try(Api.put('/api/websites/' + enc(id), { monitor: true }).then(function () { return Api.post('/api/websites/' + enc(id) + '/check'); }), 'Monitoring is on').then(reload); return;
       case 'note-new': noteForm(); return;

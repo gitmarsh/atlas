@@ -40,17 +40,29 @@ export function fact(section: string, label: string, value: string, more: Partia
   return { spec: { label, section, ...more }, value };
 }
 
+export const LONG: Partial<FieldSpec> = { type: 'textarea', wide: true, volatile: true };
 /** One protected machine on a backup appliance. */
-export interface Protected { name: string; os: string; lastBackup: number; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; error?: string }
+export interface Protected { name: string; os: string; lastBackup: number; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; /** The last backup failed: why, or 'failed'. */ error?: string; /** What else is wrong. */ trouble?: string[]; /** What it is and how it is backed up, for "System details". */ details?: string[] }
 const STALE_HOURS = 48;
+export const stale = (at: number, now = Date.now()) => now - at > STALE_HOURS * 3600e3;
+/** A message on one line, not too long. */
+export const short = (v: unknown, most = 160): string => { const s = text(v).replace(/\s+/g, ' '); return s.length > most ? `${s.slice(0, most - 1)}…` : s; };
+/** 'agent_backup_failed' as 'Agent backup failed'. */
+export const words = (v: unknown): string => { const s = text(v).replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const comma = (...parts: (string | false | undefined)[]): string => parts.filter(Boolean).join(', ');
+/** The lines of a list that was read; an empty one says so, or the old lines would stay. */
+export const orNone = (lines: string[]): string => lines.join('\n') || 'None';
+export const verdict = (bad: number, all: number): string => (!all ? 'Nothing protected' : bad ? `${bad} of ${all} need attention` : `All ${all} good`);
 /** The machines as lines, those that need attention first, and a verdict for the list column. */
 export function backupFacts(section: string, machines: Protected[], now = Date.now()): Device['facts'] {
-  const trouble = (m: Protected) => [m.paused ? 'paused' : !m.lastBackup ? 'no backup yet' : now - m.lastBackup > STALE_HOURS * 3600e3 ? 'no recent backup' : '', m.boots === false ? 'boot test failed' : '', m.error ? 'last backup failed' : ''].filter(Boolean);
+  const trouble = (m: Protected) => [m.paused ? 'paused' : !m.lastBackup ? 'no backup yet' : stale(m.lastBackup, now) ? 'no recent backup' : '', m.boots === false ? 'boot test failed' : '', m.error ? `last backup failed${m.error === 'failed' ? '' : ` (${short(m.error)})`}` : '', ...(m.trouble ?? [])].filter(Boolean);
   const lines = machines.map((m) => ({ m, t: trouble(m) })).sort((a, b) => b.t.length - a.t.length || a.m.name.localeCompare(b.m.name));
+  const details = lines.filter(({ m }) => m.details?.some(Boolean)).map(({ m }) => `${m.name}: ${comma(...m.details!)}`).join('\n');
   const bad = lines.filter((l) => l.t.length).length;
   return [
-    fact(section, 'Backup health', !machines.length ? 'Nothing protected' : bad ? `${bad} of ${machines.length} need attention` : `All ${machines.length} good`, { volatile: true }),
-    fact(section, 'Protected systems', lines.map(({ m, t }) => [m.name, m.os, m.lastBackup ? `last backup ${dateOf(m.lastBackup)}` : '', m.boots ? 'boots' : '', ...t].filter(Boolean).join(', ')).join('\n'), { type: 'textarea', wide: true, volatile: true }),
+    fact(section, 'Backup health', verdict(bad, machines.length), { volatile: true }),
+    fact(section, 'Protected systems', lines.map(({ m, t }) => [m.name, m.os, m.lastBackup ? `last backup ${dateOf(m.lastBackup)}` : '', m.boots ? 'boots' : '', ...t].filter(Boolean).join(', ')).join('\n'), LONG),
+    ...(details ? [fact(section, 'System details', details, LONG)] : []),
   ];
 }
 

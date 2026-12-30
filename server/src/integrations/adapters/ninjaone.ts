@@ -1,18 +1,18 @@
 /* NinjaOne Public API 2.0 (spec: https://app.ninjarmm.com/apidocs-beta/). Client credentials (ninjaone-api.ts).
    config.baseUrl picks the region.
 
-   devices   organizations become mappable sources, devices become assets (ninjaone-devices.ts, ../asset-sync.ts)
+   devices   organizations become mappable sources, devices and locations become assets (ninjaone-devices.ts, ../asset-sync.ts)
    software  what is installed on the devices that are assets here. NinjaOne lists it for every device of the MSP, easily
              a hundred times as much, so the rest is not kept
    fields    custom fields both ways, those of organizations and locations, and passwords in them (../field-sync.ts)
    docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts) */
-import { all, type DB } from '../../db.js';
+import { all, one, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
 import { rows } from '../http.js';
 import { contextFor, storeObjects, type IntegrationRow } from '../runner.js';
 import type { Adapter, ConnectContext } from '../types.js';
 import { syncDocs } from '../doc-sync.js';
-import { isAsset, STATUS, toDevice, day, nameOf, type Antivirus, type Context, type NinjaDevice } from './ninjaone-devices.js';
+import { isAsset, PLACE_ID, STATUS, toDevice, toPlace, day, nameOf, type Antivirus, type Context, type NinjaDevice, type NinjaLocation } from './ninjaone-devices.js';
 import { get, list, report, withReferences } from './ninjaone-api.js';
 import { docsProvider } from '../doc-providers.js';
 import { fieldsMode, wantsSecrets } from '../doc-links.js';
@@ -76,13 +76,15 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   const orgs = await list(ctx, '/v2/organizations');
   const devicesPath = await withReferences(ctx, '/v2/devices-detailed', ['warranty', 'assignedOwner', 'role', 'policy', 'rolePolicy']);
   const raw = ((await list(ctx, devicesPath, DETAIL_PAGE)) as unknown as NinjaDevice[]).filter(isAsset);
-  const locations = await optional('locations', () => list(ctx, '/v2/locations'), []);
+  const read = await optional<NinjaLocation[] | null>('locations', async () => (await list(ctx, '/v2/locations')) as unknown as NinjaLocation[], null), locations = read ?? [];
+  // What a location is called in Atlas counts, so that its devices lead to it.
+  const renamed = new Map(all<{ id: string; name: string }>(db, 'SELECT l.external_id AS id, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND l.external_id LIKE ? AND a.archived_at IS NULL', row.id, `${PLACE_ID}%`).map((l) => [l.id, l.name]));
   const antivirus = await optional('antivirus status', () => report(ctx, '/v2/queries/antivirus-status'), []);
   const custom = await optional('custom fields', () => customFields(ctx, notes, wantsSecrets(row) && fieldsMode(row) === 'in'), new Map() as Context['custom']);
 
   const c: Context = {
     webUrl: new URL(ctx.baseUrl).origin,
-    locations: new Map(locations.map((l) => [Number(l.id), String(l.name ?? '')])),
+    locations: new Map(locations.map((l) => [Number(l.id), renamed.get(PLACE_ID + l.id) ?? String(l.name ?? '')])),
     names: new Map(raw.map((d) => [d.id, nameOf(d)])),
     antivirus: byDevice(antivirus, (r) => r as Antivirus),
     custom,
@@ -91,12 +93,14 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   const per = new Map<string, number>();
   for (const d of devices) per.set(d.sourceId, (per.get(d.sourceId) ?? 0) + 1);
   const sources = orgs.map((o) => ({ kind: 'organization' as const, id: String(o.id), name: String(o.name ?? o.id), items: per.get(String(o.id)) ?? 0 }));
-  const res = syncAssets(db, row, 'NinjaOne', sources, devices, STATUS);
+  // Without a single device the sync has to stop where there were some, so the locations must not stand in for them.
+  const had = !devices.length && one(db, 'SELECT 1 AS x FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL AND external_id NOT LIKE ?', row.id, `${PLACE_ID}%`);
+  const res = syncAssets(db, row, 'NinjaOne', sources, had ? [] : [...locations.map(toPlace), ...devices], STATUS, (id) => !read && id.startsWith(PLACE_ID));
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }
 
 async function syncSoftware(db: DB, row: IntegrationRow) {
-  const mine = new Map(all<{ id: string; company: string }>(db, 'SELECT l.external_id AS id, a.company_id AS company FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL', row.id).map((l) => [l.id, l.company]));
+  const mine = new Map(all<{ id: string; company: string }>(db, 'SELECT l.external_id AS id, a.company_id AS company FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE ?', row.id, `${PLACE_ID}%`).map((l) => [l.id, l.company]));
   const found = mine.size ? await ninja.pull(contextFor(row), 'software') : [];
   const kept = found.filter((o) => mine.has(String(o.data.deviceId))).map((o) => ({ ...o, companyId: mine.get(String(o.data.deviceId))! }));
   return { fetched: found.length, upserted: storeObjects(db, row.id, 'software', kept), note: mine.size ? null : 'no device belongs to a client yet' };

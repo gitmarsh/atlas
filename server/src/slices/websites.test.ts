@@ -42,4 +42,27 @@ describe('websites', () => {
     expect(badTime.statusCode).toBe(400);
     expect((await post(t, '/api/companies/nope/websites', { name: 'https://x.example' })).statusCode).toBe(404);
   });
+
+  it('keeps what a person knows about a site, and shows what Atlas found where nobody typed anything', async () => {
+    const details = { dns: { a: [], aaaa: [], mx: [{ priority: 0, exchange: 'example-com.mail.protection.outlook.com' }], ns: ['ns51.domaincontrol.com', 'ns52.domaincontrol.com'], spf: '', dmarc: '', dkim: [] }, domain: { registrar: 'GoDaddy.com, LLC', registered: '2001-02-03', locked: true, dnssec: false }, owner: 'Example Hosting LLC', page: { title: 'Example', platform: 'Wix', server: 'nginx', url: 'https://shop.example.net/start' } };
+    t.db.prepare("UPDATE websites SET details = ? WHERE id = 'web-1'").run(JSON.stringify(details));
+    const r = await put(t, '/api/websites/web-1', { info: { purpose: 'Main website', managedBy: 'Agency Ltd', hosting: 'Our own server', adminUrl: 'https://www.example.com/wp-admin', autoRenew: 'Yes' } });
+    expect(r.json().info).toEqual({ purpose: 'Main website', managedBy: 'Agency Ltd', hosting: 'Our own server', adminUrl: 'https://www.example.com/wp-admin', autoRenew: 'Yes' });
+    expect(r.json().found).toEqual({ registrar: 'GoDaddy.com, LLC', registered: '2001-02-03', transferLock: 'Yes', dnssec: 'No', dnsProvider: 'GoDaddy', emailProvider: 'Microsoft 365', hosting: 'Example Hosting LLC', platform: 'Wix', title: 'Example', server: 'nginx', redirectsTo: 'https://shop.example.net/start' });
+    // One field at a time; empty takes it back.
+    expect((await put(t, '/api/websites/web-1', { info: { hosting: '', cost: '20 USD a year' } })).json().info).toEqual({ purpose: 'Main website', managedBy: 'Agency Ltd', adminUrl: 'https://www.example.com/wp-admin', autoRenew: 'Yes', cost: '20 USD a year' });
+    expect((await get(t, '/api/workspace')).json().websites[0]).toMatchObject({ info: { cost: '20 USD a year' }, found: { emailProvider: 'Microsoft 365' } });
+    for (const info of [{ adminUrl: 'javascript:alert(1)' }, { autoRenew: 'maybe' }, { nonsense: 'x' }]) expect((await put(t, '/api/websites/web-1', { info })).statusCode).toBe(400);
+    // Another address is another site: what was found goes, what was typed stays.
+    const moved = (await put(t, '/api/websites/web-1', { name: 'https://other.example' })).json(); expect([moved.found, moved.info.managedBy]).toEqual([{}, 'Agency Ltd']);
+    expect((await post(t, '/api/companies/exampleco/websites', { name: 'https://new.example', info: { purpose: 'Online shop' } })).json().info).toEqual({ purpose: 'Online shop' });
+  });
+
+  it('a purpose renamed in its list is renamed on the sites', async () => {
+    await put(t, '/api/websites/web-1', { info: { purpose: 'Online shop' } });
+    const list = (await get(t, '/api/workspace')).json().lists.find((l: { id: string }) => l.id === 'list-website-purpose');
+    expect(list.entries.map((e: { name: string }) => e.name)).toContain('Main website');
+    await put(t, '/api/admin/lists/list-website-purpose', { name: list.name, entries: list.entries.map((e: { id: string; name: string }) => (e.name === 'Online shop' ? { ...e, name: 'Web shop' } : e)) });
+    expect((await get(t, '/api/websites/web-1')).json().info.purpose).toBe('Web shop');
+  });
 });

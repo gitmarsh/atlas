@@ -17,7 +17,7 @@ describe('slice A — identity & admin', () => {
 
   it('seeds the dev password, settings, lists, integrations and activity', async () => {
     const lists = await t.asAdmin({ method: 'GET', url: '/api/admin/lists' });
-    expect(lists.json().items.length).toBe(30);
+    expect(lists.json().items.length).toBe(31);
     expect(lists.json().items[0]).toMatchObject({ id: 'list-0', name: 'Access System Types', items: 7, created: '2026-05-30' });
     const integ = await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' });
     expect(integ.json().items[0]).toMatchObject({ id: 'int-1', name: 'Ninja', provider: 'ninjaone', missingCredentials: ['clientId', 'clientSecret'] });
@@ -206,7 +206,7 @@ describe('slice A — identity & admin', () => {
 
   it('reads the seeded settings sections and rejects unknown ones', async () => {
     const general = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/general' });
-    expect(general.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' });
+    expect(general.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', findWebsites: true });
     const security = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/security' });
     expect(security.json()).toMatchObject({ ipControl: false, ips: [], csp: { frame: true, script: true } });
     expect(security.json().frames.length).toBe(12);
@@ -313,7 +313,7 @@ describe('slice A — identity & admin', () => {
     t.db.prepare("INSERT INTO lists (id, name, created_at) VALUES ('spare', 'Spare', '2026-01-01')").run();
     const bulk = await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [created.json().id, 'spare', 'list-missing'] } });
     expect(bulk.json().deleted).toBe(2);
-    expect((await t.asAdmin({ method: 'GET', url: '/api/admin/lists' })).json().items.length).toBe(30);
+    expect((await t.asAdmin({ method: 'GET', url: '/api/admin/lists' })).json().items.length).toBe(31);
     expect((await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [] } })).statusCode).toBe(400);
   });
 

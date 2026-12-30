@@ -15,6 +15,7 @@
       ['Add a kind of asset that is not in the sidebar', W('The sidebar shows the kinds this client has. “Add an asset” at its end lists all of them.')],
       ['Archive or delete?', W('Archived records disappear from lists and searches and can be restored at any time, on the client’s page under “Archived”. Deleting is for good.')],
       ['Work through a checklist', 'Open a process and choose “Start Run”. Each run has its own ticks, and can have somebody it is assigned to and a date. Yours are listed under ' + to('#/tasks', 'My tasks') + '.'],
+      ['Websites appear by themselves', W('Atlas looks at the domains it knows of a client: its website, its Microsoft 365 domains, or the email addresses of its people. A site that answers is added and watched. Delete one, and it stays away. “Find websites” on the list looks right now.')],
       ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
       [W('Hand over everything about a client'), W('On the client’s page, open the ⋯ menu and choose “Handoff document”. It prints or saves as a PDF, with or without the passwords.')],
       ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],

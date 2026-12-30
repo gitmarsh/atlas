@@ -43,19 +43,19 @@ export interface Provider {
 export const PROVIDERS: Provider[] = [
   {
     code: 'datto-bcdr', name: 'Datto BCDR', category: 'backup',
-    blurb: 'Document SIRIS and ALTO appliances with their protected systems, backup health, service and warranty dates.',
+    blurb: 'Document SIRIS and ALTO appliances with their systems, alerts, offsite copies, service and warranty dates, plus SaaS Protection and Endpoint Backup.',
     baseUrl: 'https://api.datto.com',
     auth: { kind: 'apiKey', fields: [{ key: 'publicKey', label: 'Public API key' }, { key: 'secretKey', label: 'Secret API key', secret: true }] },
-    syncs: [{ key: 'assets', label: 'Appliances and protected systems', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Appliances, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
     layoutId: 'backup',
     docs: 'https://continuity.datto.com/help/Content/kb/siris-alto-nas/360016394931.html',
   },
   {
     code: 'slide-bcdr', name: 'Slide BCDR', category: 'backup',
-    blurb: 'Document Slide Boxes with their protected systems, backup health and warranty dates.',
+    blurb: 'Document Slide Boxes with their systems, schedule, retention, alerts, network and recovery set-up, plus Microsoft 365 backups.',
     baseUrl: 'https://api.slide.tech',
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'API key', secret: true }] },
-    syncs: [{ key: 'assets', label: 'Slide Boxes and protected systems', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Slide Boxes, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
     layoutId: 'backup',
     docs: 'https://docs.slide.tech/api/',
   },
@@ -107,7 +107,7 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'ninjaone', name: 'NinjaOne', category: 'rmm',
-    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details. Keep documentation in step, one way or both ways.',
+    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details, and locations into records with their address. Keep documentation in step, one way or both ways.',
     baseUrl: 'https://app.ninjarmm.com',
     regions: [
       { name: 'United States', url: 'https://app.ninjarmm.com' }, { name: 'United States 2', url: 'https://us2.ninjarmm.com' }, { name: 'Europe', url: 'https://eu.ninjarmm.com' },

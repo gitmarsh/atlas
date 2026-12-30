@@ -22,11 +22,16 @@
   function int(v) { return /^\s*\d+\s*$/.test(v) ? parseInt(v, 10) : NaN; }
   function area(label, name, v) { return A.field(label, name, v, { type: 'textarea' }); }
 
+  /* What Atlas finds out about a site, and may be corrected: the found value shows through until somebody types. */
+  var SITE_FOUND = [['registrar', 'Registrar'], ['dnsProvider', 'DNS provider'], ['emailProvider', 'Email provider'], ['hosting', 'Hosting'], ['platform', 'Platform']], SITE_TYPED = ['purpose', 'managedBy', 'contact', 'adminUrl', 'autoRenew', 'cost'];
   /* ---------- record kinds ---------- */
   var KINDS = {
     website: { label: 'Website', coll: 'websites', path: 'websites', section: 'websites',
-      body: function (r) { return A.field('URL', 'name', r.name || 'https://', { required: true }) + area('Notes', 'notes', r.notes) + '<label class="check"><input type="checkbox" name="monitor"' + (r.monitor || !r.id ? ' checked' : '') + '>Check every five minutes whether it answers</label>'; },
-      read: function (v) { return { name: v.name.trim(), notes: v.notes.trim(), monitor: !!v.monitor }; } },
+      body: function (r) { return A.field('URL', 'name', r.name || 'https://', { required: true }) + siteFields(r.info || {}, r.found || {}) + area('Notes', 'notes', r.notes) + '<label class="check"><input type="checkbox" name="monitor"' + (r.monitor || !r.id ? ' checked' : '') + '>Check every five minutes whether it answers</label>'; },
+      read: function (v) {
+        var info = {}; SITE_TYPED.concat(SITE_FOUND.map(function (f) { return f[0]; })).forEach(function (k) { info[k] = (v[k] || '').trim(); });
+        return { name: v.name.trim(), notes: v.notes.trim(), monitor: !!v.monitor, info: info };
+      } },
     network: { label: 'Network', coll: 'networks', path: 'networks', section: 'networks',
       body: function (r, cid) {
         var parents = A.db.networks.filter(function (n) { return n.company === cid && n.id !== r.id && !inside(n, r.id); }).map(function (n) { return [n.id, n.cidr + ' ' + n.name]; });
@@ -76,6 +81,12 @@
       },
       read: function (v, r) { var s = A.readSteps(); return Object.assign({ name: v.name.trim(), desc: v.desc.trim(), tasks: s.tasks }, r && r.id && !r.isTemplate ? { was: s.was } : {}); } }
   };
+  function siteFields(i, f) {
+    return A.listField('Purpose', 'purpose', i.purpose, 'list-website-purpose') + A.field('Looked after by', 'managedBy', i.managedBy) + A.field('Contact', 'contact', i.contact) + A.field('Admin page', 'adminUrl', i.adminUrl) +
+      A.field('Renews automatically', 'autoRenew', i.autoRenew || '', { type: 'select', options: [['', '—'], ['Yes', 'Yes'], ['No', 'No']] }) + A.field('Renewal cost', 'cost', i.cost) +
+      '<details' + (SITE_FOUND.some(function (x) { return i[x[0]]; }) ? ' open' : '') + ' style="margin-bottom:16px"><summary>Found by Atlas</summary><p class="small muted" style="margin:8px 0 12px">Type here only to correct it. Empty shows what Atlas found.</p>' +
+      SITE_FOUND.map(function (x) { return '<label class="field"><span>' + x[1] + '</span><input type="text" name="' + x[0] + '" value="' + A.esc(i[x[0]] || '') + '" placeholder="' + A.esc(f[x[0]] || 'Not found yet') + '"></label>'; }).join('') + '</details>';
+  }
   /* Whether network `n` lies somewhere inside the network `id`. */
   function inside(n, id) { for (var i = 0; id && n && i < 40; i++) { if (n.parent === id) return true; n = A.find(A.db.networks, n.parent); } return false; }
   function find(kind, id) { return A.find(A.db[KINDS[kind].coll] || [], id); }

@@ -23,6 +23,8 @@ export const generalSchema = z.object({
   timeZone: z.string().max(60).refine((v) => { if (!v) return true; try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }, 'Unknown time zone').optional(),
   /** Core tools that are not shown. Their records stay. */
   hidden: z.array(z.enum(['passwords', 'processes', 'kb', 'photos', 'networks', 'racks', 'websites', 'scripts', 'ai', 'expirations', 'vault'])).optional(),
+  /** Look for the websites of clients at the domains Atlas knows (automation/find-websites.ts). */
+  findWebsites: z.boolean().optional(),
   /** The address people open Atlas with; used in mails and for single sign-on. */
   publicUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://').optional(),
 });

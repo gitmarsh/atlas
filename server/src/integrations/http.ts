@@ -1,4 +1,5 @@
 /* Small JSON fetch helper: timeout, retries when a provider is busy, clear errors. Adapters never call fetch directly. */
+import { send } from './proxy.js';
 import { ConnectError } from './types.js';
 
 export interface FetchOptions {
@@ -35,7 +36,7 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
   const method = opts.method ?? (body ? 'POST' : 'GET');
   let res: Response;
   for (let attempt = 1; ; attempt++) {
-    const failed = await fetch(target, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) }).then((r) => { res = r; return null; }, (e: Error) => e);
+    const failed = await send(target, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) }).then((r) => { res = r; return null; }, (e: Error) => e);
     const busy = !failed && RETRY_STATUS.has(res!.status);
     if (!failed && !busy) break;
     // Reads may be repeated; a rate limit was not acted on, so that may be repeated for any method.
@@ -56,6 +57,9 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
 
 function describe(status: number, answer: unknown): string {
   const body = Array.isArray(answer) ? (answer[0] as unknown) : answer;
+  // Meraki: { "errors": ["...", "..."] }
+  const errors = (body as { errors?: unknown } | null)?.errors, list = Array.isArray(errors) ? errors.map((e) => (typeof e === 'string' ? e : (e as { message?: string } | null)?.message ?? '')).filter(Boolean).slice(0, 3).join(' ').slice(0, 300) : '';
+  if (list) return `Provider answered ${status}: ${list}`;
   const detail = typeof body === 'object' && body
     ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error ?? (body as { resultCode?: string }).resultCode ?? (body as { Results?: string }).Results)
     : typeof body === 'string' ? body.slice(0, 120) : '';

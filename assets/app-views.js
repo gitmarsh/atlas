@@ -419,13 +419,14 @@
       ], global) });
   }
   function websitesTable(id, rows, global, cid) {
-    return A.table({ id: id, rows: rows, empty: 'Atlas can watch a website and tell you before its domain or certificate runs out.', add: cid ? btn('New Website', 'new-website', 'data-company="' + cid + '"', 'plus') : '', rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: (A.remote ? [{ label: 'Archive', act: 'archive:website' }] : []).concat([{ label: 'Delete', act: 'del:website' }]),
+    return A.table({ id: id, rows: rows, empty: 'Atlas can watch a website and tell you before its domain or certificate runs out.' + (A.remote ? ' It looks for them by itself, at the domains it knows of a client.' : ''), add: cid ? btn('New Website', 'new-website', 'data-company="' + cid + '"', 'plus') : '', rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: (A.remote ? [{ label: 'Archive', act: 'archive:website' }] : []).concat([{ label: 'Delete', act: 'del:website' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (w) { return link('#/websites/' + w.id, w.name); } },
-        { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">Not monitored</span>'; } },
-        { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }, { key: 'notes', label: 'Notes', clip: true },
-        flagCol('website')
-      ], global) });
+        { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">' + (w.monitor ? 'First check in a moment' : 'Not monitored') + '</span>'; } },
+        { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }].concat(A.remote ? [
+        ['domainExpires', 'Domain Until'], ['sslExpires', 'Certificate Until', 2]].map(function (x) { return { key: x[0], label: x[1], low: x[2], get: function (w) { return w[x[0]] || ''; }, html: function (w) { return w[x[0]] ? A.date(w[x[0]]) : '<span class="muted">—</span>'; } }; }).concat([['purpose', 'Purpose', 2], ['hosting', 'Hosting', 1], ['registrar', 'Registrar', 1], ['platform', 'Platform', 1]].map(function (x) { return { key: x[0], label: x[1], low: x[2], clip: true, get: function (w) { return A.siteValue(w, x[0]); } }; })) : [], [{ key: 'notes', label: 'Notes', clip: true, low: A.remote ? 1 : 0 },
+        flagCol('website')])
+      , global) });
   }
   function networksTable(id, rows, global, cid) {
     /* Rows come in the order of their addresses, so a subnet follows its parent; it is set in by its depth. */
@@ -502,7 +503,7 @@
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
       main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:racks') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
         : listHead(base.concat([[title]]), 'glo:racks', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
-    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'glo:websites', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
+    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'glo:websites', title, '', serverBtn('Find websites', 'web-find', C, 'search') + btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
     else if (key === 'scripts' && A.remote) { title = 'Scripts'; main = A.scriptsOf(c); }
     else if (key === 'ai' && A.remote) { title = 'AI'; main = A.aiOf(c); }
     else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'glo:expirations', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
@@ -516,19 +517,30 @@
   };
 
   /* ================= record pages ================= */
+  /* A device says where it stands by name. That leads to the record of the location, unless two are called the same. */
+  var placeOf = function (a) { var f = a.fields.filter(function (x) { return x.l === 'Location' && x.v; })[0]; return f ? f.v.trim().toLowerCase() : ''; };
+  function placeNamed(cid, name) { var hits = A.db.assets.filter(function (x) { return x.layout === 'locations' && x.company === cid && x.name.trim().toLowerCase() === name; }); return hits.length === 1 ? hits[0] : null; }
+  function hereGroup(a) {
+    if (a.layout !== 'locations' || placeNamed(a.company, a.name.trim().toLowerCase()) !== a) return '';
+    var here = A.db.assets.filter(function (x) { return x.company === a.company && x.layout !== 'locations' && placeOf(x) === a.name.trim().toLowerCase(); }), per = {};
+    here.forEach(function (x) { per[x.layout] = (per[x.layout] || 0) + 1; });
+    return !here.length ? '' : group('here', 'At this location', here.length, here.length > 12
+      ? '<ul class="rows">' + Object.keys(per).sort(function (x, y) { return per[y] - per[x]; }).map(function (k) { var l = A.layout(k) || { name: k, icon: 'circle' }; return '<li><a href="#/c/' + a.company + '/l/' + k + '">' + icon(l.icon, 'icon--sm') + '<span class="grow t">' + esc(l.name) + '</span><span class="muted">' + per[k] + '</span></a></li>'; }).join('') + '</ul>'
+      : '<ul class="rows">' + here.sort(function (x, y) { return x.name.localeCompare(y.name); }).map(function (x) { return '<li><a href="#/a/' + x.id + '">' + icon((A.layout(x.layout) || { icon: 'circle' }).icon, 'icon--sm') + '<span class="grow t">' + esc(x.name) + '</span></a></li>'; }).join('') + '</ul>');
+  }
   V.asset = function (id) {
     var db = A.db, a = A.asset(id); if (!a) return notFound('Asset');
     var c = A.company(a.company), l = A.layout(a.layout) || { name: 'Asset', icon: 'circle', id: '' };
-    var pws = db.passwords.filter(function (p) { return p.asset === id; }), at = tabState('activity', 'history');
+    var pws = db.passwords.filter(function (p) { return p.asset === id; }), at = tabState('activity', 'history'), place = a.layout !== 'locations' && placeOf(a) ? placeNamed(a.company, placeOf(a)) : null;
     var fields = a.fields.map(function (f) {
       if (f.h) return '<h2 class="fields__heading">' + esc(f.h) + '</h2>';
-      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + fieldValue(f, id) + '</dd></div>';
+      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + (place && f.l === 'Location' ? link('#/a/' + place.id, f.v) : fieldValue(f, id)) + '</dd></div>';
     }).join('');
     var where = a.rack;
     if (A.remote) db.racks.forEach(function (r) { var us = Object.keys(r.units).filter(function (u) { return r.units[u].a === id; }).map(Number); if (us.length) where = { name: r.name, id: r.id, pos: 'Unit ' + Math.min.apply(null, us) + (us.length > 1 ? ' to ' + Math.max.apply(null, us) : '') }; });
     var rack = where ? '<div class="banner"><span class="icon-tile">' + icon('glo:racks') + '</span><div class="grow"><strong>' + esc(where.name) + '</strong><p class="small muted">' + esc(where.pos) + '</p></div>' + link(where.id ? '#/racks/' + where.id : '#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
     var views = db.prefs.visits['asset:' + id] || 0;
-    var aside = (A.remote ? A.warranty.group(a) : '') +
+    var aside = (A.remote ? A.warranty.group(a) : '') + hereGroup(a) +
       group('related', 'Related Items', A.relCount('asset', id), A.relatedBody('asset', id)) +
       group('pw', 'Passwords', A.canUsePasswords(a.company) ? pws.length : null, !A.canUsePasswords(a.company) ? '<p class="muted">' + icon('lock', 'icon--sm') + W(' Hidden: you have no access to this client’s passwords.</p>') : pws.length ? '<ul class="rows">' + pws.map(function (p) { return '<li class="has-copies"><a href="#/passwords/' + p.id + '">' + icon('key', 'icon--sm') + '<span class="grow t">' + esc(p.name) + '</span></a>' + A.copyButtons(p) + '</li>'; }).join('') + '</ul>' : '<p class="muted">None</p>') +
       local(group('photos', 'Photos', 0, '<p class="muted">None</p>') +
@@ -617,7 +629,7 @@
       title = l.name; cur = 'l:' + l.id; main = listHead(base.concat([[title]]), l.icon, title, l.desc) + assetsTable('g-as-' + l.id, l, db.assets.filter(function (a) { return a.layout === l.id; }), true);
     } else {
       var m = find(said(GLOBAL_CORE)) || find(said(built(GLOBAL_TOOLS))); if (!m) return notFound('Page');
-      title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3]);
+      title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3], key === 'websites' ? serverBtn('Find websites', 'web-find', '', 'search') : '');
       if (key === 'passwords') main = head + (A.remote && db.passwordAccess !== 'all' ? '<p class="note" style="margin:0 0 16px">' + icon('lock', 'icon--sm') + ' ' + W(db.passwordAccess.length ? 'You see the passwords of ' + db.passwordAccess.length + (db.passwordAccess.length === 1 ? ' client' : ' clients') + '. Those of the others are hidden from you.' : 'You have no access to any client’s passwords. An administrator can give it to you through a group.') + '</p>' : '') + passwordsTable('g-pw', db.passwords, true);
       else if (key === 'networks') main = head + networksTable('g-net', db.networks, true);
       else if (key === 'racks') main = head + racksTable('g-rack', db.racks, true);

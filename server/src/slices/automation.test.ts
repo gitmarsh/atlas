@@ -2,7 +2,7 @@
 import { createServer as createHttp, type Server as HttpServer } from 'node:http';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkDueSites, checkSite, realProbes, registeredDomain, uptime, type Probes } from '../automation/monitor.js';
+import { checkDueDomains, checkDueSites, checkSite, realProbes, registeredDomain, uptime, type Probes } from '../automation/monitor.js';
 import { runRules } from '../automation/rules.js';
 import { flushMail, queueMail } from '../mail/mailer.js';
 import { buildMessage } from '../mail/smtp.js';
@@ -197,7 +197,9 @@ describe('website monitoring', () => {
     http: async () => (up() ? { ok: true, code: 200, ms: 50, error: '' } : { ok: false, code: 0, ms: 9, error: 'Connection refused' }),
     tls: async () => ({ valid: true, expires: '2027-03-01', issuer: 'Test CA', error: '' }),
     dns: async () => ({ a: [{ address: '192.0.2.1', ttl: 60 }], aaaa: [], mx: [], ns: ['ns1.example.com'], spf: 'v=spf1 -all', dmarc: '', dkim: [] }),
-    domainExpires: async (d) => (d === 'example.com' ? '2027-06-01' : null),
+    domain: async (d) => (d === 'example.com' ? { expires: '2027-06-01', registrar: 'Names Inc.', registered: '1995-08-14', locked: true, dnssec: false } : null),
+    owner: async () => 'Example Hosting LLC',
+    page: async () => ({ title: 'Example & Sons', platform: 'WordPress 6.5', server: 'nginx', url: 'https://www.example.com/' }),
   });
   it('checks what is due, calls a site down at the second miss, and tells the alerts', async () => {
     let up = true; const p = probes(() => up);
@@ -205,6 +207,7 @@ describe('website monitoring', () => {
     await put(t, '/api/websites/web-1', { monitor: true });
     t.db.prepare('UPDATE websites SET monitored_at = NULL').run();
     expect([await checkDueSites(t.db, p), await checkDueSites(t.db, p)]).toEqual([1, 0]);
+    expect([await checkDueDomains(t.db, p), await checkDueDomains(t.db, p)]).toEqual([1, 0]);
     const site = async () => (await get(t, '/api/workspace')).json().websites[0];
     expect(await site()).toMatchObject({ state: 'up', status: 'Up, 200, 50 ms', sslExpires: '2027-03-01', domainExpires: '2027-06-01', details: { dns: { spf: 'v=spf1 -all' }, tls: { issuer: 'Test CA' } } });
     await runRules(t.db);
@@ -219,6 +222,34 @@ describe('website monitoring', () => {
     expect(sent).toEqual(['Sites\n• https://www.example.com (ExampleCo): went down', 'Sites\n• https://www.example.com (ExampleCo): came back']);
     expect(uptime(t.db, 'web-1').day).toEqual({ uptime: 40, ms: 50 });
     expect((await get(t, '/api/websites/web-1/uptime')).json().slots).toHaveLength(48);
+  });
+  it('asks the registry apart from the checks, and again in an hour when it does not answer', async () => {
+    let calls = 0, busy = true; const p: Probes = { ...probes(() => true), domain: async () => { calls++; return busy ? undefined : { expires: '2027-06-01', registrar: 'Names Inc.', registered: '', locked: false, dnssec: false }; } };
+    await put(t, '/api/websites/web-1', { monitor: true });
+    expect(await checkDueDomains(t.db, p)).toBe(0); // its address in DNS is not known yet
+    await checkDueSites(t.db, p); expect(calls).toBe(0);
+    await checkDueDomains(t.db, p); busy = false; await checkDueDomains(t.db, p); expect(calls).toBe(1);
+    await checkDueDomains(t.db, p, Date.now() + 61 * 60_000); await checkDueDomains(t.db, p, Date.now() + 61 * 60_000);
+    expect(calls).toBe(2);
+    expect((await get(t, '/api/websites/web-1')).json()).toMatchObject({ domainExpires: '2027-06-01', found: { registrar: 'Names Inc.' } });
+  });
+  it('does not let one registry that is silent keep the others, or a check by hand, waiting', async () => {
+    const p: Probes = { ...probes(() => true), domain: async (d) => (d === 'example.com' ? undefined : { expires: '2028-01-01', registrar: 'B', registered: '', locked: false, dnssec: false }) };
+    const b = (await post(t, '/api/companies/exampleco/websites', { name: 'https://b-site.com', monitor: true })).json().id; await put(t, '/api/websites/web-1', { monitor: true });
+    await checkDueSites(t.db, p); await checkDueDomains(t.db, p);
+    expect((await get(t, `/api/websites/${b}`)).json().domainExpires).toBe('2028-01-01');
+    const start = Date.now(); await checkSite(t.db, b, { ...p, domain: () => new Promise(() => {}) }, true, 50);
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+  it('reads the title, the platform and where a page ends up', async () => {
+    const web = createHttp((req, res) => { if (req.url === '/') { res.writeHead(301, { Location: '/home' }); res.end(); } else { res.writeHead(200, { 'Content-Type': 'text/html', Server: 'nginx/1.2' }); res.end(req.url === '/plain' ? '<p>hi' : req.url === '/shop' ? '<title>Shop</title><script src="https://cdn.shopify.com/x.js"></script>' : '<html><head><meta content="WordPress 6.5" name="generator">\n<title>\n Smith &amp; Co &#8211; Home</title>' + 'x'.repeat(600_000)); } }).listen(0, '127.0.0.1');
+    await new Promise((r) => web.once('listening', r));
+    const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
+    expect(await realProbes.page(`${base}/`)).toEqual({ title: 'Smith & Co \u2013 Home', platform: 'WordPress 6.5', server: 'nginx/1.2', url: `${base}/home` });
+    expect(await realProbes.page(`${base}/shop`)).toMatchObject({ title: 'Shop', platform: 'Shopify' });
+    expect(await realProbes.page(`${base}/plain`)).toMatchObject({ title: '', platform: '' });
+    web.close(); web.closeAllConnections();
+    expect(await realProbes.page('http://127.0.0.1:1/')).toBeNull();
   });
   it('really asks a server, follows redirects and understands refusals', async () => {
     const web: HttpServer = createHttp((req, res) => { if (req.url === '/go') { res.writeHead(302, { Location: '/ok' }); res.end(); } else if (req.url === '/loop') { res.writeHead(302, { Location: '/loop' }); res.end(); } else { res.writeHead({ '/ok': 200, '/login': 401 }[req.url!] ?? 500); res.end('x'.repeat(1e6)); } }).listen(0, '127.0.0.1');

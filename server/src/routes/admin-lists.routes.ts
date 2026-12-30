@@ -44,6 +44,7 @@ function setItems(db: DB, listId: string, entries: { id?: string; name: string }
     if (listId === 'list-ipam-status') { run(db, 'UPDATE networks SET status = ? WHERE status = ?', e.name, old); run(db, 'UPDATE ip_addresses SET status = ? WHERE status = ?', e.name, old); }
     if (listId === 'list-ipam-role') run(db, 'UPDATE networks SET role = ? WHERE role = ?', e.name, old);
     if (listId === 'list-rack-role') run(db, 'UPDATE racks SET role = ? WHERE role = ?', e.name, old);
+    if (listId === 'list-website-purpose') run(db, "UPDATE websites SET info = json_set(info, '$.purpose', ?) WHERE json_extract(info, '$.purpose') = ?", e.name, old);
     if (listId === 'list-script-category') run(db, 'UPDATE scripts SET category = ? WHERE category = ?', e.name, old);
     if (listId === 'list-ai-category') run(db, 'UPDATE ai_assets SET category = ? WHERE category = ?', e.name, old);
   });

@@ -1,5 +1,7 @@
 /* Slice C workspace collector: passwords, vault, KB articles, processes and process runs, in the
    prototype's App.db shape (see assets/data.js and syncProcess in app-more.js). Secrets are never included. */
+import type { Details } from '../automation/monitor.js';
+import { foundOf } from '../lib/site-facts.js';
 import type { SessionUser } from '../auth.js';
 import { all, type DB } from '../db.js';
 import { passwordAccess } from '../identity/access.js';
@@ -128,8 +130,8 @@ export default function collect(db: DB, user: SessionUser): Collections {
   });
 
   const websites = db.prepare('SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().map((r) => {
-    const w = r as { id: string; company_id: string; name: string; notes: string; status: string; monitored_at: string | null; checked_at: string | null; domain_expires: string | null; ssl_expires: string | null; monitor: number; state: string; details: string };
-    return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, details: JSON.parse(w.details) as unknown };
+    const w = r as { id: string; company_id: string; name: string; notes: string; status: string; monitored_at: string | null; checked_at: string | null; domain_expires: string | null; ssl_expires: string | null; monitor: number; state: string; details: string; info: string }, details = JSON.parse(w.details) as Details;
+    return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, details, info: JSON.parse(w.info) as unknown, found: foundOf(w.name, details) };
   });
 
   const networks = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL').sort(byAddress).map((r) => { const n = networkJson(db, r); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
