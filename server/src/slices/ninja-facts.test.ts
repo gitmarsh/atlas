@@ -1,4 +1,4 @@
-/* What else NinjaOne knows: virtual hosts, server roles, equipment written down by hand. The answers have
+/* What else NinjaOne knows: virtual hosts, server roles, equipment written down by hand, contacts, relationships. The answers have
    the shape of its Public API 2.0 description. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { customValue } from '../integrations/adapters/ninjaone.js';
@@ -172,3 +172,73 @@ it('asks for the software of the clients only, keeps two programs of one name ap
   expect(kept.map((k) => k.id)).toEqual(['1:Runtime:1:{A}', '1:Runtime:1:{B}']); expect(JSON.parse(kept[0]!.data)).toEqual({ deviceId: 1, name: 'Runtime', version: '1', publisher: 'Example', installDate: '2026-01-01' });
 });
 
+/* ---------- contacts ---------- */
+
+const contact = (n: number, firstName: string, lastName: string, email: string | null, more: Rec = {}) => ({ id: n, uid: `c-${n}`, organizationId: 10, firstName, lastName, email, phone: '+15550100', jobTitle: 'Clerk', ...more });
+const person = async (name: string, email = '') => { const l = (await call('GET', '/api/asset-layouts')).body.items.find((x: Rec) => x.id === 'people'); return (await call('POST', '/api/companies/exampleco/assets', { layoutId: 'people', name, fields: [{ fieldId: l.fields.find((f: Rec) => f.label === 'Email Address').id, value: email }] })).body.id as string; };
+
+it('brings contacts only when somebody turned them on', async () => {
+  api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com')];
+  expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)).toEqual(['devices', 'software']); expect(asked('/v2/contacts')).toEqual([]);
+  await set({ contacts: true }); expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)).toEqual(['devices', 'software', 'contacts']);
+  expect(named('Ann Lee')).toHaveLength(1);
+});
+
+it('makes contacts people of their client: the email address decides, the name alone never', async () => {
+  await sync(); await set({ contacts: true });
+  const ann = await person('Ann L.', 'ANN@example.com'), bo = await person('Bo Ray');
+  api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com'), contact(2, 'Bo', 'Ray', null), contact(3, 'Cy', 'Poe', 'cy@globex.example', { organizationId: 20 }), contact(4, 'Di', 'Fox', 'office@example.com'), contact(5, 'Ed', 'Moss', 'office@example.com'), contact(6, 'di', 'fox', 'Office@example.com'), contact(7, '', '', '')];
+  expect(await sync('contacts')).toMatchObject({ status: 'ok', fetched: 7, note: '3 added, 1 matched to existing assets, 1 not mapped to a client' });
+  expect(fieldsOf(ann)).toMatchObject({ Title: 'Clerk', 'Email Address': 'ANN@example.com', 'Office Phone number (DID)': '+15550100', 'NinjaOne status': 'Active' }); expect(named('Ann Lee')).toEqual([]);
+  expect(named('Bo Ray')).toHaveLength(2); expect(fieldsOf(bo).Title ?? '').toBe('');
+  expect([named('Di Fox').length, named('di fox').length, named('Ed Moss').length, named('Cy Poe').length]).toEqual([1, 0, 1, 0]);
+  expect(await sync('contacts')).toMatchObject({ upserted: 0 });
+  // An empty field there goes away here; what somebody typed stays.
+  t.db.prepare("UPDATE asset_fields SET value = 'Boss' WHERE asset_id = ? AND label = 'Title'").run(ann); Object.assign(api.contacts[0]!, { jobTitle: '', phone: '' }); await sync('contacts');
+  expect(fieldsOf(ann)).toMatchObject({ Title: 'Boss', 'Office Phone number (DID)': '' });
+});
+
+it('keeps contacts and devices out of each other’s way', async () => {
+  await set({ contacts: true }); await sync(); api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com'), contact(2, 'Bo', 'Ray', 'bo@example.com')]; await sync('contacts');
+  expect((await sync()).upserted).toBe(0); expect(values('Ann Lee')['NinjaOne status']).toBe('Active');
+  expect((await call('GET', `/api/admin/integrations/${id}/sources`)).body.items.map((s: Rec) => s.items)).toEqual([1, 0]); // devices, not people
+  api.contacts.pop(); expect((await sync('contacts')).note).toBe('1 no longer in NinjaOne'); expect([values('Bo Ray')['NinjaOne status'], values('PC-1')['NinjaOne status']]).toEqual(['Removed from NinjaOne', 'Active']);
+  api.no = ['/v2/contacts']; expect(await sync('contacts')).toMatchObject({ status: 'ok', note: expect.stringContaining('contacts unavailable') }); expect(values('Ann Lee')['NinjaOne status']).toBe('Active');
+  api.no = []; api.contacts = []; expect(await sync('contacts')).toMatchObject({ status: 'error', error: expect.stringContaining('no contacts') });
+  // The people do not stand in for the devices when those are all missing.
+  api.devices = []; expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('no devices') });
+});
+
+/* ---------- relationships ---------- */
+
+const doc = (n: number, organizationId = 10) => ({ documentId: n, organizationId, documentTemplateId: 7, documentName: `Doc ${n}`, documentUpdateTime: 1, fields: [{ name: 'model', value: 'x' }] });
+const tie = (entityType: string, entityId: number, relEntityType: string, relEntityId: number, more: Rec = {}) => ({ id: 1, type: 'ENTITY', entityType, entityId, relEntityType, relEntityId, ...more });
+const ties = () => (t.db.prepare("SELECT x.name AS a, y.name AS b FROM relations r JOIN assets x ON x.id = r.a_id JOIN assets y ON y.id = r.b_id WHERE r.a_type = 'asset' AND r.b_type = 'asset' AND (x.name LIKE 'Doc %' OR y.name LIKE 'Doc %')").all() as { a: string; b: string }[]).map((r) => [r.a, r.b].sort().join(' + ')).sort();
+const withDocs = async () => { api.places = [{ id: 5, organizationId: 10, name: 'HQ' }]; api.docs = [doc(50), doc(51), doc(52), doc(60, 20)]; await set({ docs: 'in' }); await sync(); await sync('docs'); };
+const relate = (a: string, b: string) => call('POST', '/api/relations', { a: { type: 'asset', id: named(a)[0]!.id }, b: { type: 'asset', id: named(b)[0]!.id } });
+
+it('ties the records that both came from there, once, and nothing else', async () => {
+  await withDocs();
+  api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 51, 'DOCUMENT', 50), tie('DOCUMENT', 50, 'NODE', 1), tie('NODE', 1, 'DOCUMENT', 50), tie('DOCUMENT', 52, 'LOCATION', 5), tie('DOCUMENT', 50, 'DOCUMENT', 60), tie('DOCUMENT', 50, 'DOCUMENT', 999), tie('DOCUMENT', 50, 'DOCUMENT', 50),
+    tie('DOCUMENT', 50, 'SECURE', 51, { type: 'VALUE', value: { password: 'hunter22' } }), tie('DOCUMENT', 50, 'ATTACHMENT', 51), tie('DOCUMENT', 50, 'TECHNICIAN', 1)];
+  expect(await sync('relations')).toMatchObject({ status: 'ok', fetched: 11, upserted: 3, note: '3 added' });
+  expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + HQ']);
+  expect(await sync('relations')).toMatchObject({ upserted: 0, note: null });
+  expect(JSON.stringify(t.db.prepare('SELECT * FROM relation_links').all()) + JSON.stringify(t.db.prepare('SELECT * FROM integration_runs').all())).not.toContain('hunter22');
+});
+
+it('never takes away a relation somebody made, nor brings back one somebody deleted', async () => {
+  await withDocs(); expect((await relate('Doc 51', 'Doc 50')).status).toBe(201);
+  api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 50, 'NODE', 1), tie('DOCUMENT', 52, 'NODE', 1)]; await sync('relations'); expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + PC-1']);
+  const own = t.db.prepare('SELECT relation_id AS id FROM relation_links WHERE made = 1 AND pair LIKE ?').get(`%${named('Doc 52')[0]!.id}%`) as { id: string };
+  expect((await call('DELETE', `/api/relations/${own.id}`)).status).toBe(204);
+  expect((await sync('relations')).upserted).toBe(0); expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1']);
+  api.related = [tie('DOCUMENT', 52, 'NODE', 1)]; expect((await sync('relations')).note).toBe('1 no longer in NinjaOne'); expect(ties()).toEqual(['Doc 50 + Doc 51']);
+});
+
+it('leaves the relations alone when NinjaOne refuses or answers nothing, and when a record is an ordinary one by now', async () => {
+  await withDocs(); api.related = [tie('DOCUMENT', 50, 'NODE', 1)]; await sync('relations');
+  api.no = ['/v2/related-items']; expect(await sync('relations')).toMatchObject({ status: 'ok', note: expect.stringContaining('relationships unavailable') });
+  api.no = []; api.related = []; expect((await sync('relations')).note).toContain('left alone'); expect(ties()).toEqual(['Doc 50 + PC-1']);
+  t.db.prepare('DELETE FROM doc_links').run(); api.related = [tie('NODE', 1, 'LOCATION', 5)]; await sync('relations'); expect(ties()).toEqual(['Doc 50 + PC-1']);
+});

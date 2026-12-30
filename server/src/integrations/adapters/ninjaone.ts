@@ -4,8 +4,10 @@
    devices   organizations become mappable sources, devices and locations become assets (ninjaone-devices.ts, ../asset-sync.ts)
    software  what is installed on the devices that are assets here. Asked for by organization, because NinjaOne lists every
              device of the MSP otherwise, easily a hundred times as much
+   contacts  contacts become people, when config.contacts says so (ninjaone-contacts.ts)
    fields    custom fields both ways, those of organizations and locations, and passwords in them (../field-sync.ts)
    docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts)
+   relations what is related to what there, between records that both came from here (../relation-sync.ts); with the docs
    scripts   the MSP's own scripts for the library, without their code, which the API does not give (../script-sync.ts) */
 import { all, one, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
@@ -16,12 +18,14 @@ import { ConnectError, type Adapter, type ConnectContext, type PulledObject } fr
 import { syncDocs } from '../doc-sync.js';
 import { CONTACT_ID, day, isAsset, moment, nameOf, NOT_DEVICE, PLACE_ID, STATUS, toDevice, toPlace, type Antivirus, type Context, type NinjaDevice, type NinjaLocation } from './ninjaone-devices.js';
 import { get, list, report } from './ninjaone-api.js';
+import { syncContacts } from './ninjaone-contacts.js';
 import { serverFacts } from './ninjaone-servers.js';
 import { optional as orElse, text } from './assets.js';
 import { docsProvider } from '../doc-providers.js';
 import { fieldsMode, wantsSecrets } from '../doc-links.js';
 import { syncFields } from '../field-sync.js';
 import { syncPasswordFields } from '../password-fields.js';
+import { syncRelations } from '../relation-sync.js';
 import { syncScripts } from '../script-sync.js';
 import type { Row } from './paging.js';
 
@@ -139,6 +143,6 @@ const ninja: Adapter = {
     await get(ctx, '/v2/devices-detailed', { pageSize: 1 });
   },
   pull: (ctx) => software(ctx),
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'passwords' ? syncPasswordFields(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'scripts' ? syncScripts(db, row) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'contacts' ? syncContacts(db, row) : key === 'passwords' ? syncPasswordFields(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'relations' ? syncRelations(db, row) : key === 'scripts' ? syncScripts(db, row) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
 };
 export default ninja;

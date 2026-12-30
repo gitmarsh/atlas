@@ -39,6 +39,8 @@ export interface Device {
   same?: { label: string; value: string };
   /** Other names this device goes by, for matching. */
   names: string[];
+  /** The same name proves nothing: two people may share one. Only `same` and the serial number count. */
+  nameless?: boolean;
   /** False for a device that should not be imported anew (for example decommissioned). */
   importable: boolean;
   /** An empty value says nothing, unless it is `known`: then there is none any more. */
@@ -230,7 +232,7 @@ class TwinFinder {
     const bySerial = d.serial ? pool.filter((p) => p.serials.has(key(d.serial))) : [];
     // A name counts only within the same layout, and not when the serial numbers contradict it.
     // The name is not enough for an asset another connection looks after: "Admin" may be two people.
-    const byName = pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
+    const byName = d.nameless ? [] : pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
     const bySame = !bySerial.length && d.same?.value ? pool.filter((p) => p.asset.layout_id === d.layout.id && one(this.db, 'SELECT id FROM asset_fields WHERE asset_id = ? AND LOWER(label) = LOWER(?) AND LOWER(TRIM(value)) = LOWER(TRIM(?))', p.asset.id, d.same!.label, d.same!.value)) : [];
     const hits = bySerial.length ? bySerial : bySame.length ? bySame : byName;
     if (hits.length !== 1) return undefined; // two candidates: guessing could mix up two machines
