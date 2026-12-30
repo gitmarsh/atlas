@@ -200,7 +200,6 @@ ul { margin: 0; padding: 0; list-style: none; }
 .avatar { overflow: hidden; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .avatar--lg { width: 72px; height: 72px; font-size: 26px; }
-.chat { display: flex; flex-direction: column; max-width: 900px; min-height: calc(100 * var(--vh) - 110px); }
 /* ---------- parameters, filling in, and the AI library ---------- */
 .copyable { display: inline-flex; align-items: center; gap: var(--s1); max-width: 100%; } .copyable .mono { overflow-wrap: anywhere; } .copyable .btn { min-height: 28px; width: 28px; }
 .tagline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 var(--s3); } .named { display: inline-flex; align-items: center; gap: 8px; } .named .icon { color: var(--text-muted); }
@@ -310,6 +309,7 @@ label.btn:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 2
 .page { padding: var(--s5); }
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: calc(100 * var(--vh) - var(--header-h)); }
 .shell.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+.side-open { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 44px; padding: 0 var(--s4); border: 0; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-sm); font-weight: 650; cursor: pointer; } .side-open span { flex: 1; text-align: left; } .side-open .icon:last-child { transition: transform var(--t-fast) var(--ease-out); } .side-open[aria-expanded="true"] .icon:last-child { transform: rotate(180deg); }
 .shell.is-collapsed .sidebar, .side-open { display: none; }
 .shell__main { min-width: 0; padding: var(--s5); }
 .sidebar { position: sticky; top: var(--header-h); align-self: start; height: calc(100 * var(--vh) - var(--header-h)); overflow-y: auto; padding: var(--s3); border-right: 1px solid var(--border); background: var(--surface); }
@@ -562,7 +562,7 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
   .sidebar, .shell.is-collapsed .sidebar, .btn.pane-toggle { display: none; }
   .shell { align-content: start; }
   .shell.is-open .sidebar { display: block; }
-  .side-open { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 44px; padding: 0 var(--s4); border: 0; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-sm); font-weight: 650; cursor: pointer; } .side-open span { flex: 1; text-align: left; } .side-open .icon:last-child { transition: transform var(--t-fast) var(--ease-out); } .side-open[aria-expanded="true"] .icon:last-child { transform: rotate(180deg); }
+  .side-open { display: flex; }
   .fields { grid-template-columns: minmax(0, 1fr); }
   .page, .shell__main { padding: var(--s4); }
   .header__tools .tool-btn--opt { display: none; }
@@ -697,3 +697,39 @@ table.data--compact th, table.data--compact td { padding-top: 2px; padding-botto
 .help { margin-bottom: var(--s2); padding: 0 var(--s4); } .help summary { display: flex; align-items: center; min-height: 48px; font-weight: 650; cursor: pointer; } .help summary::before { content: ""; flex: none; width: 8px; height: 8px; margin-right: var(--s3); border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--t-fast) var(--ease-out); } .help[open] summary::before { transform: rotate(45deg); } .help p { padding: 0 0 var(--s4) 20px; }
 .recents { margin-bottom: var(--s2); } .recents h2 { margin: var(--s2) 0; } .recents__row a { padding: var(--s1) 0; gap: var(--s1); } .page > .tabs { margin-top: var(--s2); }
 .rows .has-copies { display: flex; flex-wrap: nowrap; } .rows .has-copies > a { width: auto; }
+/* ---------- the assistant: docked on the right, floating, or a bar at the bottom ---------- */
+:root { --aide-w: 360px; }
+.aide { position: fixed; top: var(--header-h); right: 0; bottom: 0; left: 0; z-index: 35; overflow: hidden; pointer-events: none; } .aide[hidden] { display: none; }
+.aide__panel { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; width: min(var(--aide-w), 100%); height: 100%; border: 1px solid transparent; border-left-color: var(--border); background: var(--surface); color: var(--text); pointer-events: auto; transition: height var(--t-med) var(--ease-out), border-radius var(--t-med) var(--ease-out), box-shadow var(--t-med) var(--ease-out); }
+.aide[data-mode="floating"] .aide__panel { width: min(var(--aide-w), 100% - 24px); height: min(600px, 100% - 24px); border-color: var(--border-strong); border-radius: 14px; box-shadow: var(--shadow); } .aide[data-dragging] .aide__panel { box-shadow: 0 18px 48px rgba(10, 12, 16, .34); }
+.aide__head { flex: none; display: flex; align-items: center; gap: var(--s1); min-height: 48px; padding: 0 var(--s2) 0 var(--s1); border-bottom: 1px solid var(--border); touch-action: none; user-select: none; cursor: grab; } .aide[data-dragging], .aide[data-dragging] * { cursor: grabbing !important; }
+.aide__head h2 { flex: 1; min-width: 0; font-size: var(--fs-base); } .aide__logo { width: 22px; height: 22px; margin-right: var(--s1); } .aide__tools { display: flex; }
+.aide__btn { display: grid; place-items: center; flex: none; width: 32px; height: 36px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); cursor: pointer; } .aide__btn:hover { background: var(--surface-2); color: var(--text); } .aide__grip { width: 24px; cursor: grab; }
+.aide__grip .icon { stroke-width: 3; }
+.aide[data-mode="docked"] [data-key="docked"], .aide[data-mode="floating"] [data-key="floating"], .aide[data-mode="bar"] [data-key="bar"], .aide:not([data-mode="bar"]) [data-act="aide-last"], .aide:not([data-talk]) [data-act="aide-last"], .aide:not([data-talk]) [data-act="aide-new"] { display: none; }
+.aide__log { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); overflow-y: auto; overscroll-behavior: contain; } .aide__log .chat__turn { flex: none; max-width: 100%; padding: var(--s2) var(--s3); background: var(--surface-2); font-size: var(--fs-sm); } .aide__log .chat__turn--user { max-width: 90%; background: var(--accent-soft); } .aide__log .rich pre { overflow-x: auto; }
+.aide__of { display: block; font-size: 12px; color: var(--text-muted); } .aide__start { display: grid; justify-items: start; gap: var(--s2); } .aide__start p { margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--text-muted); } .aide__start .chip { height: auto; min-height: 36px; padding: 6px var(--s3); text-align: left; white-space: normal; }
+.aide__ask { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); } #aide-about { flex: 1 1 100%; min-width: 0; display: flex; } #aide-about:empty { display: none; }
+.aide__about { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0 var(--s2); border: 1px dashed var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; } .aide__about span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .aide__about[aria-pressed="true"] { border-style: solid; background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.aide__ask textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 160px; padding: 9px var(--s3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: 20px; resize: none; field-sizing: content; } .aide__ask .btn { width: 40px; min-height: 40px; }
+.header [data-act="aide"][aria-pressed="true"] { background: var(--header-hover); color: var(--header-text); }
+/* Where it lands when it is let go. */
+.aide__to { position: absolute; border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 10%, transparent); opacity: 0; transition: opacity var(--t-fast) var(--ease-out); } .aide__to--side { top: 8px; right: 8px; bottom: 8px; width: calc(var(--aide-w) - 16px); } .aide__to--bar { left: 50%; bottom: 12px; width: min(720px, 100% - 24px); height: 60px; transform: translateX(-50%); } .aide[data-near="side"] .aide__to--side, .aide[data-near="bar"] .aide__to--bar { opacity: 1; }
+/* The bar: the grip, the question and the buttons in one line, the last answer above them. */
+.aide[data-mode="bar"] .aide__panel { top: auto; right: 0; bottom: 12px; left: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; width: min(720px, 100% - 24px); height: auto; margin: 0 auto; border-color: var(--border-strong); border-radius: 16px; box-shadow: var(--shadow); transition: none; animation: pop var(--t-med) var(--ease-out); }
+.aide[data-mode="bar"] .aide__head { display: contents; } .aide[data-mode="bar"] :is(.aide__head h2, .aide__logo) { display: none; }
+.aide[data-mode="bar"] .aide__grip { grid-area: 2 / 1; height: 48px; margin-left: var(--s1); touch-action: none; } .aide[data-mode="bar"] .aide__tools { grid-area: 2 / 3; padding-right: var(--s2); } .aide[data-mode="bar"] .aide__ask { grid-area: 2 / 2; flex-wrap: nowrap; align-items: center; padding: var(--s2); border: 0; } .aide[data-mode="bar"] #aide-about { flex: 0 1 auto; max-width: 34%; }
+.aide[data-mode="bar"] .aide__log { grid-area: 1 / 1 / 2 / 4; max-height: calc(52 * var(--vh)); border-bottom: 1px solid var(--border); } .aide[data-mode="bar"]:is([data-short], :not([data-talk])) .aide__log, .aide[data-mode="bar"] .chat__turn:not(:nth-last-child(-n+2)) { display: none; } .aide[data-mode="bar"]:not([data-short]) [data-act="aide-last"] .icon { transform: rotate(180deg); }
+@media (min-width: 1101px) { html:has(.shell:not(.is-collapsed) > .sidebar) :is(.aide[data-mode="bar"] .aide__panel, .aide__to--bar) { left: calc(var(--sidebar-w) + 24px); right: 12px; width: auto; max-width: 720px; margin: 0 auto; transform: none; } }
+[data-aide="bar"] #app main { padding-bottom: 84px; } [data-aide="bar"] .bulkbar { bottom: 84px; }
+/* Docked, it takes its room from the page. The rest then follows the rules of a window that is narrower by as much. */
+@media (min-width: 1280px) { [data-aide="docked"] #app > :not(.header, .mobile-nav) { margin-right: var(--aide-w); } }
+@media (max-width: 1279px) { .aide[data-mode="docked"] .aide__panel { box-shadow: var(--shadow); } }
+@media (min-width: 1280px) and (max-width: 1750px) { [data-aide="docked"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-aide="docked"] .record { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 1280px) and (max-width: 1530px) {
+  [data-aide="docked"] :is(.grid, .fields, .shell, .shell.is-collapsed, .ide--help) { grid-template-columns: minmax(0, 1fr); } [data-aide="docked"] .block--two { grid-column: auto; } [data-aide="docked"] .ide__help { height: auto; min-height: 320px; max-height: 560px; }
+  [data-aide="docked"] .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); } [data-aide="docked"] :is(.sidebar, .btn.pane-toggle) { display: none; } [data-aide="docked"] .shell { align-content: start; } [data-aide="docked"] .shell.is-open .sidebar { display: block; } [data-aide="docked"] .side-open { display: flex; } [data-aide="docked"] :is(.page, .shell__main) { padding: var(--s4); }
+}
+/* On a phone it is a sheet: nothing to drag, nothing beside it. */
+@media (max-width: 760px) { .aide .aide__panel { inset: 0 !important; width: 100% !important; height: 100% !important; display: flex !important; margin: 0 !important; border: 0; border-radius: 0 !important; transform: none !important; } .aide__panel .aide__head { display: flex !important; cursor: default; touch-action: auto; } .aide__panel :is(.aide__grip, [data-act="aide-to"], [data-act="aide-last"]) { display: none !important; } .aide__panel .aide__log { display: flex !important; max-height: none !important; } .aide__panel .chat__turn { display: block !important; } .aide__panel :is(.aide__logo, .aide__head h2) { display: block !important; } .aide__head { padding-left: var(--s3); } .aide__btn { width: 44px; height: 44px; } .aide__panel .aide__ask { flex-wrap: wrap !important; border-top: 1px solid var(--border) !important; } .aide__ask textarea { font-size: 16px; } #aide-about { max-width: 100% !important; flex-basis: 100% !important; } }
+@media print { .aide { display: none; } [data-aide] #app > * { margin-right: 0 !important; } }

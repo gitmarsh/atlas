@@ -68,7 +68,8 @@
     }
     var view = dispatch(p);
     if (A.beforeRender) A.beforeRender();
-    var ae = document.activeElement, fid = ae && ae.id, pos = null, key = A.focusKey(ae);
+    var ae = document.activeElement; if (ae && ae.closest && ae.closest('#aide')) ae = null; /* the assistant is not drawn anew */
+    var fid = ae && ae.id, pos = null, key = A.focusKey(ae);
     try { pos = ae && ae.selectionStart; } catch (e) {}
     document.documentElement.setAttribute('data-theme', A.db.prefs.theme);
     root.innerHTML = (view.bare ? '' : V.header(view.nav)) + (/<main/.test(view.html) ? view.html.replace('<main', '<main id="main" tabindex="-1"') : '<main id="main" tabindex="-1">' + view.html + '</main>');
@@ -264,7 +265,7 @@
   function shortcuts() {
     var row = function (k, t) { return '<div class="fields__row fields__row--full" style="grid-template-columns:140px 1fr;padding:8px 0"><dt>' + k + '</dt><dd>' + t + '</dd></div>'; };
     A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
-      row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
+      row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + (A.db.assistant ? row('<span class="kbd">SHIFT</span> <span class="kbd">A</span>', 'Open or close the assistant') : '') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
   }
   function bulk(tableId, act) {
     var ids = A.selected(tableId), db = A.db, st = A.tstate(tableId);
@@ -440,6 +441,7 @@
     if (e.key === '/' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); shortcuts(); return; }
     if (typing) return;
     if (e.key === '/') { e.preventDefault(); var q = document.getElementById('hq'); if (q) q.focus(); }
+    else if (e.key === 'A' && e.shiftKey && A.aide && A.db.assistant) { e.preventDefault(); A.aide.toggle(); }
     else if (e.key === 'F' && e.shiftKey && CUR) { e.preventDefault(); favorite(CUR.type, CUR.id); }
   }
   function onFocusIn(e) { if (e.target.id === 'hq') openSearch(); }

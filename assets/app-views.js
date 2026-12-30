@@ -77,7 +77,7 @@
         A.menu('exp', icon('calendar'), 'class="tool-btn tool-btn--opt" aria-label="Overdue and expiring soon"', '<h3>Overdue and expiring soon</h3>' + (exp || '<p class="menu__empty">Nothing expires in the next 30 days</p>')) +
         (!A.isAdmin() ? '' : A.menu('integ', icon('plug'), 'class="tool-btn tool-btn--opt" aria-label="Active Integrations"', '<h3>Active Integrations</h3>' +
           db.integrations.map(function (i) { return '<div class="menu__item">' + (i.provider && A.providerLogo ? A.providerLogo(i.provider, true) : '') + '<span class="grow">' + link('#/admin/integrations', i.name) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="demo" data-what="Refreshing an integration" aria-label="Refresh ' + esc(i.name) + '">' + icon('redo', 'icon--sm') + '</button></div>'; }).join('') || '<p class="menu__empty">No provider is connected</p>')) +
-        (A.remote && db.assistant ? '<a class="tool-btn" href="#/assistant" aria-label="Assistant">' + icon('sparkle') + '</a>' : '') +
+        (A.remote && db.assistant ? '<button type="button" class="tool-btn" data-act="aide" aria-label="Assistant" title="Assistant">' + icon('sparkle') + '</button>' : '') +
         (A.remote && db.settings.sharing !== false ? '<button type="button" class="tool-btn tool-btn--opt" data-act="note-new" aria-label="New secure note">' + icon('send') + '</button>' : '') +
         local('<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="Secure notes" aria-label="New secure note">' + icon('send') + '</button>' +
         '<button type="button" class="tool-btn tool-btn--opt" data-act="demo" data-what="The AI assistant" aria-label="AI assistant">' + icon('sparkle') + 'AI</button>') +

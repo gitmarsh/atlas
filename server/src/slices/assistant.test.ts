@@ -71,6 +71,21 @@ describe('the assistant', () => {
     expect((await ask('x')).json().text).toBe('The model declined to answer this question.');
   });
 
+  it('knows which record is open, and names none that is not theirs to see', async () => {
+    await put(t, '/api/admin/ai', { provider: 'anthropic', key: 'sk-ant-xyz' });
+    const w = (await get(t, '/api/workspace')).json(), nas = w.assets.find((a: { layout: string }) => a.layout === 'nas'), done = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Yes.' }] };
+    const seen = provider(done, done, done, done), turns = [{ role: 'user', text: 'Is it covered?' }], sent = (i: number) => seen[i]!.body.messages[0].content as string;
+    await post(t, '/api/assistant', { turns, page: { type: 'asset', id: nas.id } });
+    expect(sent(0)).toMatch(/^Is it covered\?\n\n\(Open in Atlas while asking: asset /);
+    expect(sent(0)).toContain(`${nas.id}: ${nas.name} [`);
+    await post(t, '/api/assistant', { turns, page: { type: 'company', id: 'exampleco' } });
+    expect(sent(1)).toContain('client exampleco: ExampleCo');
+    await post(t, '/api/assistant', { turns, page: { type: 'users', id: 'x' } });
+    const tech = t.addUser('tech@ariat.local');
+    expect((await t.as(tech, { method: 'POST', url: '/api/assistant', payload: { turns, page: { type: 'password', id: w.passwords[0].id } } })).statusCode).toBe(200);
+    expect([sent(2), sent(3)]).toEqual(['Is it covered?', 'Is it covered?']);
+  });
+
   it('works with a compatible service, without a key if it needs none', async () => {
     await put(t, '/api/admin/ai', { provider: 'openai', baseUrl: 'http://ollama.lan:11434/v1', model: 'qwen3' });
     const seen = provider({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list', arguments: '{"type":"client"}' } }, { id: 'c2', type: 'function', function: { name: 'list', arguments: '{broken' } }] } }] }, { choices: [{ message: { role: 'assistant', content: 'One client.' } }] });
