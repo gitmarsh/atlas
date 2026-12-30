@@ -14,6 +14,7 @@ function answers(routes: Record<string, unknown>) {
   vi.stubGlobal('fetch', async (u: URL | string) => {
     const url = new URL(String(u)); seen.push(url.pathname + url.search);
     const a = /\/token$/.test(url.pathname) ? { access_token: 't' } : routes[url.pathname];
+    if (a instanceof Response) return a.clone();
     return new Response(JSON.stringify(typeof a === 'function' ? a(url.searchParams) : a ?? { message: 'no such page' }), { status: a === undefined ? 404 : 200 });
   });
   return seen;
@@ -53,6 +54,30 @@ it('Meraki: devices land in the layout of their kind, and one organization is ma
   const later = await r.again();
   expect(later.run).toMatchObject({ status: 'ok', note: expect.stringContaining('device availability unavailable') });
   expect(later.assets.find((a) => a.name === 'Lobby')!['Meraki status']).toBe('Removed from Meraki');
+});
+
+const refused = (status: number, ...errors: string[]) => new Response(JSON.stringify({ errors }), { status });
+it('Meraki: says why it was refused, and where to allow the address of the server', async () => {
+  answers({ '/api/v1/organizations': refused(403, 'Your client IP address is not within an approved subnet for organization.') });
+  const { id } = await call('POST', '/api/admin/integrations', { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' }), why = /^Provider answered 403: Your client IP address is not within an approved subnet for organization\. Allow the public address .* in Meraki, under Organization › Settings$/;
+  expect((await call('POST', `/api/admin/integrations/${id}/test`, {})).message).toMatch(why);
+  expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).runs[0]).toMatchObject({ status: 'error', error: expect.stringMatching(why) });
+});
+it('Meraki: one organization that refuses does not stop the others, and its devices stay as they are', async () => {
+  const org = (id: string, serial: string) => ({ [`/api/v1/organizations/${id}/networks`]: [{ id: `N-${id}`, name: `Site ${id}` }], [`/api/v1/organizations/${id}/devices`]: [{ serial, name: `FW-${id}`, model: 'MX68', networkId: `N-${id}`, productType: 'appliance' }] });
+  const routes: Rec = { '/api/v1/organizations': [{ id: 'o1', name: 'Acme' }, { id: 'o2', name: 'Globex' }], ...org('o1', 'Q1'), ...org('o2', 'Q2') };
+  answers(routes);
+  const r = await run('meraki', { apiKey: 'k' }), state = (list: Rec[]) => list.map((a) => [a.name, a['Meraki status']]);
+  expect(state(r.assets)).toEqual([['FW-o1', 'Active'], ['FW-o2', 'Active']]);
+  routes['/api/v1/organizations/o2/networks'] = refused(403, 'Your client IP address is not within an approved subnet for organization.');
+  let later = await r.again();
+  expect(later.run).toMatchObject({ status: 'ok', note: expect.stringContaining('Globex was left out (Provider answered 403: Your client IP') });
+  expect(state(later.assets)).toEqual([['FW-o1', 'Active'], ['FW-o2', 'Active']]);
+  // Refused by all of them: that is a failure.
+  routes['/api/v1/organizations/o1/networks'] = refused(403, 'no');
+  later = await r.again();
+  expect(later.run).toMatchObject({ status: 'error', error: expect.stringContaining('Provider answered 403') });
+  expect(state(later.assets)).toEqual([['FW-o1', 'Active'], ['FW-o2', 'Active']]);
 });
 
 it('Datto: an appliance carries its machines, trouble first', async () => {

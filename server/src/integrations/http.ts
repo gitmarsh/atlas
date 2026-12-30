@@ -56,6 +56,9 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
 
 function describe(status: number, answer: unknown): string {
   const body = Array.isArray(answer) ? (answer[0] as unknown) : answer;
+  // Meraki: { "errors": ["...", "..."] }
+  const errors = (body as { errors?: unknown } | null)?.errors, list = Array.isArray(errors) ? errors.map((e) => (typeof e === 'string' ? e : (e as { message?: string } | null)?.message ?? '')).filter(Boolean).slice(0, 3).join(' ').slice(0, 300) : '';
+  if (list) return `Provider answered ${status}: ${list}`;
   const detail = typeof body === 'object' && body
     ? ((body as { error?: { message?: string; code?: string } }).error?.message ?? (body as { message?: string }).message ?? (body as { error_description?: string }).error_description ?? (body as { error?: string }).error ?? (body as { resultCode?: string }).resultCode ?? (body as { Results?: string }).Results)
     : typeof body === 'string' ? body.slice(0, 120) : '';
