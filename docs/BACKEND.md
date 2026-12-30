@@ -460,6 +460,23 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Secrets** (`lib/script-secrets.ts`): what looks like a password, key or token is pointed out, and replaced by a stand-in before a script goes
   to the provider, to the assistant's look-ups or through MCP. It goes back into the script that comes from the assistant. This is a guess, not a guarantee.
 
+### Parameters and filling in (migration 136)
+
+- `scripts.folder` became `category` (choices: the list `list-script-category`, any other word works too). Labels are those of every record.
+- `scripts.params` is a JSON list `{name, label, type, required, options, source}`. `source` says where a value comes from (`lib/sources.ts`): `text`, a field of the `client`, an `asset`, a `network`, or a `password` (password, user name, address, one-time code), by `id` or by `name` at whichever client it is used for. A secret can only be referred to. A copy or move to another client turns ids into names, so nothing points back.
+- `POST /api/scripts/:id/fill {companyId, values, reveal}` returns the script with its values and the command that starts it. Without `reveal` secrets are dots and nothing is logged. With it, each secret is written to the activity log like opening it, and the choices (never secrets) are kept in `fill_choices` for next time. Password access is checked for the person who asks.
+- `lib/insert.ts` puts a value where `{{Name}}` stands. It reads the script to know whether the place is code, inside quotes, a here-document and so on, writes the value the way that place needs, and refuses places where none is safe. `insert.test.ts` runs the results through real Bash and Python. A parameter that is not in the text goes on the command line (`param()`, argparse) or before it (Bash variables).
+
+## AI library (migration 136)
+
+- `ai_assets` holds every kind: `prompt`, `skill`, `plugin`, `config`, `model`, `connection`, `agent`. `data` is what only one kind has (`ai/kinds.ts` checks it), `body` the text. Without a client it is in the library. History is in `ai_versions`, the 30 newest.
+- An agent has a model, effort, tools, and `uses`: ids of skills, prompts, connections, plugins, configs and scripts, from the library or the same client. A plugin has `uses` and files.
+- `ai/bundle.ts` writes the files for Claude Code (`.claude/agents`, `.claude/skills`, `.mcp.json`, plugin folder) and Codex (`.codex/agents/*.toml`, `.agents/skills`, `.codex/config.toml`). Secrets are never in them: a variable stands for each, and `POST /api/ai/:id/keys` gives the values to people with password access, logged.
+- `ai/import.ts` reads SKILL.md folders, plugins, agent files, `.mcp.json`, Codex agents and ZIP files (`lib/zip.ts`, limits on size and paths). Nothing is run. Secrets found in connections are left out.
+- `POST /api/ai/:id/try` talks as the agent with the provider of Atlas. It has only the look-up tools. Its model is used when the provider fits.
+- MCP: `prompts/list` and `prompts/get` offer the active prompts; `search` and `read` know the type `ai`.
+- On the page: `app-code.js` (editor and assistant, shared with scripts), `app-fill.js` (parameters, filling in, choosing sources and files), `app-ai.js`.
+
 ## In and out (migrations 126 to 129)
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,

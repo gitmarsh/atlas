@@ -101,7 +101,7 @@
   function paramForm(s, i) {
     var n = i == null, p = n ? { type: 'text', options: [], source: null } : s.params[i], guard = function (t) { return t === 'secret' || t === 'login'; }, text = C.on() === s.id;
     var types = s.kind ? TYPES.filter(function (t) { return !guard(t[0]); }) : TYPES;
-    A.modal({ title: n ? 'New ' + (s.kind ? 'blank' : 'parameter') : p.name, submit: n ? 'Add' : 'Save', extra: n ? null : { label: 'Delete', run: function () { saveParams(s, s.params.filter(function (x, j) { return j !== i; }), 'Deleted ' + p.name); } },
+    A.modal({ cols: 2, title: n ? 'New ' + (s.kind ? 'blank' : 'parameter') : p.name, submit: n ? 'Add' : 'Save', extra: n ? null : { label: 'Delete', run: function () { saveParams(s, s.params.filter(function (x, j) { return j !== i; }), 'Deleted ' + p.name); } },
       body: A.field('Name in the ' + (s.kind ? 'text' : 'script'), 'name', p.name, { required: true }) + A.field('What it is, for people', 'label', p.label) + '<label class="field"><span>Kind</span><select name="type" data-act="par-type">' + types.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === p.type ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></label>' +
         '<label class="field" id="par-options"' + (p.type === 'choice' ? '' : ' hidden') + '><span>Choices, separated by commas</span><input type="text" name="options" value="' + esc(p.options.join(', ')) + '"></label>' + box('par', p.source, { company: s.company, guard: guard(p.type), only: s.kind ? ['text', 'client', 'asset', 'network'] : null }) +
         '<label class="check"><input type="checkbox" name="required"' + (p.required ? ' checked' : '') + '>Required</label>' + (n && text ? '<label class="check"><input type="checkbox" name="insert" checked>Put {{Name}} where the cursor is</label>' : '') +
@@ -151,7 +151,7 @@
   A.fillIn = function (s) {
     var clients = A.db.companies.filter(function (c) { return !c.archived; }), last = UI.fillFor && A.company(UI.fillFor) ? UI.fillFor : '';
     F = { s: s, cid: s.company || last, values: {}, open: {}, res: null };
-    A.modal({ title: (s.kind ? 'Use “' : 'Fill in “') + s.name + '”', wide: true, cancel: 'Close', body: (C.dirty(s.id) ? '<div class="banner banner--warn">' + icon('alert') + '<div class="grow">Your unsaved changes are not in it. Save them first.</div></div>' : '') +
+    A.modal({ title: (s.kind ? 'Use “' : 'Fill in “') + s.name + '”', wide: true, cancel: 'Close', body: (C.dirty(s.id) ? '<div class="banner banner--warn">' + icon('alert') + '<div class="grow">Your unsaved changes are not in it. ' + btn('Save them', 'fill-save', '', 'check', 'btn--sm') + '</div></div>' : '') +
       (s.company ? '' : '<label class="field"><span>' + W('For which client') + '</span><select data-act="fill-client"><option value="">' + W('No client') + '</option>' + clients.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === F.cid ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>') +
       '<ul class="fills" id="fill-list"><li class="muted">Looking it up…</li></ul><div class="btn-group fill__do" id="fill-do"></div><div id="fill-out"></div>' });
     askFill(true);
@@ -207,6 +207,7 @@
       case 'fill-open': F.open[key] = true; drawFill(true); var b = D.querySelector('.src[data-key="fill-' + key + '"] select'); if (b) b.focus(); return;
       case 'fill-take': F.values[key] = A.sourceRead('fill-' + key) || { from: 'text', text: '' }; delete F.open[key]; askFill(true); return;
       case 'fill-go': use(key); return;
+      case 'fill-save': var note = el.closest('.banner'), saving = C.save(); if (saving) saving.then(function () { if (F && !C.dirty(F.s.id)) { F.s = C.find(F.s.id); note.remove(); askFill(true); } }); return;
     }
     return click0 && click0(act, el, e);
   };

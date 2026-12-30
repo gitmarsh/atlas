@@ -89,7 +89,7 @@ export function find(db: DB, user: SessionUser, s: Source, companyId: string | n
     return { value: value || miss(`“${p.name}” has no ${part.toLowerCase()} yet`), secret, from, record, ...(s.part === 'password' ? { user: p.username } : {}) };
   }
   const a = pick<Named & { layout_id: string }>(db, user, 'assets', 'asset', s, companyId, s.layout ? ' AND layout_id = ?' : '', s.layout ? [s.layout] : []);
-  if (!s.field) return { value: a.name, secret: false, from: a.name };
+  if (!s.field) return { value: a.name, secret: false, from: `${a.name} · Name` };
   const row = assetFields(db, a.id, a.layout_id).find((f) => String(f.l ?? '').toLowerCase() === s.field.toLowerCase()), from = `${a.name} · ${s.field}`;
   if (!row) return miss(`“${a.name}” has no field “${s.field}”`);
   if (row.t === 'secret') {
@@ -136,7 +136,7 @@ export function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof
       if (found.secret) used.push(found as Found);
       const on = /^(true|yes|on|1)$/i.test(found.value);
       values.set(p.name.toLowerCase(), { text: secret && !b.reveal ? HIDDEN : p.type === 'switch' ? String(on) : p.type === 'number' ? found.value.trim() : found.value, type: p.type === 'number' || p.type === 'switch' || p.type === 'login' ? p.type : 'text', ...(found.user ? { user: found.user } : {}) });
-      if (source && !(source.from === 'text' && secret)) keep[p.name] = source;
+      if (source && !(source.from === 'text' && (secret || SECRET_NAME.test(p.name)))) keep[p.name] = source;
       return { ...row, secret, from: found.from, shown: secret ? HIDDEN : p.type === 'switch' ? (on ? 'Yes' : 'No') : found.value };
     } catch (e) { if (e instanceof NotFound) return { ...row, error: e.message }; throw e; }
   });

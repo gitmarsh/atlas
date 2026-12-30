@@ -18,7 +18,7 @@ const says = (db: DB, s: Source | null): string => {
   if (!s) return 'not chosen yet';
   const named = (table: string, x: { id?: string; name?: string }) => (x.id ? one<{ name: string }>(db, `SELECT name FROM ${table} WHERE id = ?`, x.id)?.name : x.name) ?? 'gone';
   switch (s.from) {
-    case 'password': return `password “${named('passwords', s)}”, ${PASSWORD_PARTS[s.part].toLowerCase()}`;
+    case 'password': return `“${named('passwords', s)}” under Passwords${s.part === 'password' ? '' : `, ${PASSWORD_PARTS[s.part].toLowerCase()}`}`;
     case 'client': return `the client’s ${CLIENT_FIELDS[s.field].toLowerCase()}`;
     case 'asset': return `asset “${named('assets', s)}”${s.field ? `, ${s.field}` : ''}`;
     case 'network': return `network “${named('networks', s)}”, ${NETWORK_FIELDS[s.field].toLowerCase()}`;

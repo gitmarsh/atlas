@@ -50,7 +50,7 @@ it('writes an agent for Claude Code, without a secret in it', async () => {
   expect(file(b, '.claude/skills/triage-a-ticket/SKILL.md')).toBe('---\nname: triage-a-ticket\ndescription: "Use when a ticket: arrives"\n---\n\n# Triage\nRead it.\n');
   expect(file(b, '.claude/skills/greet/SKILL.md')).toBe('---\nname: greet\ndescription: Greet\ndisable-model-invocation: true\narguments: [Reader]\nargument-hint: "[Reader]"\n---\n\nGreet $Reader for \\$5, {{other}}\n');
   expect(JSON.parse(file(b, '.mcp.json'))).toEqual({ mcpServers: { tickets: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer ${TICKETS_AUTHORIZATION}', 'X-Region': 'us', 'X-Key': '${TICKETS_X_KEY}' } }, files: { type: 'stdio', command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: '${FILES_TOKEN}', LEVEL: 'info' } } } });
-  expect(file(b, 'README.md')).toContain('`FILES_TOKEN`: password “Ticket key”, password'); expect(JSON.stringify(b)).not.toContain('tk-777');
+  expect(file(b, 'README.md')).toContain('`FILES_TOKEN`: “Ticket key” under Passwords'); expect(JSON.stringify(b)).not.toContain('tk-777');
   const z = await get(t, `/api/ai/${w.agent.id}/download`), files = unzip(z.rawPayload);
   expect(z.headers['content-disposition']).toContain('service-desk-claude.zip'); expect(files.find((f) => f.path === 'scripts/Disks.ps1')!.bytes.toString('utf8')).toBe('\uFEFFGet-Volume');
   // Another program reads the archive too.

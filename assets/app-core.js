@@ -323,7 +323,7 @@
       (opts.again && App.remote ? App.againButton : '') + (opts.onSubmit ? '<button type="submit" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '">' + esc(opts.submit || 'Save') + '</button>' : '') + '</footer></form></div>';
     /* A long form uses the width of the window: two columns from five fields on, three from thirteen on. */
     var many = root.querySelectorAll('.modal__body > .field').length;
-    if (many > 4) root.firstChild.firstChild.classList.add('modal--form', many > 12 ? 'modal--form3' : 'modal--form2');
+    if (many > 4 || opts.cols) root.firstChild.firstChild.classList.add('modal--form', many > 12 ? 'modal--form3' : 'modal--form2');
     /* In a dialog that deletes, a stray Enter does nothing: Cancel has the focus. */
     var first = root.querySelector('[autofocus]') || (opts.danger && !root.querySelector('.modal__body input') ? root.querySelector('.modal__foot [data-act="modal-close"]') : root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]'));
     if (first) first.focus();

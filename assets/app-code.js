@@ -104,10 +104,12 @@
   var signed0 = A.setSignedIn;
   A.setSignedIn = function (yes) { if (!yes) { work = {}; node = on = null; } return signed0.apply(this, arguments); };
 
+  /* Sentences wrap, code does not. Wrapped lines have no numbers beside them. */
+  function prose(s) { return syntax(s) === 'markdown'; }
   function field() { return node && node.querySelector('textarea'); }
   function build(s) {
-    node = D.createElement('div'); node.className = 'code'; on = s.id;
-    node.innerHTML = '<div class="code__nums" aria-hidden="true"></div><div class="code__in"><pre class="code__paint" aria-hidden="true"></pre><textarea id="code" class="code__text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="' + (s.kind ? 'Text' : 'Script') + '" aria-describedby="code-keys"></textarea></div>';
+    node = D.createElement('div'); node.className = 'code' + (prose(s) ? ' code--wrap' : ''); node.setAttribute('data-syntax', syntax(s)); on = s.id;
+    node.innerHTML = '<div class="code__nums" aria-hidden="true"></div><div class="code__in"><pre class="code__paint" aria-hidden="true"></pre><textarea id="code" class="code__text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="' + (prose(s) ? 'soft' : 'off') + '" aria-label="' + (s.kind ? 'Text' : 'Script') + '" aria-describedby="code-keys"></textarea></div>';
     var t = field(); t.value = w(s).body;
     t.addEventListener('input', function () { if (!work[on]) return; work[on].body = t.value; paint(); status(); });
     t.addEventListener('keydown', keys);
@@ -181,7 +183,7 @@
   };
   A.afterRender = function () {
     var slot = D.getElementById('code-slot'), s = slot && find(slot.getAttribute('data-id')); if (!s) return;
-    if (!node || on !== s.id) { build(s); had = null; }
+    if (!node || on !== s.id || node.getAttribute('data-syntax') !== syntax(s)) { build(s); had = null; }
     slot.appendChild(node); paint();
     if (had) { node.scrollTop = had.y; node.scrollLeft = had.x; if (had.focus) { var t = field(); t.focus({ preventScroll: true }); t.setSelectionRange(had.a, had.b); } }
     status(); helpDown();

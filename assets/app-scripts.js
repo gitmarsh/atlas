@@ -8,11 +8,11 @@
   /* ================= the page of a script ================= */
   V.script = function (id) {
     var s = A.find(all(), id); if (!s) return H.notFound('Script');
-    var c = s.company ? A.company(s.company) : null, crumbs = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts', '#/c/' + c.id + '/scripts'], [s.name]] : [['Global', '#/global'], ['Scripts', '#/global/scripts'], [s.name]], labels = A.labelChips('script', id);
+    var c = s.company ? A.company(s.company) : null, crumbs = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts', '#/c/' + c.id + '/scripts'], [s.name]] : [['Global', '#/global'], ['Scripts', '#/global/scripts'], [s.name]];
     var main = H.crumbs(crumbs) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('adm:scripts') + '</span><h1>' + esc(s.name) + '</h1></div><div class="btn-group">' +
       C.bar(s) + btn(c || !s.params.length ? 'Fill in' : W('Fill in for a client'), 'fill-in', R(s) + (s.params.length ? '' : ' hidden'), 'sync') + btn('Details', 'scr-edit', R(s), 'edit') + btn('History' + (s.versions ? ' (' + s.versions + ')' : ''), 'scr-past', R(s), 'clock') +
       '<a class="btn" href="/api/scripts/' + enc(id) + '/download" download>' + icon('download', 'icon--sm') + 'Download</a>' + (c ? '' : btn(W('Give to a client'), 'scr-give', R(s), 'copy')) + H.recordButtons('script', id, { edit: false }) + '</div></div>' +
-      '<p class="tagline"><span class="pill">' + lang(s.language) + '</span>' + (s.category ? '<span class="pill">' + icon('folder', 'icon--sm') + esc(s.category) + '</span>' : '') + labels + '</p>' +
+      '<p class="tagline"><span class="pill">' + lang(s.language) + '</span>' + (s.category ? '<span class="pill">' + icon('folder', 'icon--sm') + esc(s.category) + '</span>' : '') + '</p>' +
       (s.description ? '<p class="page-desc">' + esc(s.description) + '</p>' : '') + H.flagBanners('script', id) + C.notices(s) + A.paramStrip(s) + C.ide(s) + '<div class="measure" style="margin-top:16px">' + A.filesGroup('script', id) + '</div>';
     return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : H.globalSidebar('scripts'), main), cur: { type: 'script', id: id } };
   };
