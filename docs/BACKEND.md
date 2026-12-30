@@ -294,11 +294,19 @@ single LAN of a site without VLANs, and static routes of /16 and smaller. It is 
 
 `doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,
 `doc-records.ts` the Atlas side, `doc-merge.ts` decides. Knowledge base articles are articles (global ones in the Knowledge Base),
-organization documents are assets of a layout made per template. It is the sync `docs`, which runs only when `config.docs` is set.
+organization documents are assets, where `doc-mapping.ts` says. It is the sync `docs`, which runs only when `config.docs` is set.
 
 - **Direction** (`config.docs`): `in`: NinjaOne is right, and copies answer 409 to edits. `out`: Atlas is right, and changes made
-  there are put back; documents are created only in layouts that came from a template. `both`: a three-way merge per value. With `out`, nothing
+  there are put back; documents are created only from a template's own layout, or a shared one that a single template goes to, and never from what another sync brought. `both`: a three-way merge per value. With `out`, nothing
   comes in: a field that is empty here and was never compared waits to be filled in, and what NinjaOne has in it stays.
+- **Mapping** (`doc-mapping.ts`, migration 148): Atlas goes by the name of the template (`suggest`) and of its fields (`pairFields`); what it has no layout
+  for gets one of its own in a fitting group. A person can decide instead (`GET/PUT …/:id/mapping`, table `doc_mappings`): layout or own list, each field to a
+  field, a new one or left out. `doc_layouts` holds what is in force (`chosen`, `own`, `device`, fields it `made`). When the two differ, the next sync moves the records
+  with everything on them (`DocLayouts.settle`), removes a layout or field that was only there for this, and drops `docsNew`, so sending is agreed on anew.
+- **On a machine** (`device`): a document goes onto the asset with the same name at the same client that another sync looks after, if there is exactly one (one
+  that is only listed as a guest or host does not count beside the one with the agent). `doc_links.guest` marks it: only its fields are copies, and it never renames, archives, moves
+  or brings back the machine. Its fields there are always new ones, in the section “NinjaOne documentation”. A record of its own is folded into the machine only when nobody added anything (`hasMore`).
+- **Passwords in ordinary text fields** (`looksSecret`, or ticked by a person) have the key `p:…`: encrypted here, `f:…` and plain text there. `veil` in `doc-sync.ts` translates at the provider.
 - **Templates** (`config.docsSkip`, ids): documents of these stay out, both ways; a new template comes along by itself. What came in before stays as an ordinary
   record (`doc_links.resting`), also when it goes away in NinjaOne, and is picked up again when the template is. `GET …/:id/templates` lists them with
   how many documents each has, and `writes`: whether the API app has the scope for writing (it only asks for a token).
@@ -604,6 +612,8 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
 - **Assistant panel** (`app-assistant.js`, moved by `app-dock.js`): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
   record) with a question; the server adds its name to that question only if the person may see it. The conversation is in memory, and in `sessionStorage` across a reload.
+- **Assistant and mapping** (`assistant/mapping.ts`): administrators' questions also get the tools `mapping` and `propose_mapping`. A proposal is checked like the real thing, returned as
+  `proposals`, and applied by the page with a click through the mapping route, so text inside records can never change anything. Not offered through MCP.
 - **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
   entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
 - **Import from another documentation system** (`import/documentation.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key

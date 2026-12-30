@@ -25,7 +25,7 @@ beforeEach(async () => {
     { id: 3, organizationId: 10, name: 'manual.pdf', isNinjaArticle: false, updateTime: 1 },
     { id: 4, organizationId: null, name: 'Naming rules', isNinjaArticle: true, updateTime: 1, content: { html: '<p>Global</p>' } },
   ];
-  templates = [{ id: 7, name: 'Firewall', description: 'One per site', archived: false, fields: [
+  templates = [{ id: 7, name: 'Edge box', description: 'One per site', archived: false, fields: [
     { uiElementType: 'TITLE', uiElementName: 'General', uiElementValue: 'General' }, field('model', 'TEXT', { label: 'Model' }), field('ha', 'CHECKBOX', { label: 'High availability' }),
     field('vendor', 'DROPDOWN', { label: 'Vendor', fieldContent: { values: [{ id: 'g1', name: 'Fortinet' }, { id: 'g2', name: 'Sophos' }] } }), field('ends', 'DATE', { label: 'License expires' }),
     field('notes', 'WYSIWYG', { label: 'Notes' }), field('admin', 'TEXT_ENCRYPTED', { label: 'Admin password' }), field('cost', 'MONETARY', { label: 'Cost' })] }, { id: 8, name: 'Never used', fields: [] }];
@@ -116,7 +116,7 @@ describe('documentation from NinjaOne', () => {
     expect(await article('Naming rules')).toMatchObject({ company: '' });
     expect((await articles()).length).toBe(2);
     expect([value(fw, 'Model'), value(fw, 'High availability'), value(fw, 'Vendor'), value(fw, 'License expires'), value(fw, 'Notes'), value(fw, 'Cost'), value(fw, 'Admin password')]).toEqual(['FG-60F', 'Yes', 'Fortinet', '2027-12-31', '<p>In rack 1</p>', '100', undefined]);
-    const layouts = (await call('GET', '/api/asset-layouts')).body.items as Rec[], layout = layouts.find((l) => l.name === 'Firewall')!;
+    const layouts = (await call('GET', '/api/asset-layouts')).body.items as Rec[], layout = layouts.find((l) => l.name === 'Edge box')!;
     expect(layout.fields.map((f: Rec) => [f.section, f.type, f.expiry])).toContainEqual(['General', 'date', true]);
     expect(layouts.some((l) => l.name === 'Never used')).toBe(false);
     // Nobody changes the copy here, but whether the client sees it in the portal is up to Atlas.
@@ -214,7 +214,7 @@ describe('documentation both ways', () => {
   });
 
   it('keeps trying a value that does not fit the type an admin gave the field, and leaves one that is there alone', async () => {
-    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Firewall') as Rec;
+    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Edge box') as Rec;
     const type = async (label: string, to: string) => { const l = await layout(); expect((await call('PUT', `/api/admin/asset-layouts/${l.id}`, { ...l, fields: l.fields.map((f: Rec) => (f.label === label ? { ...f, type: to } : f)) })).status).toBe(200); };
     const there = (name: string, v: unknown) => { docs[0]!.fields.find((f: Rec) => f.name === name).value = v; docs[0]!.documentUpdateTime = ++clock; };
     await type('Model', 'number'); there('cost', 200); expect(await sync()).toMatchObject({ status: 'ok' }); // "FG-60F" stays, though it is no number
@@ -235,7 +235,7 @@ describe('documentation both ways', () => {
     await set('both'); const before = JSON.stringify([kb, docs]);
     const p = (await call('POST', `/api/admin/integrations/${id}/preview`, {})).body;
     expect([p.here.added.length, p.there.added.map((x: Rec) => [x.name, x.client])]).toEqual([3, [['For all', 'Knowledge Base'], ['Offboarding', 'ExampleCo']]]);
-    expect([(await articles()).length, JSON.stringify([kb, docs]) === before, (await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Firewall')]).toEqual([2, true, false]);
+    expect([(await articles()).length, JSON.stringify([kb, docs]) === before, (await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Edge box')]).toEqual([2, true, false]);
     expect((await sync()).note).toContain('2 only in Atlas'); expect(kb.length).toBe(4);
     await set('both', { docsNew: true });
     expect((await sync()).note).toContain('2 created in NinjaOne');
@@ -288,7 +288,7 @@ describe('documentation both ways', () => {
   });
 
   it('adds a field a template gets later, but not one an admin took out', async () => {
-    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Firewall') as Rec, l = await layout();
+    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Edge box') as Rec, l = await layout();
     await call('PUT', `/api/admin/asset-layouts/${l.id}`, { name: l.name, icon: l.icon, fields: l.fields.filter((f: Rec) => f.label !== 'Cost') });
     templates[0]!.fields.push(field('fw', 'TEXT', { label: 'Firmware' })); docs[0]!.fields.push({ name: 'fw', value: '7.4' }); await sync();
     expect((await layout()).fields.map((f: Rec) => f.label)).toEqual(['Model', 'High availability', 'Vendor', 'License expires', 'Notes', 'Firmware']);
@@ -301,7 +301,7 @@ describe('choosing which templates come along', () => {
 
   it('lists the templates with how many documents each has, and whether the API app may write', async () => {
     second(); mayWrite = false;
-    expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body).toEqual({ writes: false, items: [{ id: '7', name: 'Firewall', documents: 1 }, { id: '8', name: 'Never used', documents: 1 }] });
+    expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body).toEqual({ writes: false, items: [{ id: '7', name: 'Edge box', documents: 1 }, { id: '8', name: 'Never used', documents: 1 }] });
     mayWrite = true; expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body.writes).toBe(true);
     expect(writes).toEqual([]);
   });

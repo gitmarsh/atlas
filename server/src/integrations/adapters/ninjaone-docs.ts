@@ -59,6 +59,12 @@ export async function templateList(ctx: ConnectContext, sources: string[]): Prom
   return templates.map((t) => ({ id: String(t.id), name: toTemplate(t).name, documents: count.get(String(t.id)) ?? 0 })).sort((a, b) => b.documents - a.documents || a.name.localeCompare(b.name));
 }
 
+/** The same with their fields, for deciding where each one goes. */
+export async function templatesWithFields(ctx: ConnectContext, sources: string[], secrets: boolean): Promise<(Template & { documents: number })[]> {
+  const not = templatesLeftOut(ctx.config), [all, count] = await Promise.all([liveTemplates(ctx), templateList(ctx, sources)]);
+  return all.filter((t) => !not.has(String(t.id))).map((t) => ({ ...toTemplate(t, secrets), documents: count.find((c) => c.id === String(t.id))?.documents ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 type User = (fresh?: boolean) => Promise<string>;
 /** `user`: the token of the person whose rights passwords are read with; null when they stay out. */
 export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provider {
@@ -128,8 +134,7 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
         if (not.has(String(d.documentTemplateId))) left.add(String(d.documentId)); else if (own.has(String(d.organizationId)) && choices.has(String(d.documentTemplateId))) found.push(toDocument(d));
       }
       await withSecrets(found.filter((f) => f.kind === 'document'), '/v2/organization/documents', { organizationIds: ids });
-      const used = new Set(found.map((f) => f.template));
-      return { found, files, left, templates: templates.map((t) => toTemplate(t, !!user)).filter((t) => used.has(t.id)) };
+      return { found, files, left, templates: templates.map((t) => toTemplate(t, !!user)) };
     },
     fixed: (r) => fixed.get(r.template ?? '') ?? new Set<string>(),
     part: (r) => (r.kind === 'article' ? null : new Set(['name', ...[...(choices.get(r.template ?? '')?.values() ?? [])].map((c) => `${isSecretType(c.type) ? 's' : 'f'}:${c.name}`)])),

@@ -10,8 +10,9 @@ export type Base = Record<string, [string, string]>;
 /** Links to pictures are signed anew with every answer, so what follows the "?" does not count. */
 const steady = (v: string) => v.replace(/(\bsrc="[^"?]*)\?[^"]*"/g, '$1"').replace(/\r\n/g, '\n');
 export const hash = (v: string) => (v === '' ? '' : fingerprint(steady(v)));
-/** Names of values: "s:…" is a secret, "f:…" a field of a template, the rest belongs to the document itself. */
-export const isSecret = (k: string) => k.startsWith('s:');
+/** Names of values: "f:…" is a field of a template, "s:…" a password, "p:…" a password that the provider keeps as ordinary
+    text and Atlas encrypts, the rest belongs to the document itself. */
+export const isSecret = (k: string) => k.startsWith('s:') || k.startsWith('p:');
 /** The same words and tags, however they are spaced. */
 export const alike = (a: string, b: string) => { const flat = (v: string) => steady(v).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').replace(/> /g, '>').replace(/ </g, '<').replace(/<br ?\/>/g, '<br>').trim(); return a === b || flat(a) === flat(b); };
 

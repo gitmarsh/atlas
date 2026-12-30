@@ -10,9 +10,10 @@ import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { previewPasswords, syncState } from '../integrations/password-sync.js';
 import { get as ninjaGet, mayWrite } from '../integrations/adapters/ninjaone-api.js';
-import { customFieldList, templateList } from '../integrations/adapters/ninjaone-docs.js';
+import { customFieldList, templateList, templatesWithFields } from '../integrations/adapters/ninjaone-docs.js';
 import { beginSignIn, finishSignIn, signedIn, SignInError, signOut } from '../integrations/adapters/ninjaone-user.js';
-import { docsMode, docState, fieldsMode } from '../integrations/doc-links.js';
+import { docsMode, docState, fieldsMode, wantsSecrets } from '../integrations/doc-links.js';
+import { mappingJson, saveMapping } from '../integrations/doc-mapping.js';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { previewDocs, wanted } from '../integrations/doc-sync.js';
 import { runSyncs, startedSync, startSyncs } from '../integrations/sync.js';
@@ -176,6 +177,16 @@ const integrations: RoutePlugin = (app, ctx) => {
   app.get('/api/admin/integrations/:id/templates', async (req) => {
     const row = ninja(req), ctx = contextFor(row), [items, writes] = await Promise.all([templateList(ctx, wanted(db, row)), mayWrite(ctx)]).catch(asProblem);
     return { items, writes };
+  });
+
+  /* Where the documents of each template go: by their names, or as somebody decided. The next sync moves them. */
+  const detailed = (row: IntegrationRow) => templatesWithFields(contextFor(row), wanted(db, row), wantsSecrets(row)).catch(asProblem);
+  app.get('/api/admin/integrations/:id/mapping', async (req) => { const row = ninja(req); return mappingJson(db, row.id, await detailed(row)); });
+  app.put('/api/admin/integrations/:id/mapping', async (req) => {
+    const row = ninja(req), body = parse(z.object({ manual: z.boolean(), templates: z.array(z.object({ id: z.string().max(40), to: z.string().min(1).max(100), device: z.boolean().default(false), fields: z.record(z.string().max(200), z.string().max(100)).default({}), secret: z.array(z.string().max(200)).max(500).default([]) })).max(500).default([]) }), req.body), templates = await detailed(row);
+    saveMapping(db, row.id, templates, body);
+    logActivity(db, { actorUserId: req.user!.id, action: 'changed where documents go for', title: row.name });
+    return mappingJson(db, row.id, templates);
   });
 
   /* Passwords are only shown to a person, so an administrator signs in to NinjaOne: off to them, and back here. */

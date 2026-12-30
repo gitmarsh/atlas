@@ -51,7 +51,7 @@ beforeEach(async () => {
         const names = url.searchParams.get('fields')!.split(','), scopes = url.searchParams.get('scopes')!.split(',');
         return json({ results: reports ? Object.entries(values).map(([k, f]) => ({ scope: k.split(':')[0], entityId: Number(k.split(':')[1]), fields: Object.fromEntries(Object.entries(shown(f)).filter(([n]) => names.includes(n))) })).filter((r) => scopes.includes(r.scope!) && Object.keys(r.fields).length) : [] });
       }
-      case 'GET /v2/document-templates': return json([{ id: 7, name: 'Firewall', fields: [{ fieldName: 'model', fieldLabel: 'Model', fieldType: 'TEXT' }, { fieldName: 'admin', fieldLabel: 'Admin password', fieldType: 'TEXT_ENCRYPTED' }] }]);
+      case 'GET /v2/document-templates': return json([{ id: 7, name: 'Edge box', fields: [{ fieldName: 'model', fieldLabel: 'Model', fieldType: 'TEXT' }, { fieldName: 'admin', fieldLabel: 'Admin password', fieldType: 'TEXT_ENCRYPTED' }] }]);
       case 'GET /v2/knowledgebase/global/articles': case 'GET /v2/knowledgebase/organization/articles': return json([]);
       case 'GET /v2/organization/documents': case 'GET /v2/organization/10/documents': return json(docs.map((d) => ({ ...d, fields: d.fields.map((f: Rec) => ({ ...f, value: show(f.name, f.value) })) })));
       case 'PATCH /v2/organization/documents': { const d = docs.find((x) => x.documentId === body[0].documentId)!; for (const [name, value] of Object.entries(body[0].fields ?? {})) d.fields = [...d.fields.filter((f: Rec) => f.name !== name), { name, value }]; d.documentUpdateTime++; return json([d]); }

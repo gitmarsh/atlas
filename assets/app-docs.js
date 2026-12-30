@@ -86,7 +86,7 @@
     Api.get('/api/admin/integrations/' + encodeURIComponent(i.id) + '/templates').then(function (r) {
       if (!document.body.contains(tbox)) return;
       templates = r.items; writes = r.writes;
-      tbox.innerHTML = '<p class="small muted" style="margin-bottom:8px">' + (templates.length ? 'Articles always come along. Choose which documents do, by their template. A template you leave out keeps what is already in Atlas, as ordinary records.' : THEM + ' has no document templates, so only articles come along.') + '</p>' + (templates.length ? '<div class="picks">' + templates.map(function (t, n) {
+      tbox.innerHTML = '<p class="small muted" style="margin-bottom:8px">' + (templates.length ? 'Articles always come along. Choose which documents do, by their template. A template you leave out keeps what is already in Atlas, as ordinary records. Where each one goes is under “Mapping” in the menu of this connection.' : THEM + ' has no document templates, so only articles come along.') + '</p>' + (templates.length ? '<div class="picks">' + templates.map(function (t, n) {
         return '<label class="pick"><input type="checkbox" name="dt' + n + '"' + ((c.docsSkip || []).indexOf(t.id) < 0 ? ' checked' : '') + '><span class="grow">' + esc(t.name) + '<span class="sub">' + (t.documents ? t.documents.toLocaleString() + (t.documents === 1 ? ' document' : ' documents') : 'No documents') + '</span></span></label>';
       }).join('') + '</div>' : '');
       form.dispatchEvent(new Event('change'));
@@ -100,6 +100,52 @@
       }).join('') + '</div>';
       locked();
     }, function (e) { if (document.body.contains(box)) box.innerHTML = '<p class="muted">' + esc(Api.words(e)) + '</p>'; });
+  };
+  /* Where the documents of each template go. Atlas decides, unless somebody ticks that they do. `done()` after it is saved. */
+  D.mapping = function (i, done) {
+    var U = '/api/admin/integrations/' + encodeURIComponent(i.id) + '/mapping', T = 'Mapping · ' + i.name;
+    A.modal({ title: T, cancel: 'Close', wide: true, body: '<p class="muted" role="status">Asking ' + THEM + ' which templates there are…</p>' });
+    Api.get(U).then(function (m) {
+      if (!document.getElementById('modal-form')) return;
+      if (!m.templates.length) { A.modal({ title: T, cancel: 'Close', body: '<div class="empty"><p>' + THEM + ' has no document templates that are synced.</p></div>' }); return; }
+      var manual = m.manual, first = JSON.parse(JSON.stringify(m.templates));
+      var layout = function (id) { return m.layouts.filter(function (l) { return l.id === id; })[0]; }, plain = function (t) { return t === 'text' || t === 'textarea' || t === 'number'; };
+      var fits = function (f, to) { return f.secret === (to.type === 'secret') && (f.secret || f.type === to.type || f.type !== 'rich' && /^(text|textarea|list|rich)$/.test(to.type)); };
+      var goes = function (t) { var l = layout(t.to); return (l ? l.name : t.ownName + ' (its own list)') + (t.device ? ', or the machine with the same name' : ''); };
+      var fieldRow = function (t, f, n, k) {
+        var l = layout(t.to), at = 'aria-label="' + esc(f.label) + ' in Atlas"', on = manual ? '' : ' disabled';
+        return '<tr><td>' + esc(f.label) + '</td><td><select class="input" data-t="' + n + '" data-f="' + k + '" ' + at + on + '><option value="new"' + (f.to === 'new' ? ' selected' : '') + '>' + (l ? 'New field' : 'Bring it along') + '</option><option value="no"' + (f.to === 'no' ? ' selected' : '') + '>Leave it out</option>' + (l ? '<optgroup label="' + esc(l.name) + '">' + l.fields.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === f.to ? ' selected' : '') + (fits(f, x) ? '' : ' disabled') + '>' + esc(x.label) + '</option>'; }).join('') + '</optgroup>' : '') + '</select></td><td>' +
+          (f.locked ? '<span class="muted">Always</span>' : plain(f.type) ? '<label class="check"><input type="checkbox" data-t="' + n + '" data-s="' + k + '"' + (f.secret ? ' checked' : '') + on + '><span class="sr-only">Encrypt ' + esc(f.label) + '</span></label>' : '') + '</td></tr>';
+      };
+      var inside = function (t, n) {
+        return '<div class="setup__two"><label class="field"><span>Goes to</span><select data-t="' + n + '" data-to' + (manual ? '' : ' disabled') + '><option value="own"' + (t.to === 'own' ? ' selected' : '') + '>' + esc(t.ownName) + ' (its own list)</option>' + m.layouts.map(function (l) { return '<option value="' + esc(l.id) + '"' + (l.id === t.to ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('') + '</select></label></div>' +
+          (t.to === 'own' ? '' : '<label class="check"><input type="checkbox" data-t="' + n + '" data-device' + (t.device ? ' checked' : '') + (manual ? '' : ' disabled') + '> Put it on the machine with the same name, when Atlas knows it</label>') +
+          (t.fields.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>In ' + THEM + '</th><th>In Atlas</th><th>Encrypt</th></tr></thead><tbody>' + t.fields.map(function (f, k) { return fieldRow(t, f, n, k); }).join('') + '</tbody></table></div>' : '<p class="muted">This template has no fields Atlas can read.</p>');
+      };
+      var head = function (t) { return '<strong>' + esc(t.name) + '</strong> <span class="muted">' + t.documents.toLocaleString() + (t.documents === 1 ? ' document' : ' documents') + '</span><span class="maps__to">→ ' + esc(goes(t)) + '</span>'; };
+      A.modal({ title: T, submit: 'Save and sync', wide: true, guard: true, body: '<p style="margin-bottom:12px">Each document of ' + THEM + ' becomes a record in Atlas. This is where they go.</p><label class="check"><input type="checkbox" name="manual"' + (manual ? ' checked' : '') + '> I manage the mapping myself</label><p class="note" id="maps-note"></p><div class="maps">' + m.templates.map(function (t, n) { return '<details class="card peek" data-n="' + n + '"><summary>' + head(t) + '</summary><div></div></details>'; }).join('') + '</div>',
+        onSubmit: function () {
+          Api.put(U, { manual: manual, templates: !manual ? [] : m.templates.map(function (t) { var to = {}; t.fields.forEach(function (f) { to[f.key] = f.to; }); return { id: t.id, to: t.to, device: t.device, fields: to, secret: t.fields.filter(function (f) { return f.secret && !f.locked; }).map(function (f) { return f.key; }) }; }) }).then(function () { A.closeModal(); done(); }, function (e) { A.toast(Api.words(e), true); });
+          return false;
+        } });
+      var form = document.getElementById('modal-form'), note = document.getElementById('maps-note');
+      var draw = function (n) { var d = form.querySelector('details[data-n="' + n + '"]'); d.firstChild.innerHTML = head(m.templates[n]); d.lastChild.innerHTML = d.open ? inside(m.templates[n], n) : ''; };
+      var say = function () { note.textContent = manual ? 'Open a template to change where it goes. Records move with the next sync and keep their history.' : 'Atlas goes by the names. Open a template to see its fields, or tick the box to change them.'; };
+      say(); m.templates.forEach(function (t, n) { form.querySelector('details[data-n="' + n + '"]').addEventListener('toggle', function () { draw(n); }); });
+      form.addEventListener('change', function (e) {
+        var x = e.target, n = x.getAttribute('data-t'), t = n !== null && m.templates[n], f;
+        if (x.name === 'manual') { manual = x.checked; if (!manual) m.templates = JSON.parse(JSON.stringify(first)); say(); m.templates.forEach(function (_, k) { draw(k); }); return; }
+        if (!t) return;
+        var back = x.hasAttribute('data-to') ? '[data-to]' : x.hasAttribute('data-device') ? '[data-device]' : x.hasAttribute('data-s') ? '[data-s="' + x.getAttribute('data-s') + '"]' : '[data-f="' + x.getAttribute('data-f') + '"]';
+        if (back === '[data-to]') { t.to = x.value; if (t.to === 'own') t.device = false; }
+        if (back === '[data-device]') t.device = x.checked;
+        /* On a machine the fields are always its own: what stands there was typed by somebody. */
+        if (back === '[data-to]' || back === '[data-device]') { var pairs = t.device ? {} : t.pairs[t.to] || {}; t.fields.forEach(function (y) { if (y.to !== 'no') y.to = pairs[y.key] || 'new'; }); }
+        if (x.hasAttribute('data-s')) { f = t.fields[x.getAttribute('data-s')]; f.secret = x.checked; if (f.to !== 'no') f.to = 'new'; }
+        if (x.hasAttribute('data-f')) { f = t.fields[x.getAttribute('data-f')]; if (x.value !== 'new' && x.value !== 'no') t.fields.forEach(function (y) { if (y !== f && y.to === x.value) y.to = 'new'; }); f.to = x.value; }
+        draw(n); var again = form.querySelector('details[data-n="' + n + '"] ' + back); if (again) again.focus();
+      });
+    }, function (e) { if (document.getElementById('modal-form')) A.closeModal(); A.toast(Api.words(e), true); });
   };
   var SIGNIN = { expired: 'That sign-in took too long or was not begun here. Start again', stopped: 'NinjaOne did not let you in, or you stopped', lasting: 'NinjaOne gave no lasting sign-in. The Web app needs the grant type “Refresh Token”', refused: 'NinjaOne refused the sign-in. Check the client ID, the secret and the redirect address of the Web app' };
   var after0 = A.afterRender;

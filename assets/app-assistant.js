@@ -46,10 +46,11 @@
   function log() {
     if (!shell) return;
     var p = about(), first = p ? (TRY_HERE[p.type] || TRY_HERE['']) : TRY;
-    el('aide-log').innerHTML = turns.map(function (t) {
-      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + pretty(t.text) + '</div>' + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '')) + '</div>';
+    el('aide-log').innerHTML = turns.map(function (t, n) {
+      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + pretty(t.text) + '</div>' + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '') + (t.proposals || []).map(function (p, k) {
+        return '<section class="card proposal"><h3>' + esc(p.title) + '</h3><ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (p.state ? '<p class="muted">' + icon(p.state === 'done' ? 'check' : 'x', 'icon--sm') + ' ' + (p.state === 'done' ? 'Applied' : 'Not applied') + '</p>' : '<div class="btn-group"><button type="button" class="btn btn--primary btn--sm" data-act="ai-apply" data-turn="' + n + '" data-key="' + k + '">Apply and sync</button><button type="button" class="btn btn--ghost btn--sm" data-act="ai-refuse" data-turn="' + n + '" data-key="' + k + '">No</button></div>') + '</section>'; }).join('')) + '</div>';
     }).join('') + (busy ? '<div class="chat__turn chat__turn--assistant muted">Looking it up…</div>' : '') ||
-      '<div class="aide__start"><p>Ask about anything in your documentation. The assistant names its sources, changes nothing, and never sees passwords or secret fields.</p>' + first.map(function (t) { return '<button type="button" class="chip" data-act="ai-try">' + esc(W(t)) + '</button>'; }).join('') + '</div>';
+      '<div class="aide__start"><p>Ask about anything in your documentation. The assistant names its sources and never sees passwords or secret fields. ' + (A.isAdmin() ? 'It can prepare changes to the NinjaOne mapping, and you apply them.' : 'It changes nothing.') + '</p>' + first.map(function (t) { return '<button type="button" class="chip" data-act="ai-try">' + esc(W(t)) + '</button>'; }).join('') + '</div>';
     shell.toggleAttribute('data-talk', !!turns.length); shell.querySelector('#ai-form [type=submit]').disabled = busy;
     var l = el('aide-log'), q = l.querySelectorAll('.chat__turn--user'); if (q.length) l.scrollTop += (q[q.length - 1].getBoundingClientRect().top - l.getBoundingClientRect().top) / (parseFloat(getComputedStyle(D.body).zoom) || 1) - 12;
   }
@@ -79,7 +80,7 @@
   function ask(text) {
     text = text.trim(); if (!text || busy) return;
     var p = about(), mine = round; turns.push({ role: 'user', text: text, about: p ? p.name : '' }); busy = true; short = false; el('ai-text').value = ''; log(); place();
-    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.text }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources }); }, function (e) { if (mine !== round) return; turns.pop(); A.toast(e.message, true); if (!el('ai-text').value) el('ai-text').value = text; }).then(function () {
+    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.text }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals }); }, function (e) { if (mine !== round) return; turns.pop(); A.toast(e.message, true); if (!el('ai-text').value) el('ai-text').value = text; }).then(function () {
       if (mine !== round) return; busy = false; log(); place();
       if (shell.hidden && A.signedIn() && turns.length && turns[turns.length - 1].role === 'assistant') A.toast('The assistant has answered', { undo: function () { open(); }, label: 'Show' });
     });
@@ -121,6 +122,10 @@
       case 'aide-last': short = !short; place(); return;
       case 'aide-about': var p = page(); if (p) { off = off === p.type + p.id ? '' : p.type + p.id; sync(); D.getElementById('ai-text').focus(); } return;
       case 'ai-try': ask(el.textContent); return;
+      case 'ai-refuse': case 'ai-apply':
+        var said = turns[el.getAttribute('data-turn')], pr = said && said.proposals[el.getAttribute('data-key')]; if (!pr || pr.state) return;
+        if (act === 'ai-refuse') { pr.state = 'no'; log(); return; }
+        el.disabled = true; Api.try(Api.put('/api/admin/integrations/' + encodeURIComponent(pr.connection) + '/mapping', pr.body), null).then(function (r) { if (!r) { el.disabled = false; return; } pr.state = 'done'; log(); return A.syncDocs(pr.connection); }); return;
       case 'ai-setup': form(); return;
       case 'ai-test': A.toast('Asking…'); Api.try(Api.post('/api/admin/ai/test'), null).then(function (r) { if (r) A.toast('It answers: ' + r.text); }); return;
     }
