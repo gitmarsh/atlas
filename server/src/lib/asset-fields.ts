@@ -141,7 +141,7 @@ export function coerceFieldValue(field: LayoutField, raw: unknown): string {
 
 /** The readable text of a formatted value, for search, tables and exports. */
 export function plainText(html: string): string {
-  return html.replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+  return html.replace(/([^>\s])\s*<(ul|ol)\b/gi, '$1\n<$2').replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
 }
 export const looksLikeHtml = (s: string) => /<(p|br|b|strong|i|em|u|s|ul|ol|li|h[1-6]|table|a|img|div|span|pre|code|blockquote|hr)\b[^>]*>/i.test(s);
 
