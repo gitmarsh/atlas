@@ -35,6 +35,20 @@ export async function asUser(ctx: ConnectContext, token: (fresh?: boolean) => Pr
   const go = async (fresh: boolean) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(await token(fresh)), timeoutMs: TIMEOUT_MS, ...opts });
   return go(false).catch((e: ConnectError) => { if (e.status !== 401) throw e; return go(true); });
 }
+/** Warranty, owner, role and policy of a device come only when they are asked for by name, which the API description leaves
+    out. How several names are written is not said either, so the way that brings the most is found on the first page of devices. */
+export async function withReferences(ctx: ConnectContext, path: string, names: string[]): Promise<string> {
+  let best = path, most = -1;
+  for (const query of [`expand=${names.join(',')}`, names.map((n) => `expand=${n}`).join('&')]) {
+    const answer = await get(ctx, `${path}?${query}`, { pageSize: 200 }).catch((e: ConnectError) => { if (e.status === 400 || e.status === 422) return null; throw e; });
+    if (answer === null) continue;
+    // Nothing on these devices does not mean nothing on the others, so a way that is not refused is better than none.
+    const kinds = new Set(rows(answer).flatMap((r) => Object.keys((r.references as object | undefined) ?? {}))), brought = names.filter((n) => kinds.has(n)).length;
+    if (brought > most) { best = `${path}?${query}`; most = brought; }
+    if (brought === names.length) break;
+  }
+  return best;
+}
 /** Organizations, locations and devices page by the last id seen. */
 export function list(ctx: ConnectContext, path: string, size = PAGE) {
   let after: number | undefined;

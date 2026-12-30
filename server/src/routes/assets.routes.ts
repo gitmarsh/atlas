@@ -121,7 +121,7 @@ function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layou
 }
 
 /** `untouched`: these keep what they have, also when an admin gave the field another type since. */
-export function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[], untouched?: ReadonlySet<string>) {
+function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[], untouched?: ReadonlySet<string>) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
   const given = new Map<string, string>();
@@ -173,7 +173,20 @@ export function storeFields(db: DB, assetId: string, layout: Layout, input: Arra
   for (const r of out) ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
 }
 
+/** Changes these fields and leaves the others as they are, secrets included. */
+export function patchFields(db: DB, assetId: string, layout: Layout, changes: Map<string, string>): void {
+  const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId), others = previous.map((p) => p.field_id ?? '').filter((id) => id && !changes.has(id));
+  storeFields(db, assetId, layout, [...changes].map(([fieldId, value]) => ({ fieldId, value })), previous, new Set(others));
+}
+
 const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };
+
+/** Runs a change of an asset. In a read-only copy of a provider only fields that are Atlas's own may change. */
+export function changeAsset(db: DB, id: string, change: () => void): void {
+  const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
+  change();
+  if (copy() !== before) refuseCopy(db, 'asset', id);
+}
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
@@ -222,15 +235,14 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const layout = layoutFields(db, row.layout_id);
     const user = req.user!;
     requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
-    // A read-only copy: only fields that are Atlas's own may change.
-    const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
     tx(db, () => {
-      if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
-      if (body.fields !== undefined) {
-        const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
-        storeFields(db, id, layout, body.fields, previous);
-      }
-      if (copy() !== before) refuseCopy(db, 'asset', id);
+      changeAsset(db, id, () => {
+        if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
+        if (body.fields !== undefined) {
+          const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
+          storeFields(db, id, layout, body.fields, previous);
+        }
+      });
       run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), user.name, id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
     });

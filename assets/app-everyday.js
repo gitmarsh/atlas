@@ -186,7 +186,7 @@
   var global0 = V.global;
   V.global = function (key, sub) {
     if (!A.remote) return global0(key, sub);
-    var pages = { 'gold-standards': ['Gold Standards', 'star', 'Records that show how it should be done', goldPage], leaderboard: ['Leaderboard', 'chart', 'Who keeps the documentation alive', leaderPage], 'documentation-quality': ['Documentation Quality', 'star', W('How complete the documentation of each client is'), qualityPage] }, p = pages[key];
+    var pages = { 'gold-standards': ['Gold Standards', 'glo:gold-standards', 'Records that show how it should be done', goldPage], leaderboard: ['Leaderboard', 'glo:leaderboard', 'Who keeps the documentation alive', leaderPage], 'documentation-quality': ['Documentation Quality', 'glo:documentation-quality', W('How complete the documentation of each client is'), qualityPage] }, p = pages[key];
     if (!p) return global0(key, sub);
     return { nav: 'global', title: p[0], html: H.shell(H.globalSidebar(key), H.listHead([['Global', '#/global'], [p[0]]], p[1], p[0], p[2], key === 'documentation-quality' && A.isAdmin() ? btn('What is expected', 'std-edit', '', 'gear', 'btn--primary') : '') + p[3]()) };
   };

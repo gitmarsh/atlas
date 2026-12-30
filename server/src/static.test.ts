@@ -25,9 +25,17 @@ describe('static files', () => {
     expect(names.toSorted()).toEqual(files.toSorted());
     expect(names.filter((n) => core.includes(`\n    ${n}: '`))).toEqual([]);
   });
-  it('has a file for every icon of Admin and the AI library, and none too many', async () => {
+  it('uses colour icons for every row of the client menu, like the kinds of asset below them', () => {
+    const views = readFileSync(new URL('../../assets/app-views.js', import.meta.url), 'utf8');
+    const menu = /function clientSidebar[\s\S]*?var core = \[([\s\S]*?)\n    \]/.exec(views)![1]!;
+    const icons = [...menu.matchAll(/key: '(\w+)', name: '[^']+', icon: '([^']+)'/g)];
+    expect(icons).toHaveLength(11);
+    expect(icons.filter((m) => !m[2]!.startsWith('glo:')).map((m) => m[1])).toEqual([]);
+  });
+
+  it('has a file for every icon of Admin, Global and the AI library, and none too many', async () => {
     const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
-    for (const [prefix, folder] of [['adm', 'admin'], ['ai', 'ai']]) {
+    for (const [prefix, folder] of [['adm', 'admin'], ['glo', 'global'], ['ai', 'ai']]) {
       const used = new Set([...code.matchAll(new RegExp(`'${prefix}:([\\w-]+)'`, 'g'))].map((m) => m[1]!));
       expect([...used].toSorted()).toEqual(readdirSync(new URL(`brand/${folder}`, dir)).map((f) => f.replace('.svg', '')).toSorted());
     }
