@@ -40,7 +40,7 @@
   function aiPage() {
     if (!S) { load(); return { nav: 'admin', title: 'AI', html: H.shell(H.adminSidebar('ai'), '<p class="muted">Loading…</p>') }; }
     var name = { off: 'Off', anthropic: 'Anthropic', openai: 'Compatible service' }[S.provider];
-    var main = H.listHead([['Admin', '#/admin'], ['AI']], 'sparkle', 'AI', 'An assistant that answers from your documentation, with a provider of your choice.', '') + '<div class="settings"><section class="card"><div class="line"><span><strong>Assistant</strong><br><span class="muted">' + esc(name) + (S.provider === 'off' ? '' : ' · ' + esc(S.model || S.defaultModel)) + '</span></span><span class="btn-group">' + btn('Configure', 'ai-edit', '', 'gear', 'btn--primary') + (S.provider === 'off' ? '' : btn('Test', 'ai-test', '', 'send')) + '</span></div>' +
+    var main = H.listHead([['Admin', '#/admin'], ['AI']], 'sparkle', 'AI', 'An assistant that answers from your documentation, with a provider of your choice.', '') + '<div class="settings"><section class="card"><div class="line"><span><strong>Assistant</strong><br><span class="muted">' + esc(name) + (S.provider === 'off' ? '' : ' · ' + esc(S.model || S.defaultModel)) + '</span></span><span class="btn-group">' + btn('Configure', 'ai-setup', '', 'gear', 'btn--primary') + (S.provider === 'off' ? '' : btn('Test', 'ai-test', '', 'send')) + '</span></div>' +
       '<p class="note">Questions and the records that answer them are sent to this provider. Passwords, secret fields and vault entries never are. For data that may not leave your house, use a model on your own server, for example with Ollama.</p></section>' +
       '<section class="card"><h2>Your own assistants (MCP)</h2><p>Claude, and other assistants that speak MCP, can read the documentation too. They need this address and an API key.</p><p class="secret" style="margin:12px 0"><span class="mono">' + esc((A.db.settings.publicUrl || location.origin).replace(/\/+$/, '')) + '/api/mcp</span></p><p class="muted">Make the key under ' + H.link('#/admin/api-keys', 'API Keys') + W(' and limit it to one client if the assistant is for one client. It is sent as “Authorization: Bearer …”.') + '</p></section></div>';
     return { nav: 'admin', title: 'AI', html: H.shell(H.adminSidebar('ai'), main) };
@@ -60,7 +60,7 @@
     if (A.remote) switch (act) {
       case 'ai-new': turns = []; show(); return;
       case 'ai-try': document.getElementById('ai-text').value = el.textContent; document.getElementById('ai-text').focus(); return;
-      case 'ai-edit': form(); return;
+      case 'ai-setup': form(); return;
       case 'ai-test': A.toast('Asking…'); Api.try(Api.post('/api/admin/ai/test'), null).then(function (r) { if (r) A.toast('It answers: ' + r.text); }); return;
     }
     return click0 && click0(act, el, e);

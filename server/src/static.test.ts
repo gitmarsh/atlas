@@ -40,4 +40,14 @@ describe('static files', () => {
     const dir = new URL('../../assets/', import.meta.url);
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) expect(readFileSync(new URL(f, dir), 'utf8'), f).not.toMatch(/credentials:\s*'omit'/);
   });
+
+  it('gives every button name to one part of the page, so none takes the clicks of another', () => {
+    // app-main.js and app-more.js hold the defaults that other files replace on purpose.
+    const dir = new URL('../../assets/', import.meta.url), owners = new Map<string, string[]>();
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.js') && n !== 'app-main.js' && n !== 'app-more.js')) {
+      const names = new Set([...readFileSync(new URL(f, dir), 'utf8').matchAll(/case '([a-z][a-z0-9]*-[a-z0-9-]+)'/g)].map((m) => m[1]!));
+      for (const n of names) owners.set(n, [...(owners.get(n) ?? []), f]);
+    }
+    expect([...owners].filter(([, files]) => files.length > 1)).toEqual([]);
+  });
 });
