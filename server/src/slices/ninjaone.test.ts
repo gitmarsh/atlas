@@ -21,7 +21,7 @@ const phone = (): Rec => ({ id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', d
 const wap = (): Rec => ({ id: 4, organizationId: 10, nodeClass: 'NMS_WAP', displayName: 'AP-Lobby', ipAddresses: ['10.0.0.20'], macAddresses: ['AA:BB:CC:00:00:04'] });
 
 describe('ninjaone devices', () => {
-  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; expand?: 'repeated' | 'refused' | 'first only' };
+  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; places: Rec[] | null; expand?: 'repeated' | 'refused' | 'first only' };
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
   const sync = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'devices' })).body.runs[0];
   const map = (o: object = { companyId: 'exampleco' }) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: null, ...o }] });
@@ -35,7 +35,7 @@ describe('ninjaone devices', () => {
 
   beforeEach(async () => {
     api = { devices: [server(), guest(), phone(), wap(), { id: 5, organizationId: 10, nodeClass: 'CLOUD_MONITOR_TARGET' }, { id: 6, organizationId: 10, nodeClass: 'MAC', approvalStatus: 'PENDING', displayName: 'New Mac' }, { id: 7, organizationId: 20, nodeClass: 'MAC', displayName: 'Other Mac' }],
-      orgs: [{ id: 10, name: 'ExampleCo' }, { id: 20, name: 'Globex' }], fail: {}, tokens: 0, valid: '', calls: [] };
+      orgs: [{ id: 10, name: 'ExampleCo' }, { id: 20, name: 'Globex' }], fail: {}, tokens: 0, valid: '', calls: [], places: [{ id: 100, name: 'HQ', organizationId: 10 }] };
     vi.stubGlobal('fetch', async (input: URL | string, init: { headers?: Record<string, string>; body?: string } = {}) => {
       const url = new URL(String(input)), q = url.searchParams;
       api.calls.push(url);
@@ -56,7 +56,7 @@ describe('ninjaone devices', () => {
           if (api.expand === 'refused' && q.has('expand')) return json({ resultCode: 'bad' }, 400);
           return page(api.devices.map(({ references, ...d }) => { const kept = Object.fromEntries(Object.entries((references ?? {}) as Rec).filter(([k]) => asked.includes(k))); return Object.keys(kept).length ? { ...d, references: kept } : d; }));
         }
-        case '/v2/locations': return page([{ id: 100, name: 'HQ', organizationId: 10 }]);
+        case '/v2/locations': return api.places ? page(api.places) : json({ message: 'nope' }, 404);
         case '/v2/queries/antivirus-status': return json({ results: [{ deviceId: 1, productName: 'SentinelOne', version: '23.4', productState: 'ON', definitionStatus: 'UP_TO_DATE' }] });
         case '/v2/device-custom-fields': return json([{ name: 'assetTag', label: 'Asset tag', type: 'TEXT' }, { name: 'tier', label: 'Tier', type: 'DROPDOWN', content: { values: [{ id: 'guid-1', name: 'Gold' }] } }, { name: 'localAdmin', label: 'Local admin', type: 'TEXT_ENCRYPTED' }]);
         case '/v2/queries/custom-fields': return json({ results: [{ deviceId: 1, fields: { assetTag: 'A-0042', tier: 'guid-1', localAdmin: 'SECRET' } }] });
@@ -71,14 +71,14 @@ describe('ninjaone devices', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('imports nothing until an organization has a client, and suggests the match', async () => {
-    expect(await sync()).toMatchObject({ status: 'ok', fetched: 6, upserted: 0, note: '5 not mapped to a client' });
+    expect(await sync()).toMatchObject({ status: 'ok', fetched: 7, upserted: 0, note: '6 not mapped to a client' });
     expect((await call('GET', `/api/admin/integrations/${id}/sources`)).body.items).toEqual([
       { kind: 'organization', id: '10', name: 'ExampleCo', items: 5, companyId: null, suggestedCompanyId: 'exampleco' }, { kind: 'organization', id: '20', name: 'Globex', items: 1, companyId: null, suggestedCompanyId: null }]);
   });
 
   it('fills a computer with everything NinjaOne knows about it', async () => {
     await sync(); await map();
-    expect((await sync()).note).toBe('4 added, 1 not mapped to a client');
+    expect((await sync()).note).toBe('5 added, 1 not mapped to a client');
     const a = await asset('SRV-APP01'), v = values(a);
     expect(a).toMatchObject({ layout: 'computer-assets', company: 'exampleco', synced: 'Ninja' });
     expect(v).toMatchObject({
@@ -110,6 +110,37 @@ describe('ninjaone devices', () => {
     expect(await asset('AP-Lobby')).toMatchObject({ layout: 'wireless' });
     expect(values(await asset('AP-Lobby'))).toMatchObject({ 'Device type': 'Wireless access point', 'Management IP Address/URL': '10.0.0.20' });
     expect(values(await asset('AP-Lobby'))).not.toHaveProperty('IMEI');
+  });
+
+  it('makes a record of every location, with its address in parts, and uses the one that is there already', async () => {
+    api.places = [{ id: 100, name: 'HQ', organizationId: 10, address: '12 Main St, Suite 400, Austin, TX 78701, USA', description: 'Ring twice' }, { id: 101, name: 'Warehouse', organizationId: 10, address: 'Behind the station' }, { id: 200, name: 'Main Office', organizationId: 20 }];
+    const own = (await call('POST', '/api/companies/exampleco/assets', { layoutId: 'locations', name: 'warehouse', fields: [] })).body.id;
+    await sync(); await map();
+    expect((await sync()).note).toBe('5 added, 1 matched to existing assets, 2 not mapped to a client');
+    const hq = await asset('HQ'), house = (await call('GET', `/api/assets/${own}`)).body;
+    expect(hq).toMatchObject({ layout: 'locations', company: 'exampleco', synced: 'Ninja' });
+    expect(values(hq)).toMatchObject({ 'Address Line 1': '12 Main St', 'Address Line 2': 'Suite 400', City: 'Austin', 'State/Region/Province': 'TX', 'Postal Code': '78701', Country: 'United States', 'Special Information': 'Ring twice', 'NinjaOne status': 'Active' });
+    expect([house.synced, values(house)['Address Line 1'], values(house)['City']]).toEqual(['Ninja', 'Behind the station', '']);
+    expect(await asset('Main Office')).toBeUndefined();
+    expect((await call('GET', `/api/admin/integrations/${id}/sources`)).body.items.map((s: Rec) => s.items)).toEqual([5, 1]); // devices only
+  });
+
+  it('a location renamed here gives its name to its devices; one that is gone is marked, one that was not read is not', async () => {
+    await sync(); await map(); await sync();
+    const hq = await asset('HQ');
+    await edit(hq.id, 'locations', { 'Door Code': '1234' }, 'Head office');
+    await sync();
+    expect(values(await asset('SRV-APP01')).Location).toBe('Head office');
+    expect(values(await asset('Head office'))).toMatchObject({ 'Door Code': '1234' });
+    const kept = api.places; api.places = null;
+    expect((await sync()).note).toContain('locations unavailable');
+    expect([values(await asset('Head office'))['NinjaOne status'], values(await asset('SRV-APP01')).Location]).toEqual(['Active', 'Head office']);
+    api.places = [{ id: 300, name: 'New', organizationId: 10 }]; await sync();
+    expect(values(await asset('Head office'))['NinjaOne status']).toBe('Removed from NinjaOne');
+    // No devices at all looks like a key that sees too little, also when the locations are there.
+    api.places = kept; api.devices = [];
+    expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('returned no devices') });
+    expect(values(await asset('SRV-APP01'))['NinjaOne status']).toBe('Active');
   });
 
   it('follows changes, but keeps what someone typed in Atlas', async () => {
@@ -161,7 +192,7 @@ describe('ninjaone devices', () => {
     const bySerial = await make('App box', 'abc1234'), byName = await make('mac-01', ''), clash = await make('mac-02', 'REAL999'), junk = await make('Old PC', 'Default string');
     api.devices.push({ id: 30, organizationId: 10, nodeClass: 'MAC', displayName: 'MAC-01' }, { id: 31, organizationId: 10, nodeClass: 'MAC', displayName: 'MAC-02', system: { serialNumber: 'OTHER11' } }, { id: 32, organizationId: 10, nodeClass: 'WINDOWS_WORKSTATION', displayName: 'New PC', system: { serialNumber: 'Default string' } });
     await sync(); await map();
-    expect((await sync()).note).toMatch(/^5 added, 2 matched to existing assets/);
+    expect((await sync()).note).toMatch(/^6 added, 2 matched to existing assets/);
     const linked = (await assets()).map((a) => a.id);
     expect(linked).toEqual(expect.arrayContaining([bySerial, byName]));
     expect(linked).not.toContain(clash);
@@ -218,7 +249,7 @@ describe('ninjaone devices', () => {
     api.fail = { '/v2/organizations': [429, 503], '/v2/devices-detailed': [401], '/v2/queries/antivirus-status': [403] };
     await map().catch(() => {});
     const r = await sync();
-    expect(r).toMatchObject({ status: 'ok', fetched: 6 });
+    expect(r).toMatchObject({ status: 'ok', fetched: 7 });
     expect(r.note).toContain('antivirus status unavailable');
     expect(api.tokens).toBe(2);
     api.fail = { '/v2/devices-detailed': [503, 503, 503, 503] };
@@ -242,8 +273,8 @@ describe('ninjaone devices', () => {
   it('pages through large tenants', async () => {
     api.devices = Array.from({ length: 620 }, (_, i) => ({ id: i + 1, organizationId: 10, nodeClass: 'WINDOWS_WORKSTATION', displayName: `PC-${i + 1}` }));
     await sync(); await map();
-    expect(await sync()).toMatchObject({ fetched: 620, upserted: 620 });
-    expect(await assets()).toHaveLength(620);
+    expect(await sync()).toMatchObject({ fetched: 621, upserted: 621 });
+    expect(await assets()).toHaveLength(621);
     expect((await sync()).note).toBeNull();
   });
 

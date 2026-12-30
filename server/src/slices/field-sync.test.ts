@@ -94,7 +94,7 @@ describe('custom fields', () => {
 
   it('one way: devices as before, organizations and locations as assets of their own', async () => {
     await set({ customFields: ALL, fields: 'in' }); await sync('devices');
-    expect((await sync('fields'))).toMatchObject({ status: 'ok', note: '2 added' });
+    expect((await sync('fields'))).toMatchObject({ status: 'ok', note: '1 added, 1 updated' });
     expect(cell(await asset('PC-1'), 'Asset tag')!.v).toBe('A-1'); expect((await asset('PC-1')).doc).toBeNull();
     expect((await edit('PC-1', { 'Asset tag': 'mine' })).status).toBe(200); // what is typed into a device stays, as always
     const org = await asset('ExampleCo'), hq = await asset('HQ');
@@ -102,6 +102,16 @@ describe('custom fields', () => {
     expect(await asset('Elsewhere')).toBeUndefined();
     expect((await edit('ExampleCo', { 'Support tier': 'Gold' })).status).toBe(409);
     expect([writes, (await sync('fields')).upserted]).toEqual([[], 0]);
+  });
+
+  it('puts the fields of a location on its record, which otherwise stays open to changes', async () => {
+    await set({ customFields: ALL, fields: 'in' }); await sync('devices'); await sync('fields');
+    const mine = (await call('GET', '/api/workspace')).body.assets.filter((a: Rec) => a.name === 'HQ');
+    expect(mine.map((a: Rec) => a.layout)).toEqual(['locations']);
+    expect((await asset('HQ')).doc).toMatchObject({ mode: 'in', device: true });
+    expect((await edit('HQ', { 'Door Code': '1234' })).status).toBe(200);
+    expect([cell(await asset('HQ'), 'Door Code')!.v, cell(await asset('HQ'), 'Alarm company')!.v]).toEqual(['1234', 'Acme Alarms']);
+    expect(cell(await asset('PC-1'), 'Alarm company')).toBeUndefined(); expect(cell(await asset('HQ'), 'Asset tag')).toBeUndefined();
   });
 
   it('both ways: each side gets what the other changed, and a clash is asked about', async () => {

@@ -64,7 +64,7 @@ export async function fieldTargets(db: DB, companyId: string) {
     if (!signedIn(row)) return { id: row.id, name: row.name, signedIn: false, fields: [], places: [] as Place[] };
     const fields = await loadFields(db, row), orgs = orgsOf(db, row, companyId), ids = new Set(orgs.map((o) => o.external_id));
     const locations = fields.some((f) => f.scopes.includes('location')) ? (await list(contextFor(row), '/v2/locations')).filter((l) => ids.has(String(l.organizationId))) : [];
-    const devices = all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL ORDER BY a.name COLLATE NOCASE', row.id, companyId);
+    const devices = all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'location:%\' ORDER BY a.name COLLATE NOCASE', row.id, companyId);
     const places: Place[] = [...orgs.map((o) => ({ id: `organization:${o.external_id}`, scope: 'organization', name: o.name, source: o.external_id })), ...locations.map((l) => ({ id: `location:${l.id}`, scope: 'location', name: String(l.name ?? ''), source: String(l.organizationId) })), ...devices.map((d) => ({ id: `node:${d.id}`, scope: 'node', name: d.name, source: d.source }))];
     return { id: row.id, name: row.name, signedIn: true, fields: fields.map((f) => ({ name: f.name, label: f.label, scopes: f.scopes, script: f.script })), places };
   }));

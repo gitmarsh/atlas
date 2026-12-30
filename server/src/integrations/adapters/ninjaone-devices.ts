@@ -1,5 +1,6 @@
 /* What a NinjaOne device record says, as asset fields. Shapes follow the Public API 2.0 spec
    (AgentDevice, MdmDevice, VMGuest, NMSTarget ... of /v2/devices-detailed). Any part may be missing. */
+import { addressParts } from '../../lib/address.js';
 import type { Device, FieldSpec, LayoutSpec } from '../asset-sync.js';
 
 export interface NinjaDevice {
@@ -146,7 +147,7 @@ const FIELDS: { spec: FieldSpec; get: (d: NinjaDevice, c: Context) => string; on
   { spec: { label: 'MAC address', section: NET }, get: (d) => unique(d.macAddresses).join(', ') },
   { spec: { label: 'Public IP', section: NET, volatile: true }, get: (d) => text(d.publicIP) },
 
-  { spec: { label: 'Location', section: USE }, get: (d, c) => text(d.references?.location?.name) || (c.locations.get(d.locationId ?? -1) ?? '') },
+  { spec: { label: 'Location', section: USE }, get: (d, c) => (c.locations.get(d.locationId ?? -1) ?? '') || text(d.references?.location?.name) },
   { spec: { label: 'Assigned to', aliases: ['Assigned User'], section: USE }, get: (d) => { const o = d.references?.assignedOwner; return [text(o?.firstname), text(o?.lastname)].filter(Boolean).join(' ') || text(o?.email); } },
   { spec: { label: 'Last user', section: USE, volatile: true }, get: (d) => text(d.lastLoggedInUser) },
   { spec: { label: 'Phone Number', section: USE }, only: [MOBILE], get: (d) => unique(d.network?.map((n) => n.phoneNumber)).join(', ') },
@@ -180,5 +181,18 @@ export function toDevice(d: NinjaDevice, c: Context): Device {
     id: String(d.id), sourceId: String(d.organizationId), name: nameOf(d), layout, facts, serial: serialOf(d),
     names: [text(d.systemName), text(d.netbiosName), text(d.dnsName), text(d.dnsName).split('.')[0]!],
     importable: !['PENDING', 'STAGED', 'DECOMMISSIONED'].includes(d.approvalStatus ?? ''),
+  };
+}
+
+/* ---------- locations ---------- */
+const PLACE: LayoutSpec = { id: 'locations', name: 'Locations', icon: 'locations', desc: 'Document offices, sites and how to get in', listColumns: ['City', 'State/Region/Province', 'Front Desk Phone Number'] };
+/** The ids of locations in `asset_links`, which holds those of devices as they are. */
+export const PLACE_ID = 'location:';
+export interface NinjaLocation { id: number; organizationId: number; name?: string; address?: string; description?: string }
+export function toPlace(l: NinjaLocation): Device {
+  const a = addressParts(text(l.address)), fact = (label: string, value: string, more: Partial<FieldSpec> = {}) => ({ spec: { label, section: '', ...more }, value });
+  return {
+    id: `${PLACE_ID}${l.id}`, sourceId: String(l.organizationId), name: text(l.name) || `Location ${l.id}`, layout: PLACE, serial: '', names: [], importable: true,
+    facts: [fact('Address Line 1', a.line1, { aliases: ['Address', 'Street'] }), fact('Address Line 2', a.line2), fact('City', a.city), fact('State/Region/Province', a.state, { aliases: ['State'] }), fact('Postal Code', a.zip, { aliases: ['ZIP', 'Zip Code'] }), fact('Country', a.country), fact('Special Information', text(l.description), { aliases: ['Description'] })],
   };
 }

@@ -19,16 +19,16 @@ export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;
 export const clashOf = (l: Pick<DocLink, 'clash'>) => (l.clash ? (JSON.parse(l.clash) as string[]) : []);
 export const linkOf = (db: DB, type: DocRecord, id: string) => one<DocLink>(db, 'SELECT * FROM doc_links WHERE record_type = ? AND record_id = ?', type, id) ?? null;
 
-type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string };
-const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
-const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, device: r.external_id.startsWith('node:') }; };
+type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string; own: number };
+const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id) AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
+const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, /** An asset of its own: a device, or a location that has a record. */ device: r.own === 1 }; };
 /** null for a record that is not synced, or whose connection has documentation turned off. */
 export const docJson = (db: DB, type: DocRecord, id: string) => { const r = one<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id); return r ? shape(r) : null; };
 export const docJsonAll = (db: DB, type: DocRecord) => new Map(all<Shown>(db, SHOWN, type).map((r) => [r.record_id, shape(r)]));
 
 /** The connection that is right about the synced values of this record, when they are read-only copies. */
 export const ownerOf = (db: DB, type: string, id: string): string | null => { const j = type === 'article' || type === 'asset' ? docJson(db, type, id) : null; return j?.mode === 'in' ? j.name : null; };
-/** `whole`: about the record itself. A device is an asset of its own, only its custom fields are copies. */
+/** `whole`: about the record itself. A device or a location is an asset of its own, only its custom fields are copies. */
 export function refuseCopy(db: DB, type: string, id: string, whole = false): void {
   if (whole && type === 'asset' && docJson(db, 'asset', id)?.device) return;
   const by = ownerOf(db, type, id);

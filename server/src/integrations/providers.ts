@@ -107,7 +107,7 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'ninjaone', name: 'NinjaOne', category: 'rmm',
-    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details. Keep documentation in step, one way or both ways.',
+    blurb: 'Turn devices into assets with hardware, operating system, network, disk, user and warranty details, and locations into records with their address. Keep documentation in step, one way or both ways.',
     baseUrl: 'https://app.ninjarmm.com',
     regions: [
       { name: 'United States', url: 'https://app.ninjarmm.com' }, { name: 'United States 2', url: 'https://us2.ninjarmm.com' }, { name: 'Europe', url: 'https://eu.ninjarmm.com' },

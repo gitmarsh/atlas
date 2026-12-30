@@ -516,19 +516,30 @@
   };
 
   /* ================= record pages ================= */
+  /* A device says where it stands by name. That leads to the record of the location, unless two are called the same. */
+  var placeOf = function (a) { var f = a.fields.filter(function (x) { return x.l === 'Location' && x.v; })[0]; return f ? f.v.trim().toLowerCase() : ''; };
+  function placeNamed(cid, name) { var hits = A.db.assets.filter(function (x) { return x.layout === 'locations' && x.company === cid && x.name.trim().toLowerCase() === name; }); return hits.length === 1 ? hits[0] : null; }
+  function hereGroup(a) {
+    if (a.layout !== 'locations' || placeNamed(a.company, a.name.trim().toLowerCase()) !== a) return '';
+    var here = A.db.assets.filter(function (x) { return x.company === a.company && x.layout !== 'locations' && placeOf(x) === a.name.trim().toLowerCase(); }), per = {};
+    here.forEach(function (x) { per[x.layout] = (per[x.layout] || 0) + 1; });
+    return !here.length ? '' : group('here', 'At this location', here.length, here.length > 12
+      ? '<ul class="rows">' + Object.keys(per).sort(function (x, y) { return per[y] - per[x]; }).map(function (k) { var l = A.layout(k) || { name: k, icon: 'circle' }; return '<li><a href="#/c/' + a.company + '/l/' + k + '">' + icon(l.icon, 'icon--sm') + '<span class="grow t">' + esc(l.name) + '</span><span class="muted">' + per[k] + '</span></a></li>'; }).join('') + '</ul>'
+      : '<ul class="rows">' + here.sort(function (x, y) { return x.name.localeCompare(y.name); }).map(function (x) { return '<li><a href="#/a/' + x.id + '">' + icon((A.layout(x.layout) || { icon: 'circle' }).icon, 'icon--sm') + '<span class="grow t">' + esc(x.name) + '</span></a></li>'; }).join('') + '</ul>');
+  }
   V.asset = function (id) {
     var db = A.db, a = A.asset(id); if (!a) return notFound('Asset');
     var c = A.company(a.company), l = A.layout(a.layout) || { name: 'Asset', icon: 'circle', id: '' };
-    var pws = db.passwords.filter(function (p) { return p.asset === id; }), at = tabState('activity', 'history');
+    var pws = db.passwords.filter(function (p) { return p.asset === id; }), at = tabState('activity', 'history'), place = a.layout !== 'locations' && placeOf(a) ? placeNamed(a.company, placeOf(a)) : null;
     var fields = a.fields.map(function (f) {
       if (f.h) return '<h2 class="fields__heading">' + esc(f.h) + '</h2>';
-      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + fieldValue(f, id) + '</dd></div>';
+      return '<div class="fields__row' + (f.full ? ' fields__row--full' : '') + '"><dt>' + esc(f.l) + '</dt><dd>' + (place && f.l === 'Location' ? link('#/a/' + place.id, f.v) : fieldValue(f, id)) + '</dd></div>';
     }).join('');
     var where = a.rack;
     if (A.remote) db.racks.forEach(function (r) { var us = Object.keys(r.units).filter(function (u) { return r.units[u].a === id; }).map(Number); if (us.length) where = { name: r.name, id: r.id, pos: 'Unit ' + Math.min.apply(null, us) + (us.length > 1 ? ' to ' + Math.max.apply(null, us) : '') }; });
     var rack = where ? '<div class="banner"><span class="icon-tile">' + icon('glo:racks') + '</span><div class="grow"><strong>' + esc(where.name) + '</strong><p class="small muted">' + esc(where.pos) + '</p></div>' + link(where.id ? '#/racks/' + where.id : '#/c/' + a.company + '/racks', 'Open rack') + '</div>' : '';
     var views = db.prefs.visits['asset:' + id] || 0;
-    var aside = (A.remote ? A.warranty.group(a) : '') +
+    var aside = (A.remote ? A.warranty.group(a) : '') + hereGroup(a) +
       group('related', 'Related Items', A.relCount('asset', id), A.relatedBody('asset', id)) +
       group('pw', 'Passwords', A.canUsePasswords(a.company) ? pws.length : null, !A.canUsePasswords(a.company) ? '<p class="muted">' + icon('lock', 'icon--sm') + W(' Hidden: you have no access to this client’s passwords.</p>') : pws.length ? '<ul class="rows">' + pws.map(function (p) { return '<li class="has-copies"><a href="#/passwords/' + p.id + '">' + icon('key', 'icon--sm') + '<span class="grow t">' + esc(p.name) + '</span></a>' + A.copyButtons(p) + '</li>'; }).join('') + '</ul>' : '<p class="muted">None</p>') +
       local(group('photos', 'Photos', 0, '<p class="muted">None</p>') +

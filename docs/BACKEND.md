@@ -556,6 +556,9 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
   mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Locations of NinjaOne** come with the device sync: one record in the Locations layout each (`location:<id>` in `asset_links`), matched by name with one that is there. The address is one text there;
+  `lib/address.ts` takes an American one apart when that is certain, else it stays whole in the first line. Devices carry the name the location has in Atlas, and the page links the
+  two by that name. When NinjaOne does not answer for locations, theirs stay as they are. Their custom fields go on the same record.
 - **Backups** (`datto-bcdr.ts`, `slide-bcdr.ts`): one record in the Backup layout per appliance. "Protected systems" says what needs attention, "System details" how each
   system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, Endpoint Backup and
   Microsoft 365 tenants are records of their own (`saas:`, `dtc:`, `cc4pc:` in `asset_links`). A list that does not answer is named in the run; its fields and records stay as
