@@ -61,7 +61,7 @@
   }
   A.aiOf = function (c) {
     var g = 'ai-of-' + c.id, t = H.tabState(g, 'own'), own = all().filter(function (s) { return s.company === c.id; }), lib = all().filter(function (s) { return !s.company; });
-    return H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['AI']], 'ai:ai', 'AI', '', add('', c.id)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>' +
+    return H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['AI']], 'glo:ai', 'AI', '', add('', c.id)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>' +
       (t === 'own' ? table('ai-' + c.id, own, { empty: W('Prompts, agents and connections of this client only. What every client can use is in the library.'), add: add('', c.id) }) : '<p class="muted" style="margin-bottom:12px">' + W('For every client. Add one, and this client gets a copy that can be changed on its own.') + '</p>' + table('ai-lib-' + c.id, lib, { take: { own: own, cid: c.id }, empty: 'The library is empty.' }));
   };
 

@@ -99,7 +99,7 @@
       } else {
         var folders = {}; arts.forEach(function (a) { if (a.folder) folders[a.folder] = (folders[a.folder] || 0) + 1; });
         var names = Object.keys(folders).sort();
-        main = H.listHead(base.concat([['Knowledge Base']]), 'book', c.name + ' Knowledge Base', '', newBtn) +
+        main = H.listHead(base.concat([['Knowledge Base']]), 'glo:knowledge-base', c.name + ' Knowledge Base', '', newBtn) +
           (names.length ? '<div class="linkcards">' + names.map(function (n) { return '<a class="linkcard" href="#/c/' + cid + '/kb/' + encodeURIComponent(n) + '"><span class="icon-tile">' + icon('folder') + '</span><span><strong>' + esc(n) + ' (' + folders[n] + ')</strong><p>Folder</p></span></a>'; }).join('') + '</div>' : '') +
           H.articlesTable('kb-' + cid, arts, false, cid);
       }
@@ -116,7 +116,7 @@
       })).concat(photos.map(function (p) { return '<div class="photo-tile">' + icon('camera', 'icon--lg') + '<span>' + esc(p.name) + '</span></div>'; }));
       var seg = [['large', 'Large grid'], ['small', 'Small grid'], ['list', 'List']].map(function (m) { return '<button type="button" data-act="photo-mode" data-key="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>'; }).join('');
       var opt = function (v, l) { return '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>'; };
-      main = H.listHead(folder ? base.concat([['Photos', '#/c/' + cid + '/photos'], [folder.name]]) : base.concat([['Photos']]), 'camera', folder ? folder.name : 'Photos', '',
+      main = H.listHead(folder ? base.concat([['Photos', '#/c/' + cid + '/photos'], [folder.name]]) : base.concat([['Photos']]), 'glo:photos', folder ? folder.name : 'Photos', '',
           folder ? btn('Rename', 'pf-rename', 'data-id="' + folder.id + '"', 'edit') + btn('Delete folder', 'pf-del', 'data-id="' + folder.id + '"', 'trash', 'btn--danger') : btn('New Folder', 'pf-new', C, 'folder')) +
         '<div class="toolbar"><div class="seg" role="group" aria-label="View">' + seg + '</div><label class="small">Sort by: <select class="input" style="display:inline-block;width:auto" data-act="photo-sort">' + opt('name', 'Name A→Z') + opt('za', 'Name Z→A') + opt('new', 'Newest') + '</select></label></div>' +
         (tiles.length ? '<div class="photo-grid photo-grid--' + mode + '">' + tiles.join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>') +
@@ -163,7 +163,7 @@
         }).join('') || '<div class="card"><div class="empty"><p>' + (s.runs.length ? 'All runs are complete' : 'No runs yet') + '</p></div></div>');
     }
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:process-completion') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
       H.editButtons('process', id, demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary')) + '</div></div>' +
       '<div class="tabs" role="group">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
@@ -183,7 +183,7 @@
     var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
     var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('network') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:networks') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' +
       '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
@@ -205,7 +205,7 @@
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Websites', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('globe') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id, demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:websites') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id, demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a>') + '</div></div>' + H.flagBanners('website', id) +
       (w.notes ? '<p class="page-desc">' + esc(w.notes) + '</p>' : '') +
       '<dl class="card summary">' + dl('Status', w.status ? (A.remote ? A.stateHtml(w) + ' ' : '') + esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
