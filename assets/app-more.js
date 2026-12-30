@@ -36,13 +36,13 @@
   function light(c) { var l = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; }
   function contrast(a, b) { var x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
   A.accentShades = function (hex, dark) {
-    var c = rgb(hex), ground = dark ? [31, 36, 45] : [243, 244, 246], away = dark ? [255, 255, 255] : [0, 0, 0], ink = c, black = [0, 0, 0], white = [255, 255, 255];
+    var c = rgb(hex), ground = dark ? [28, 30, 33] : [240, 242, 245], away = dark ? [255, 255, 255] : [0, 0, 0], ink = c, black = [0, 0, 0], white = [255, 255, 255];
     for (var part = 0.05; contrast(ink, ground) < 4.5 && part <= 1; part += 0.05) ink = mix(c, away, part);
     var css = function (x) { return 'rgb(' + x.join(', ') + ')'; };
     return [hex, css(mix(c, white, 0.18)), css(ink), css(mix(c, dark ? [24, 28, 35] : white, dark ? 0.78 : 0.85)), css(contrast(c, black) >= contrast(c, white) ? black : white)];
   };
   function applyAccent() {
-    var s = A.db.settings, dark = A.db.prefs.theme === 'dark', v = s && (dark ? s.accentDark : s.accentLight), st = document.documentElement.style, shades = v && A.accentShades(v, dark);
+    var s = A.db.settings, dark = A.dark(), v = s && (dark ? s.accentDark : s.accentLight), st = document.documentElement.style, shades = v && A.accentShades(v, dark);
     ACCENT.forEach(function (k, i) { if (v) st.setProperty(k, shades[i]); else st.removeProperty(k); });
   }
   var header0 = V.header; V.header = function (nav) { applyAccent(); return header0(nav); };
@@ -99,7 +99,7 @@
       } else {
         var folders = {}; arts.forEach(function (a) { if (a.folder) folders[a.folder] = (folders[a.folder] || 0) + 1; });
         var names = Object.keys(folders).sort();
-        main = H.listHead(base.concat([['Knowledge Base']]), 'glo:knowledge-base', c.name + ' Knowledge Base', '', newBtn) +
+        main = H.listHead(base.concat([['Knowledge Base']]), 'c:knowledge-base', c.name + ' Knowledge Base', '', newBtn) +
           (names.length ? '<div class="linkcards">' + names.map(function (n) { return '<a class="linkcard" href="#/c/' + cid + '/kb/' + encodeURIComponent(n) + '"><span class="icon-tile">' + icon('folder') + '</span><span><strong>' + esc(n) + ' (' + folders[n] + ')</strong><p>Folder</p></span></a>'; }).join('') + '</div>' : '') +
           H.articlesTable('kb-' + cid, arts, false, cid);
       }
@@ -116,7 +116,7 @@
       })).concat(photos.map(function (p) { return '<div class="photo-tile">' + icon('camera', 'icon--lg') + '<span>' + esc(p.name) + '</span></div>'; }));
       var seg = [['large', 'Large grid'], ['small', 'Small grid'], ['list', 'List']].map(function (m) { return '<button type="button" data-act="photo-mode" data-key="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>'; }).join('');
       var opt = function (v, l) { return '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>'; };
-      main = H.listHead(folder ? base.concat([['Photos', '#/c/' + cid + '/photos'], [folder.name]]) : base.concat([['Photos']]), 'glo:photos', folder ? folder.name : 'Photos', '',
+      main = H.listHead(folder ? base.concat([['Photos', '#/c/' + cid + '/photos'], [folder.name]]) : base.concat([['Photos']]), 'c:photos', folder ? folder.name : 'Photos', '',
           folder ? btn('Rename', 'pf-rename', 'data-id="' + folder.id + '"', 'edit') + btn('Delete folder', 'pf-del', 'data-id="' + folder.id + '"', 'trash', 'btn--danger') : btn('New Folder', 'pf-new', C, 'folder')) +
         '<div class="toolbar"><div class="seg" role="group" aria-label="View">' + seg + '</div><label class="small">Sort by: <select class="input" style="display:inline-block;width:auto" data-act="photo-sort">' + opt('name', 'Name A→Z') + opt('za', 'Name Z→A') + opt('new', 'Newest') + '</select></label></div>' +
         (tiles.length ? '<div class="photo-grid photo-grid--' + mode + '">' + tiles.join('') + '</div>' : '<div class="card"><div class="empty"><p>None</p></div></div>') +
@@ -135,37 +135,26 @@
     p.runs = runs.length; p.complete = runs.length ? Math.round(complete / runs.length * 100) : 0;
     return { runs: runs, completed: complete, total: total };
   }
+  /* The tab says what is shown: 'tasks' the process itself, 'runs' all its runs, 'run:x' one of them, 'last' the newest. */
   V.process = function (id) {
     var db = A.db, p = A.find(db.processes, id); if (!p) return H.notFound('Process');
-    var c = A.company(p.company), s = syncProcess(p), t = tabState('proc-' + id, 'tasks'), body;
-    if (t === 'tasks') {
-      body = (p.desc ? '<section class="card" style="padding:16px;margin-bottom:12px"><h2>Process Description</h2><p>' + esc(p.desc) + '</p></section>' : '') + '<h2 class="section-title">Tasks</h2>' +
-        ((p.tasks || []).map(function (task, i) {
-          return H.group('pt-' + id + '-' + i, (i + 1) + '. ' + task.name + ' · ' + (task.subs || []).length + ' subtasks', null,
-            (task.desc ? '<p class="muted" style="margin-bottom:8px">' + esc(task.desc) + '</p>' : '') + '<ul style="list-style:disc;padding-left:24px">' + (task.subs || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>');
-        }).join('') || '<div class="card"><div class="empty"><p>No tasks</p></div></div>');
-    } else {
-      var showDone = !!UI.showDoneRuns, stat = function (n, l) { return '<div class="card" style="padding:16px"><strong style="font-size:22px">' + n + '</strong><p class="small muted">' + l + '</p></div>'; };
-      var list = s.runs.filter(function (r) { return showDone || runDone(r) < s.total || !s.total; });
-      body = '<div class="statrow">' + stat(s.completed, 'Completed Runs') + stat(s.runs.length, 'Total Runs') + stat(p.complete + '%', 'Completion Rate') + '</div>' +
-        '<label class="check" style="margin-bottom:12px"><input type="checkbox" data-act="runs-done"' + (showDone ? ' checked' : '') + '>Show completed runs</label>' +
-        (list.map(function (run, n) {
-          var d = runDone(run), pct = s.total ? Math.round(d / s.total * 100) : 0;
-          return H.group('run-' + run.id, 'Run started ' + A.date(run.started, true) + ' by ' + run.by + ' · ' + pct + '%' + (A.remote ? A.runNote(run) : ''), null,
-            '<div class="progress" role="img" aria-label="' + pct + '% complete"><span style="width:' + pct + '%"></span></div>' +
-            (p.tasks || []).map(function (task, i) {
-              return '<h3 style="margin:12px 0 4px">' + (i + 1) + '. ' + esc(task.name) + '</h3>' + (task.subs || []).map(function (x, j) {
-                var k = i + '.' + j;
-                return '<label class="check"><input type="checkbox" data-act="run-task" data-id="' + run.id + '" data-key="' + k + '"' + (run.done[k] ? ' checked' : '') + '>' + esc(x) + '</label>';
-              }).join('');
-            }).join(''),
-            H.serverBtn('Plan', 'run-plan', 'data-id="' + run.id + '"', 'calendar', 'btn--ghost') + '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="run-del" data-id="' + run.id + '" aria-label="Delete this run">' + icon('trash', 'icon--sm') + '</button>');
-        }).join('') || '<div class="card"><div class="empty"><p>' + (s.runs.length ? 'All runs are complete' : 'No runs yet') + '</p></div></div>');
-    }
+    var c = A.company(p.company), s = syncProcess(p), g = 'proc-' + id, t = tabState(g, 'tasks'), T = 'data-act="tab" data-group="' + esc(g) + '"';
+    var run = t === 'last' ? s.runs.slice().sort(function (a, b) { return a.started < b.started ? 1 : -1; })[0] : A.find(s.runs, t.replace(/^run:/, '')), open = s.runs.filter(function (r) { return !s.total || runDone(r) < s.total; }), done = run ? runDone(run) : 0;
+    var steps = (p.tasks || []).map(function (task, i) {
+      var subs = task.subs || [], ticked = run ? subs.filter(function (x, j) { return run.done[i + '.' + j]; }).length : 0;
+      return '<div class="flow__step"><span class="flow__n' + (run && subs.length && ticked === subs.length ? ' flow__n--done' : '') + '" aria-hidden="true">' + (i + 1) + '</span><div class="flow__in"><div class="flow__head"><h2>' + esc(task.name) + '</h2><span>' + (run ? ticked + ' of ' + subs.length + ' done' : subs.length + (subs.length === 1 ? ' subtask' : ' subtasks')) + '</span>' + (task.desc ? '<p>' + esc(task.desc) + '</p>' : '') + '</div>' +
+        subs.map(function (x, j) { var k = i + '.' + j; return run ? '<label class="check flow__sub"><input type="checkbox" data-act="run-task" data-id="' + esc(run.id) + '" data-key="' + k + '"' + (run.done[k] ? ' checked' : '') + '>' + esc(x) + '</label>' : '<p class="flow__sub">' + esc(x) + '</p>'; }).join('') + '</div></div>';
+    }).join('');
+    var stat = function (n, l) { return '<div class="card wtile" style="cursor:default"><span class="n">' + n + '</span><span class="l">' + l + '</span></div>'; };
+    var list = '<div class="statrow">' + stat(s.runs.length, 'Runs') + stat(s.completed, 'Completed') + stat(p.complete + '%', 'Completion rate') + '</div><section class="card list">' + s.runs.map(function (r) { var d = runDone(r); return '<button type="button" class="item" style="width:100%;border-width:1px 0 0;background:none;text-align:left;cursor:pointer" ' + T + ' data-key="run:' + esc(r.id) + '"><span class="item__name">' + A.date(r.started, true) + '<br><span class="item__note">' + esc('Started by ' + r.by + (A.remote ? A.runNote(r) : '')) + '</span></span><span class="item__note">' + (s.total && d >= s.total ? 'Completed' : d + ' of ' + s.total + ' done') + '</span></button>'; }).join('') + (s.runs.length ? '' : '<p class="muted" style="padding:14px 0">No runs yet</p>') + '</section>';
+    var side = (run ? A.gauge(s.total ? done / s.total : 0, (s.total ? Math.round(done / s.total * 100) : 0) + '%', done + ' of ' + s.total + ' done') + '<button type="button" class="btn" ' + T + ' data-key="tasks">' + (s.total && done >= s.total ? 'Close' : 'Back to the process') + '</button><p>' + esc('Started ' + A.date(run.started, true) + ' by ' + run.by + (A.remote ? A.runNote(run) : '')) + '</p>'
+      : A.gauge(0, String(s.total), 'subtasks in ' + (p.tasks || []).length + ((p.tasks || []).length === 1 ? ' task' : ' tasks')) + btn('Start run', 'run-start', 'data-id="' + esc(id) + '"', '', 'btn--primary') + (p.desc ? '<p>' + esc(p.desc) + '</p>' : '')) +
+      open.filter(function (r) { return r !== run; }).slice(0, 4).map(function (r) { return '<button type="button" class="flow__line" ' + T + ' data-key="run:' + esc(r.id) + '">Run of ' + A.date(r.started) + '<span>' + runDone(r) + ' of ' + s.total + '</span></button>'; }).join('') +
+      (s.runs.length ? '<button type="button" class="flow__line" ' + T + ' data-key="runs">All runs<span>' + s.runs.length + '</span></button>' : '') +
+      '<div class="flow__tools">' + (run ? H.serverBtn('Plan', 'run-plan', 'data-id="' + esc(run.id) + '"') + '<button type="button" class="btn btn--danger" data-act="run-del" data-id="' + esc(run.id) + '">Delete run</button>' : H.serverBtn('Edit', 'mut-edit', 'data-kind="process" data-id="' + esc(id) + '"') + H.serverBtn('Print', 'print', '')) + '</div>';
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Processes', '#/c/' + c.id + '/processes'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:process-completion') + '</span><h1>' + esc(p.name) + '</h1></div><div class="btn-group">' +
-      H.editButtons('process', id, demoBtn('Print', 'Printing a process', 'print') + H.serverBtn('Print', 'print', '', 'print') + btn('Start Run', 'run-start', 'data-id="' + esc(id) + '"', 'play', 'btn--primary')) + '</div></div>' +
-      '<div class="tabs" role="group">' + tab('proc-' + id, 'tasks', 'Tasks') + tab('proc-' + id, 'runs', 'Process Runs', s.runs.length) + '</div><div class="measure">' + body + '</div>';
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:processes') + '</span><h1>' + esc(p.name) + '</h1></div>' + (A.remote ? '<div class="btn-group">' + A.menu('more-' + id, icon('more', 'icon--sm'), 'class="btn btn--icon" aria-label="More options"', A.recordMore('process', id) + '<div class="menu__sep"></div><button type="button" class="menu__item menu__item--danger" data-act="mut-del" data-kind="process" data-id="' + esc(id) + '">' + icon('trash') + 'Permanent delete</button>', true) + '</div>' : '') + '</div>' +
+      '<div class="flow"><div>' + (t === 'runs' ? list : '<section class="card flow__steps" aria-label="Tasks">' + (steps || '<div class="empty"><p>No tasks yet</p></div>') + '</section>') + '</div><aside class="panel flow__side" aria-label="' + (run ? 'This run' : 'This process') + '">' + side + '</aside></div>';
     return { nav: 'c', title: p.name, html: H.shell(H.clientSidebar(c, 'processes'), main) };
   };
 
@@ -183,7 +172,7 @@
     var trail = [], up = A.find(A.db.networks, n.parent); while (up && trail.length < 40) { trail.unshift([up.cidr, '#/networks/' + up.id]); up = A.find(A.db.networks, up.parent); }
     var kids = A.db.networks.filter(function (x) { return A.remote && x.parent === id; }), ips = n.addresses || [], from = n.details || {}, R = 'data-id="' + esc(id) + '"', text = function (v) { return v ? esc(v) : '<span class="muted">—</span>'; };
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Networks', '#/c/' + c.id + '/networks']].concat(trail, [[n.name]])) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:networks') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:networks') + '</span><h1>' + esc(n.name) + '</h1></div><div class="btn-group">' + H.editButtons('network', id) + '</div></div>' + (n.description ? '<p class="page-desc">' + esc(n.description) + '</p>' : '') +
       '<h2 class="section-title">Network Details</h2><dl class="card summary">' + dl('CIDR Range', '<span class="mono">' + esc(n.cidr) + '</span>') + (A.remote ? dl('Status', text(n.status)) + dl('Role', text(n.role)) + dl('VLAN', text(n.vlan)) + (from.from ? dl('Gateway', '<span class="mono">' + text(from.gateway) + '</span>') + dl('DHCP', text(from.dhcp)) + dl('DNS', text(from.dns)) + (from.reserved.length ? dl('Not given out by DHCP', from.reserved.map(esc).join('<br>')) : '') : '') : '') + dl('Number of Usable IP Addresses', ci.usable) + dl('Available Addresses', free) +
       dl('First Available IP Address', '<span class="mono">' + esc(n.firstFree || '—') + '</span>') + dl('Mask', '<span class="mono">' + ci.mask + '</span>') + dl('Wildcard', '<span class="mono">' + ci.wildcard + '</span>') + dl('Mask Bits', ci.bits) + '</dl>' + (from.from ? '<p class="note" style="margin:0 0 16px">' + icon('sync', 'icon--sm') + ' From ' + esc(from.from) + ', site ' + (/^https:/.test(from.url) ? '<a href="' + esc(from.url) + '" target="_blank" rel="noopener noreferrer">' + esc(from.site) + '</a>' : esc(from.site)) + '. It stays up to date by itself; what you type here is kept.</p>' : '') +
       '<section class="card" style="padding:16px;margin-bottom:16px"><h2>Allocation ' + pct + '% used</h2><div class="progress" style="margin:8px 0" role="img" aria-label="' + pct + '% of addresses assigned"><span style="width:' + pct + '%"></span></div><p class="small muted">Assigned ' + used + ' · Available ' + free + '</p></section>' +
@@ -205,7 +194,7 @@
     var exp = function (iso) { return iso ? '<strong>' + A.daysUntil(iso) + ' days</strong><p class="small muted">' + A.date(iso) + '</p>' : '<span class="muted">Not checked</span>'; };
     var recs = function (title, cols) { return '<section class="card" style="margin-bottom:12px"><header class="block__head"><h2>' + title + '</h2></header><div class="table-wrap" style="border:0"><table class="data"><thead><tr>' + cols.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" class="muted">None</td></tr></tbody></table></div></section>'; };
     var main = H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Websites', '#/c/' + c.id + '/websites'], [w.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:websites') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id, demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:websites') + '</span><h1>' + esc(w.name) + '</h1></div><div class="btn-group">' + H.editButtons('website', id, demoBtn('Refresh', 'Website monitoring', 'redo') + (w.monitor ? H.serverBtn('Check now', 'web-check', 'data-id="' + esc(id) + '"', 'redo') : '') +
       '<a class="btn" href="' + esc(w.name) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open Website</a>') + '</div></div>' + H.flagBanners('website', id) +
       (w.notes ? '<p class="page-desc">' + esc(w.notes) + '</p>' : '') +
       '<dl class="card summary">' + dl('Status', w.status ? (A.remote ? A.stateHtml(w) + ' ' : '') + esc(w.status) + '<p class="small muted">' + A.date(w.checked, true) + '</p>' : '<span class="muted">Not monitored</span>') + dl('Name Expires In', exp(w.domainExpires)) + dl('SSL Cert Expires In', exp(w.sslExpires)) + '</dl>' +
@@ -288,7 +277,7 @@
   function designPage() {
     var s = A.db.settings, col = function (k, l, def) { return '<div class="line"><label for="acc-' + k + '"><strong>' + l + '</strong></label><input type="color" id="acc-' + k + '" data-act="accent" data-key="' + k + '" value="' + (s[k] || def) + '"></div>'; };
     return adminHead('design') + intro(['Customize Your Instance Appearance', 'Customize your instance’s colors, logos, styles and more.']) + '<div class="settings">' +
-      '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f0870f') + col('accentDark', 'Dark mode accent color', '#72a9e3') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
+      '<section class="card"><h2>Branding</h2>' + col('accentLight', 'Light mode accent color', '#f08a24') + col('accentDark', 'Dark mode accent color', '#f08a24') + '<p style="margin-top:12px">' + btn('Reset Colors to Default', 'accent-reset', '', 'redo') + '</p>' +
       '<p class="note">The accent colors apply straight away. Atlas picks readable shades of it for links and button text.</p></section>' +
       (A.remote ? A.brandCards() : '') + H.local('<section class="card"><h2>Logos, emails, stylesheet, PDF handoffs, QR codes</h2><p class="muted">These sections exist on the reference site but are not rebuilt in the prototype.</p></section>') + '</div>';
   }
@@ -393,7 +382,7 @@
       : null;
     if (main == null) return admin0(key);
     var title = 'Admin'; H.ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) title = x[1]; }); });
-    return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), main) };
+    return { nav: 'admin', title: title, html: H.shell('', main) };
   };
 
   /* ================= dashboard customizing ================= */
@@ -472,7 +461,7 @@
       case 'run-start':
         p = A.find(db.processes, d('id')); if (!p) break;
         db.runs.unshift({ id: A.uid('run'), process: p.id, started: A.now(), by: db.user.name, done: {} }); syncProcess(p);
-        UI.tabs['proc-' + p.id] = 'runs'; A.log('started a run of', p.name); A.save(); A.render(); break;
+        UI.tabs['proc-' + p.id] = 'last'; A.log('started a run of', p.name); A.save(); A.render(); break;
       case 'run-del':
         var run = A.find(db.runs, d('id')); if (!run) break;
         db.runs = db.runs.filter(function (r) { return r.id !== run.id; }); p = A.find(db.processes, run.process); if (p) syncProcess(p); A.save(); A.render(); break;
@@ -539,7 +528,6 @@
         var h = db.prefs.dash.hidden.filter(function (t) { return t !== k; }); if (!el.checked) h.push(k);
         db.prefs.dash.hidden = h; A.save(); A.render(); break;
       case 'photo-sort': UI.photoSort = el.value; A.render(); break;
-      case 'runs-done': UI.showDoneRuns = el.checked; A.render(); break;
       case 'run-task':
         var run = A.find(db.runs, el.getAttribute('data-id')); if (!run) break;
         run.done[k] = el.checked; var p = A.find(db.processes, run.process); if (p) syncProcess(p); A.save(); A.render(); break;

@@ -129,9 +129,9 @@ export default function collect(db: DB, user: SessionUser): Collections {
     };
   });
 
-  const websites = db.prepare('SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().map((r) => {
-    const w = r as { id: string; company_id: string; name: string; notes: string; status: string; monitored_at: string | null; checked_at: string | null; domain_expires: string | null; ssl_expires: string | null; monitor: number; state: string; details: string; info: string }, details = JSON.parse(w.details) as Details;
-    return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, details, info: JSON.parse(w.info) as unknown, found: foundOf(w.name, details) };
+  const websites = db.prepare('SELECT w.*, (SELECT ms FROM website_checks c WHERE c.website_id = w.id ORDER BY at DESC LIMIT 1) AS ms FROM websites w WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').all().map((r) => {
+    const w = r as { id: string; company_id: string; name: string; notes: string; status: string; monitored_at: string | null; checked_at: string | null; domain_expires: string | null; ssl_expires: string | null; monitor: number; state: string; details: string; info: string; ms: number | null }, details = JSON.parse(w.details) as Details;
+    return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, ms: w.ms, details, info: JSON.parse(w.info) as unknown, found: foundOf(w.name, details) };
   });
 
   const named = new Map<string, number[]>(), networks = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL').sort(byAddress).map((r) => { const n = networkJson(db, r, named); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
@@ -140,7 +140,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
 
   const racks = all<RackRow>(db, 'SELECT * FROM racks WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE').map((k) => {
     const { occupied, utilization, power, draw } = rackFigures(db, k), map: Record<string, unknown> = {};
-    for (const u of occupied) map[String(u.unit)] = { ...(u.asset_id ? { a: u.asset_id } : { r: u.label ?? '' }), ...(u.watts ? { w: u.watts } : {}) };
+    for (const u of occupied) map[String(u.unit)] = { ...(u.asset_id ? { a: u.asset_id } : { r: u.label ?? '' }), ...(u.watts ? { w: u.watts } : {}), ...(u.kind ? { k: u.kind } : {}), ...(u.base ? { b: u.base } : {}) };
     return { id: k.id, company: k.company_id, name: k.name, height: k.height, start: k.start, ...rackDetails(k), units: map, utilization: `${utilization}%`, power: power === null ? '—' : `${power}%`, draw: `${draw} W` };
   });
 

@@ -78,9 +78,9 @@
       '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
       '<h2 class="section-title">Available (' + S.providers.length + ')</h2><div class="providers">' + S.providers.map(providerCard).join('') + '</div>' +
       (S.error ? note(esc(S.error.message || 'Could not load connections')) : '');
-    return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), main) };
+    return { nav: 'admin', title: 'Integrations', html: H.shell('', main) };
   }
-  function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
+  function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell('', H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
   /* Logos of the providers: file, and whether it fills its tile or needs a dark one. */
   var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], cipp: ['cipp.png'], tempstick: ['tempstick.png', 'full'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
   A.providerLogo = function (code, small) {

@@ -254,7 +254,7 @@
           { key: 'act', label: '', sort: false, hide: false, html: function (l) { return '<button type="button" class="btn btn--ghost btn--icon" data-act="layout-edit" data-id="' + esc(l.id) + '" aria-label="Edit ' + esc(l.name) + '">' + icon('edit', 'icon--sm') + '</button>' +
             '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="layout-del" data-id="' + esc(l.id) + '" aria-label="Delete ' + esc(l.name) + '">' + icon('trash', 'icon--sm') + '</button>'; } }
         ] });
-    return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), main) };
+    return { nav: 'admin', title: title, html: H.shell('', main) };
   };
 
   /* ---------- hooks ---------- */

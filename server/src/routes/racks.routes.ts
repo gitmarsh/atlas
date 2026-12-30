@@ -9,7 +9,9 @@ import { removeRecordMeta } from '../records.js';
 import { assetName, companyName, conflict, creatorName, log, meta, requireCompany, requireAsset, params } from '../slices/shared.js';
 
 export interface RackRow { id: string; company_id: string; name: string; height: number; start: number; role: string; description: string; serial: string; asset_tag: string; width: number; max_watts: number; descending: number; created_at: string; updated_at: string; created_by: string | null }
-interface UnitRow { unit: number; asset_id: string | null; label: string | null; watts: number }
+interface UnitRow { unit: number; asset_id: string | null; label: string | null; watts: number; kind: string; base: number | null }
+/** Equipment that is drawn with a face of its own. A label without one of these is a reservation. */
+const GEAR = ['server', 'switch', 'firewall', 'patch', 'nas', 'ups', 'shelf', 'cable', 'blank'] as const;
 
 export const MAX_HEIGHT = 200;
 
@@ -29,14 +31,15 @@ const rackSchema = z.object({
   descending: z.boolean().default(false),
 });
 const rackUpdate = rackSchema.partial();
-const unitEntry = z.object({ assetId: z.string().trim().min(1).optional(), label: z.string().trim().min(1, 'Reservation label cannot be empty').max(200, 'Keep it under 200 characters').optional(), watts: z.number().int().min(0).max(100_000).optional() }).strict();
+const unitEntry = z.object({ assetId: z.string().trim().min(1).optional(), label: z.string().trim().min(1, 'Reservation label cannot be empty').max(200, 'Keep it under 200 characters').optional(), watts: z.number().int().min(0).max(100_000).optional(),
+  kind: z.enum(GEAR).optional(), /** Its lowest unit, so that two alike side by side stay two. */ base: z.number().int().min(1).optional() }).strict();
 const unitsSchema = z.object({ units: z.record(z.string(), unitEntry) });
 
 function units(db: RequestContext['db'], rackId: string): UnitRow[] {
-  return all<UnitRow>(db, 'SELECT unit, asset_id, label, watts FROM rack_units WHERE rack_id = ? ORDER BY unit', rackId);
+  return all<UnitRow>(db, 'SELECT unit, asset_id, label, watts, kind, base FROM rack_units WHERE rack_id = ? ORDER BY unit', rackId);
 }
 
-type Mounted = ({ assetId: string } | { label: string }) & { watts?: number };
+type Mounted = ({ assetId: string } | { label: string }) & { watts?: number; kind?: string; base?: number };
 /** Figures of a rack: how much of its height and of its power is spoken for. */
 export function rackFigures(db: RequestContext['db'], r: RackRow) {
   const occupied = units(db, r.id), draw = occupied.reduce((n, u) => n + u.watts, 0);
@@ -46,7 +49,7 @@ export const rackDetails = (r: RackRow) => ({ role: r.role, description: r.descr
 
 function present(db: RequestContext['db'], r: RackRow, withCompany: boolean) {
   const { occupied, ...figures } = rackFigures(db, r), map: Record<string, Mounted> = {};
-  for (const u of occupied) map[String(u.unit)] = { ...(u.asset_id ? { assetId: u.asset_id } : { label: u.label ?? '' }), ...(u.watts ? { watts: u.watts } : {}) };
+  for (const u of occupied) map[String(u.unit)] = { ...(u.asset_id ? { assetId: u.asset_id } : { label: u.label ?? '' }), ...(u.watts ? { watts: u.watts } : {}), ...(u.kind ? { kind: u.kind } : {}), ...(u.base ? { base: u.base } : {}) };
   return {
     id: r.id, company: r.company_id, name: r.name, height: r.height, start: r.start, ...rackDetails(r), units: map, ...figures,
     ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
@@ -142,12 +145,12 @@ const racks: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
         const other = db.prepare('SELECT rack_id FROM rack_units WHERE asset_id = ? AND rack_id <> ?').get(value.assetId, row.id) as { rack_id: string } | undefined;
         if (other) throw conflict('This asset is already mounted in another rack');
       }
-      next.push({ unit, asset_id: value.assetId ?? null, label: value.label ?? null, watts: value.watts ?? 0 });
+      next.push({ unit, asset_id: value.assetId ?? null, label: value.label ?? null, watts: value.watts ?? 0, kind: value.kind ?? '', base: value.base ?? null });
     }
     tx(db, () => {
       db.prepare('DELETE FROM rack_units WHERE rack_id = ?').run(row.id);
-      const ins = db.prepare('INSERT INTO rack_units (rack_id, unit, asset_id, label, watts) VALUES (?, ?, ?, ?, ?)');
-      for (const u of next) ins.run(row.id, u.unit, u.asset_id, u.label, u.watts);
+      const ins = db.prepare('INSERT INTO rack_units (rack_id, unit, asset_id, label, watts, kind, base) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      for (const u of next) ins.run(row.id, u.unit, u.asset_id, u.label, u.watts, u.kind, u.base);
       db.prepare('UPDATE racks SET updated_at = ? WHERE id = ?').run(nowIso(), row.id);
       log(db, req, { action: 'updated units of', title: row.name, record: { type: 'rack', id: row.id }, companyId: row.company_id });
     });

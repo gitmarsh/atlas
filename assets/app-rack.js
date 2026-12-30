@@ -1,0 +1,150 @@
+/* The rack builder: equipment is dragged into the rack, or picked and then placed with a click. What was changed stays a
+   draft until "Save layout", which sends every unit at once (PUT /api/racks/:id/units).
+   A piece: { id, u: lowest unit number, h: units, k: kind, a: asset, n: name without an asset, w: watts }. Without a kind
+   and an asset it is a reservation. */
+(function () {
+  'use strict';
+  var A = window.App, V = A.views, H = A.h, W = A.words, esc = A.esc, btn = H.btn, D = document, draft = {}, next = 1;
+  var PARTS = [['server', 'Server', 1], ['server', 'Server', 2], ['switch', 'Switch', 1], ['firewall', 'Firewall', 1], ['patch', 'Patch panel', 1], ['nas', 'NAS', 2], ['ups', 'UPS', 2], ['shelf', 'Shelf', 1], ['cable', 'Cable manager', 1], ['blank', 'Blank panel', 1], ['', 'Reserved space', 1]];
+  var LOOKS = { firewalls: 'firewall', switches: 'switch', 'network-devices': 'switch', wireless: 'switch', nas: 'nas', 'ups-pdu': 'ups' };
+
+  function look(x) { var a = x.a && A.asset(x.a); return x.k || (a ? LOOKS[a.layout] || 'server' : 'reserved'); }
+  function name(x) { var a = x.a && A.asset(x.a); return x.a ? a ? a.name : 'Removed device' : x.n; }
+  function span(u, h) { return h === 1 ? 'U' + u : 'U' + u + ' to U' + (u + h - 1); }
+  function top(r) { return r.start + r.height - 1; }
+  /* Units from the floor of the rack, for a piece that begins at unit u. A rack can also be numbered from the top. */
+  function floor(r, u, h) { return r.descending ? top(r) - (u + h - 1) : u - r.start; }
+  /* Where a piece begins when its lower edge is put on unit u. */
+  function base(r, u, h) { return r.descending ? u - h + 1 : u; }
+
+  /* What the server has, as pieces: units of one piece share their lowest unit; older ones the same content next to each other. */
+  function read(r) {
+    var list = [], last = null;
+    for (var u = r.start; u <= top(r); u++) {
+      var x = r.units[u]; if (!x) { last = null; continue; }
+      if (last && (x.b || last.b ? x.b === last.b : x.a ? x.a === last.a : !last.a && x.r === last.n)) { last.h++; last.w += x.w || 0; }
+      else list.push(last = { id: next++, u: u, h: 1, k: x.k || '', a: x.a || '', n: x.r || '', w: x.w || 0, b: x.b });
+    }
+    return list;
+  }
+  function state(r) { var s = draft[r.id]; if (!s || !s.dirty && s.of !== r) s = draft[r.id] = { of: r, items: read(r), side: s ? s.side : 'front', sel: null, arm: null, target: null, note: '' }; return s; }
+  function fits(r, s, u, h, skip) { return u >= r.start && u + h - 1 <= top(r) && !s.items.some(function (x) { return x.id !== skip && u < x.u + x.h && x.u < u + h; }); }
+  function taken(r, s, but) {
+    var on = {}; A.db.racks.forEach(function (o) { if (o.id !== r.id) Object.keys(o.units).forEach(function (u) { if (o.units[u].a) on[o.units[u].a] = 1; }); });
+    s.items.forEach(function (x) { if (x.a && x.id !== but) on[x.a] = 1; }); return on;
+  }
+  function devices(r, s, but) { var on = taken(r, s, but); return A.db.assets.filter(function (a) { return a.company === r.company && !on[a.id] && !/^(people|locations|licenses|email|cloud-accounts|virtual-machines|vendors)$/.test(a.layout); }).sort(function (a, b) { return a.name.localeCompare(b.name); }); }
+  function options(list, cur) { return list.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === cur ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join(''); }
+
+  /* ================= the page ================= */
+  function view(r) {
+    var s = state(r), may = A.remote, R = 'data-id="' + esc(r.id) + '"', n = r.height, arm = s.arm, sel = A.find(s.items, s.sel), used = s.items.reduce(function (t, x) { return t + x.h; }, 0), gap = 0, run = 0, draw = s.items.reduce(function (t, x) { return t + (x.w || 0); }, 0), nums = '', slots = '';
+    for (var p = 0; p < n; p++) {
+      var u = r.descending ? top(r) - p : r.start + p, free = !s.items.some(function (x) { return u >= x.u && u < x.u + x.h; });
+      run = free ? run + 1 : 0; gap = Math.max(gap, run); nums = '<span>' + u + '</span>' + nums;
+      if (free && may) slots = '<button type="button" class="slot" data-act="rk-slot" ' + R + ' data-key="' + u + '" style="--at:' + p + '" aria-label="Free, U' + u + '" aria-pressed="' + (s.target === u) + '"></button>' + slots;
+    }
+    var gear = s.items.map(function (x) {
+      var f = look(x), rear = s.side === 'rear' && !/^(blank|shelf|cable|reserved)$/.test(f), t = (f === 'reserved' && !/^reserved/i.test(x.n) ? 'Reserved: ' : '') + name(x);
+      return '<button type="button" class="gear face f-' + f + (rear ? ' f-rear' : '') + '" data-act="rk-gear" ' + R + ' data-key="' + x.id + '"' + (may ? ' draggable="true"' : '') + ' style="--at:' + floor(r, x.u, x.h) + ';--h:' + x.h + '" aria-pressed="' + (s.sel === x.id) + '" aria-label="' + esc(t + ', ' + span(x.u, x.h)) + '"><span>' + esc(t) + '</span></button>';
+    }).join('');
+    var says = arm ? 'Pick a free unit for ' + (arm.move || arm.a ? arm.n : 'the ' + arm.n.toLowerCase()) + ' (' + arm.h + 'U).' : s.target ? 'U' + s.target + ' picked. Choose what goes there.' : s.note || (may ? 'Drag equipment into the rack, or pick a part and then a unit.' : 'What stands where.');
+    var left = devices(r, s), pairs = function (l) { return '<dl class="pairs">' + l.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>'; };
+    var blank = [['role', 'role'], ['serial', 'serial number'], ['assetTag', 'asset tag'], ['maxWatts', 'power available']].filter(function (x) { return !r[x[0]]; }).map(function (x) { return x[1]; });
+    var facts = [['Height', n + 'U'], ['Numbering', 'From U' + r.start + (r.descending ? ' at the top' : ' at the bottom')], ['Width', (r.width || 19) + ' in'], ['Power draw', draw + ' W' + (r.maxWatts ? ' of ' + r.maxWatts + ' W' : '')]].concat([['Role', r.role], ['Serial number', r.serial], ['Asset tag', r.assetTag]].filter(function (x) { return x[1]; }));
+    return (r.description ? '<p class="page-desc">' + esc(r.description) + '</p>' : '') + '<div class="bench"><section class="panel" aria-label="Rack"><div class="bench__top"><div class="seg" role="group" aria-label="Side">' + [['front', 'Front'], ['rear', 'Rear']].map(function (x) { return '<button type="button" data-act="rk-side" ' + R + ' data-key="' + x[0] + '" aria-pressed="' + (s.side === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div><p aria-live="polite">' + esc(says) + '</p></div>' +
+      '<div class="rack' + (may ? '' : ' rack--fixed') + '" data-rack="' + esc(r.id) + '"><div class="rack__bay" style="--n:' + n + '"><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__in">' + slots + gear + '<div class="ghost" aria-hidden="true" hidden></div></div></div></div></section>' +
+      '<div class="bench__side"><section class="panel">' + A.gauge(used / n, Math.round(used / n * 100) + '%', used + ' of ' + n + ' units used') + '<p class="muted" style="margin-top:14px;text-align:center"><strong style="color:var(--text)">' + (n - used) + '</strong> units free, largest gap <strong style="color:var(--text)">' + gap + 'U</strong></p></section>' +
+      (sel ? '<section class="panel" aria-label="' + esc(name(sel)) + '">' + (!may ? '<h2>' + esc(name(sel)) + '</h2>' : (look(sel) === 'reserved' ? '' : '<label class="field"><span>Device in Atlas</span><select data-act="rk-asset" ' + R + '><option value="">None, only a name</option>' + options(devices(r, s, sel.id), sel.a) + '</select></label>') +
+          (sel.a ? '' : '<label class="field"><span>' + (look(sel) === 'reserved' ? 'Reserved for' : 'Name') + '</span><input type="text" id="rk-name" data-act="rk-name" ' + R + ' maxlength="200" value="' + esc(sel.n) + '"></label>')) +
+        '<div class="nudge"><span>Position <strong>' + span(sel.u, sel.h) + '</strong></span>' + (may ? btn('Up', 'rk-up', R) + btn('Down', 'rk-down', R) : '') + '</div><div class="nudge"><span>Height <strong>' + sel.h + 'U</strong></span>' + (may ? '<button type="button" class="btn" data-act="rk-less" ' + R + ' aria-label="One unit shorter">−</button><button type="button" class="btn" data-act="rk-more" ' + R + ' aria-label="One unit taller">+</button>' : '') + '</div>' +
+        (may && look(sel) !== 'reserved' ? '<label class="nudge"><span>Power draw in watts</span><input class="input" type="number" min="0" max="100000" id="rk-watts" data-act="rk-watts" ' + R + ' style="width:104px" value="' + (sel.w || '') + '"></label>' : '') +
+        '<div class="btn-group">' + (sel.a && A.asset(sel.a) ? '<a class="btn" href="#/a/' + esc(sel.a) + '">Open record</a>' : '') + (may ? btn('Remove from rack', 'rk-out', R, '', 'btn--ghost btn--danger') : '') + '</div></section>' : '') +
+      (may ? '<section class="panel"><h2>Add equipment</h2>' + (left.length ? '<label class="field" style="margin:14px 0 0"><span>' + W('A device of this client') + '</span><select data-act="rk-device" ' + R + '><option value="">Choose…</option>' + options(left, arm && arm.a) + '</select></label>' : '') + '<div class="parts">' + PARTS.map(function (x, i) { return '<button type="button" class="partbtn" draggable="true" data-act="rk-part" ' + R + ' data-key="' + i + '" aria-pressed="' + !!(arm && arm.part === i) + '"><i class="face f-' + (x[0] || 'reserved') + '" aria-hidden="true"></i><span><b>' + x[1] + '</b><em>' + x[2] + 'U</em></span></button>'; }).join('') + '</div></section>' : '') +
+      '<section class="panel"><h2>Details</h2>' + pairs(facts) + (may && blank.length ? '<p class="muted small" style="margin-top:10px">Not filled in: ' + blank.join(', ') + '. <button type="button" class="linklike" style="min-height:0;padding:0;text-decoration:underline" data-act="mut-edit" data-kind="rack" ' + R + '>Add details</button></p>' : '') + '</section>' + (may ? A.filesGroup('rack', r.id) : '') + '</div></div>';
+  }
+  A.rackPage = function (c, r) {
+    var s = state(r);
+    return H.crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Racks', '#/c/' + c.id + '/racks'], [r.name]]) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + A.icon('c:racks') + '</span><h1>' + esc(r.name) + '</h1></div><div class="btn-group">' +
+      (A.remote ? '<button type="button" class="btn btn--primary" data-act="rk-save" data-id="' + esc(r.id) + '"' + (s.dirty ? '' : ' disabled') + '>Save layout</button>' + (s.dirty ? btn('Discard', 'rk-undo', 'data-id="' + esc(r.id) + '"') : H.serverBtn('New rack', 'mut-new', 'data-company="' + esc(c.id) + '" data-kind="rack"')) : '') + H.editButtons('rack', r.id) + '</div></div>' + view(r);
+  };
+  V.rack = function (id) {
+    var r = A.find(A.db.racks, id); if (!r) return H.notFound('Rack'); var c = A.company(r.company);
+    return { nav: 'c', title: r.name, html: H.shell(H.clientSidebar(c, 'racks'), A.rackPage(c, r)) };
+  };
+
+  /* ================= placing, moving, saving ================= */
+  function changed(s, note) { s.dirty = true; s.note = note || ''; }
+  /* Puts what is held on unit u, or says why it does not go there. */
+  function put(r, s, u) {
+    var m = s.arm; if (!m) return; var at = base(r, u, m.h);
+    if (!fits(r, s, at, m.h, m.move)) { s.note = 'That needs ' + m.h + ' free units from U' + u + ' up.'; s.arm = m.move ? null : m; return; }
+    var x = m.move ? A.find(s.items, m.move) : { id: next++, h: m.h, k: m.k, a: m.a || '', n: m.a ? '' : m.n, w: 0 };
+    x.u = at; if (!m.move) s.items.push(x); s.arm = null; s.target = null; s.sel = x.id; changed(s, name(x) + (m.move ? ' moved to ' : ' added at ') + span(at, m.h) + '.');
+  }
+  function hold(r, s, m) { s.sel = null; s.note = ''; s.arm = m; if (s.target) { var u = s.target; s.target = null; put(r, s, u); } }
+  function save(r, s) {
+    var units = {}, bare = s.items.filter(function (x) { return !x.a && !x.n.trim(); })[0];
+    if (bare) { s.sel = bare.id; s.note = 'Give ' + span(bare.u, bare.h) + ' a name first.'; A.render(); var f = D.getElementById('rk-name'); if (f) f.focus(); return; }
+    s.items.forEach(function (x) { for (var i = 0; i < x.h; i++) { var e = units[x.u + i] = x.a ? { assetId: x.a } : { label: x.n.trim() }; e.base = x.u; if (x.k) e.kind = x.k; if (!i && x.w) e.watts = x.w; } });
+    Api.try(Api.put('/api/racks/' + encodeURIComponent(r.id) + '/units', { units: units }), 'Layout saved').then(function (ok) { if (ok) { delete draft[r.id]; A.loadRemote().then(function () { A.render(); }); } });
+  }
+  var click0 = A.extraClick;
+  A.extraClick = function (act, el, e) {
+    var r = /^rk-/.test(act) && A.find(A.db.racks, el.getAttribute('data-id')); if (!r) return click0 && click0(act, el, e);
+    var s = state(r), k = el.getAttribute('data-key'), sel = A.find(s.items, s.sel), step = function (d) { if (sel && fits(r, s, sel.u + d, sel.h, sel.id)) { sel.u += d; changed(s); } }, grow = function (d) { if (sel && sel.h + d > 0 && fits(r, s, sel.u, sel.h + d, sel.id)) { sel.h += d; changed(s); } else if (sel && d > 0) s.note = 'There is no free unit above it.'; };
+    switch (act) {
+      case 'rk-side': s.side = k; break;
+      case 'rk-slot': if (s.arm) put(r, s, +k); else { s.target = s.target === +k ? null : +k; s.sel = null; s.note = ''; } break;
+      case 'rk-gear': s.sel = s.sel === +k ? null : +k; s.arm = null; s.target = null; s.note = ''; break;
+      case 'rk-part': if (s.arm && s.arm.part === +k) { s.arm = null; break; } hold(r, s, { part: +k, k: PARTS[k][0], n: PARTS[k][1], h: PARTS[k][2] }); break;
+      case 'rk-up': step(r.descending ? -1 : 1); break;
+      case 'rk-down': step(r.descending ? 1 : -1); break;
+      case 'rk-more': grow(1); break;
+      case 'rk-less': grow(-1); break;
+      case 'rk-out': if (sel) { s.items = s.items.filter(function (x) { return x !== sel; }); s.sel = null; changed(s, name(sel) + ' removed.'); } break;
+      case 'rk-undo': delete draft[r.id]; break;
+      case 'rk-save': save(r, s); return;
+    }
+    A.render();
+  };
+  var change0 = A.extraChange;
+  A.extraChange = function (act, el) {
+    var r = /^rk-/.test(act) && A.find(A.db.racks, el.getAttribute('data-id')); if (!r) return change0 && change0(act, el);
+    var s = state(r), sel = A.find(s.items, s.sel), a = A.asset(el.value);
+    if (act === 'rk-device') { if (a) hold(r, s, { a: a.id, k: '', n: a.name, h: 1 }); else s.arm = null; }
+    else if (act === 'rk-asset' && sel) { if (!a && sel.a) sel.n = name(sel); if (!a && !sel.k) sel.k = look(sel); sel.a = a ? a.id : ''; changed(s); }
+    A.render();
+  };
+  var input0 = A.extraInput;
+  A.extraInput = function (act, el) {
+    if (act !== 'rk-name' && act !== 'rk-watts') return input0 && input0(act, el);
+    var r = A.find(A.db.racks, el.getAttribute('data-id')), s = state(r), sel = A.find(s.items, s.sel); if (!sel) return;
+    if (act === 'rk-name') sel.n = el.value; else sel.w = Math.min(100000, Math.max(0, parseInt(el.value, 10) || 0));
+    changed(s); A.render();
+  };
+  var unsaved0 = A.unsaved; A.unsaved = function () { return Object.keys(draft).some(function (k) { return draft[k].dirty; }) || !!(unsaved0 && unsaved0()); };
+  var forget0 = A.forget; A.forget = function () { draft = {}; return forget0 && forget0.apply(this, arguments); };
+
+  /* ================= dragging ================= */
+  /* The page is not drawn anew while something is dragged: that would end the drag. Only the ghost moves. */
+  var held = null;
+  function rackOf(el) { return A.find(A.db.racks, el.getAttribute('data-id') || el.getAttribute('data-rack')); }
+  function ghost(r, s, u) {
+    var g = D.querySelector('.ghost'); if (!g) return; g.hidden = u == null || !s.arm; if (g.hidden) return;
+    var at = base(r, u, s.arm.h), ok = fits(r, s, at, s.arm.h, s.arm.move), low = Math.min(floor(r, at, s.arm.h), r.height - s.arm.h);
+    g.style.cssText = '--at:' + Math.max(0, low) + ';--h:' + s.arm.h; g.className = 'ghost' + (ok ? '' : ' ghost--no'); g.textContent = ok ? span(at, s.arm.h) : 'Does not fit';
+  }
+  /* The unit under the pointer, also above a piece that is there already. */
+  function unitAt(r, e) { var b = D.querySelector('.rack__in').getBoundingClientRect(), p = Math.min(r.height - 1, Math.max(0, Math.floor((b.bottom - e.clientY) / (b.height / r.height)))); return r.descending ? top(r) - p : r.start + p; }
+  D.addEventListener('dragstart', function (e) {
+    var el = e.target.closest && e.target.closest('[data-act="rk-part"], [data-act="rk-gear"]'), r = el && rackOf(el); if (!r) return;
+    var s = state(r), k = +el.getAttribute('data-key'), x = el.getAttribute('data-act') === 'rk-gear' && A.find(s.items, k);
+    s.arm = x ? { move: x.id, n: name(x), h: x.h } : { part: k, k: PARTS[k][0], n: PARTS[k][1], h: PARTS[k][2] }; s.target = null; held = r; e.dataTransfer.setData('text/plain', s.arm.n); e.dataTransfer.effectAllowed = 'move';
+  });
+  D.addEventListener('dragover', function (e) { if (!held) return; var on = e.target.closest && e.target.closest('.rack__in'), s = state(held); if (on) { e.preventDefault(); ghost(held, s, unitAt(held, e)); } else ghost(held, s, null); });
+  D.addEventListener('drop', function (e) { if (!held || !e.target.closest('.rack__in')) return; e.preventDefault(); put(held, state(held), unitAt(held, e)); });
+  D.addEventListener('dragend', function () { if (!held) return; state(held).arm = null; held = null; A.render(); });
+  D.addEventListener('mouseover', function (e) { var el = e.target.closest && e.target.closest('.rack__in'), r = el && rackOf(el.closest('.rack')); if (held || !r) return; var slot = e.target.closest('.slot'); ghost(r, state(r), slot ? +slot.getAttribute('data-key') : null); });
+  D.addEventListener('keydown', function (e) { if (e.key !== 'Escape' || !D.querySelector('.rack')) return; var r = rackOf(D.querySelector('.rack')), s = r && draft[r.id]; if (s && (s.arm || s.target) && !D.getElementById('modal-form')) { s.arm = s.target = null; A.render(); } });
+})();

@@ -71,7 +71,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 
 ### A — Identity & admin
 
-- `POST /api/auth/login {email, password}` -> `{user}`, sets cookie. Scrypt hashes (`node:crypto`).
+- `POST /api/auth/login {email, password, remember?}` -> `{user}`, sets cookie; with `remember: false` the browser forgets it when it closes. Scrypt hashes (`node:crypto`).
   Password of the sample administrator: `atlas-dev` (set in `identity.seed.ts`). Only `ATLAS_DEMO=1` and the tests have that account.
 - `GET /api/auth/me` -> `{user}`; `POST /api/auth/logout`; `POST /api/auth/password {current, next}`.
 - `GET /api/meta` (public, add to `ctx.publicPaths`) -> `{instance, singular, plural}` — login screen
@@ -150,7 +150,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `/api/companies/:cid/vlans`, `GET /api/global/networks`. Compute `utilization`, `assigned`,
   `firstFree` from a CIDR utility (unit-tested).
 - Racks `/api/companies/:cid/racks` + POST `{name, height, start}`, `/api/racks/:id` GET/PUT/DELETE,
-  `PUT /api/racks/:id/units {units: {"3": {assetId} | "8": {label}}}`; reject an asset placed in two
+  `PUT /api/racks/:id/units {units: {"3": {assetId, kind?, base?, watts?} | "8": {label, kind?, base?}}}`; reject an asset placed in two
   racks; compute `utilization`, `power`, `draw`.
 
 #### Slice C implementation notes
@@ -741,10 +741,16 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 
 ## Size of the interface
 
-`--ui` at the top of `assets/app.css` scales everything (1.2), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
+`--ui` at the top of `assets/app.css` scales everything (1: the sizes of the design), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
 
 ## Working comfortably (migration 131)
 
+- **Look**: colours, type and spacing are the variables at the top of `assets/app.css`, light first, dark below; `--ui` scales everything. The theme is
+  what a person chose, otherwise that of the computer (`A.dark()`). Cards are glass: a layer behind each card (`::before`), never the card itself,
+  because `backdrop-filter` on a card would hold its menus inside. `#main` holds those layers and the picture in the corner. Fonts, pictures and the
+  colour icons (`A.icon('c:name')`, one file each) are in `assets/brand/`. Pages with a head of their own use `H.top`, all others `H.shell`.
+- **Racks**: `assets/app-rack.js`. A unit can say what it is (`kind`: server, switch, patch …) without being an asset, and `base`, the lowest unit of
+  its piece, keeps two alike side by side apart. A label without a `kind` is a reservation. Changes are a draft in the page until “Save layout”.
 - **Settings per person**: theme, columns, dashboard and folded parts are saved with `PUT /api/auth/prefs` and come in the workspace as `prefs`.
 - **Asset groups**: a layout has a `category` (its group in the sidebar) and a `singular` (what one record is called). Kinds without records stay
   hidden in a client's sidebar until somebody asks for them.

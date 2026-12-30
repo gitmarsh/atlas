@@ -35,7 +35,7 @@
   function build() {
     shell = D.createElement('div'); shell.id = 'aide'; shell.className = 'aide'; shell.hidden = true;
     shell.innerHTML = '<div class="aide__to aide__to--side" aria-hidden="true"></div><div class="aide__to aide__to--bar" aria-hidden="true"></div><section class="aide__panel" aria-label="Assistant"><div class="aide__head"><button type="button" class="aide__btn aide__grip" data-grip aria-label="Move the assistant" aria-describedby="aide-how">' + icon('grip', 'icon--sm') + '</button><span id="aide-how" class="sr-only">Arrow keys move it. Left takes it off the edge, Right at the edge docks it, Down at the bottom makes it a bar.</span>' +
-      icon('ai:assistant', 'aide__logo') + '<h2>Assistant</h2><span class="aide__tools">' + tool('aide-new', 'plus', 'New conversation') + tool('aide-last', 'up', 'Show or hide the last answer') + tool('aide-to', 'dockside', 'Dock on the right', 'docked') + tool('aide-to', 'pip', 'Let it float', 'floating') + tool('aide-to', 'dock', 'Bar at the bottom', 'bar') + tool('aide-close', 'x', 'Close the assistant') + '</span></div>' +
+      icon('c:assistant', 'aide__logo') + '<h2>Assistant</h2><span class="aide__tools">' + tool('aide-new', 'plus', 'New conversation') + tool('aide-last', 'up', 'Show or hide the last answer') + tool('aide-to', 'dockside', 'Dock on the right', 'docked') + tool('aide-to', 'pip', 'Let it float', 'floating') + tool('aide-to', 'dock', 'Bar at the bottom', 'bar') + tool('aide-close', 'x', 'Close the assistant') + '</span></div>' +
       '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span id="aide-about"></span><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>';
     D.body.insertBefore(shell, el('modal-root'));
     dock = A.dock(shell, shell.querySelector('.aide__panel'), { width: 360, height: 600, mode: /^(docked|floating|bar)$/.test(saved.mode) ? saved.mode : 'docked', spot: saved.spot, handle: '.aide__head', on: function (m, spot) { saved.mode = m; saved.spot = spot; keep(); short = false; place(); } });
@@ -95,12 +95,12 @@
   var signed0 = A.setSignedIn; A.setSignedIn = function (yes) { if (!yes) clear(); return signed0.apply(this, arguments); };
   function load() { return Api.get('/api/admin/ai').then(function (r) { S = r; A.render(); }, function () {}); }
   function aiPage() {
-    if (!S) { load(); return { nav: 'admin', title: 'AI', html: H.shell(H.adminSidebar('ai'), '<p class="muted">Loading…</p>') }; }
+    if (!S) { load(); return { nav: 'admin', title: 'AI', html: H.shell('', '<p class="muted">Loading…</p>') }; }
     var name = { off: 'Off', anthropic: 'Anthropic', openai: 'Compatible service' }[S.provider];
     var main = H.listHead([['Admin', '#/admin'], ['AI']], 'sparkle', 'AI', 'An assistant that answers from your documentation, with a provider of your choice.', '') + '<div class="settings"><section class="card"><div class="line"><span><strong>Assistant</strong><br><span class="muted">' + esc(name) + (S.provider === 'off' ? '' : ' · ' + esc(S.model || S.defaultModel)) + '</span></span><span class="btn-group">' + btn('Configure', 'ai-setup', '', 'gear', 'btn--primary') + (S.provider === 'off' ? '' : btn('Test', 'ai-test', '', 'send')) + '</span></div>' +
       '<p class="note">Questions and the records that answer them are sent to this provider. Passwords, secret fields and vault entries never are. For data that may not leave your house, use a model on your own server, for example with Ollama.</p></section>' +
       '<section class="card"><h2>Your own assistants (MCP)</h2><p>Claude, and other assistants that speak MCP, can read the documentation too. They need this address and an API key.</p><p class="secret" style="margin:12px 0"><span class="mono">' + esc((A.db.settings.publicUrl || location.origin).replace(/\/+$/, '')) + '/api/mcp</span></p><p class="muted">Make the key under ' + H.link('#/admin/api-keys', 'API Keys') + W(' and limit it to one client if the assistant is for one client. It is sent as “Authorization: Bearer …”.') + '</p></section></div>';
-    return { nav: 'admin', title: 'AI', html: H.shell(H.adminSidebar('ai'), main) };
+    return { nav: 'admin', title: 'AI', html: H.shell('', main) };
   }
   function fields(s) {
     if (s.provider === 'off') return '';

@@ -71,7 +71,7 @@
     var ae = document.activeElement; if (ae && ae.closest && ae.closest('#aide')) ae = null; /* the assistant is not drawn anew */
     var fid = ae && ae.id, pos = null, key = A.focusKey(ae);
     try { pos = ae && ae.selectionStart; } catch (e) {}
-    document.documentElement.setAttribute('data-theme', A.db.prefs.theme);
+    document.documentElement.setAttribute('data-theme', A.dark() ? 'dark' : 'light');
     root.innerHTML = (view.bare ? '' : V.header(view.nav)) + (/<main/.test(view.html) ? view.html.replace('<main', '<main id="main" tabindex="-1"') : '<main id="main" tabindex="-1">' + view.html + '</main>');
     document.title = view.title + ' - ' + A.db.instance;
     CUR = view.cur || null;
@@ -84,7 +84,7 @@
   /* What a table does when it does not fit. */
   function widths() {
     [].forEach.call(document.querySelectorAll('.table-wrap'), function (w) {
-      var t = w.firstElementChild, over = function () { return t && t.offsetWidth > w.clientWidth + 1; }; w.classList.remove('is-wide', 'tight-1', 'tight-2');
+      var t = w.firstElementChild, pad = getComputedStyle(w), room = w.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight), over = function () { return t && t.offsetWidth > room + 1; }; w.classList.remove('is-wide', 'tight-1', 'tight-2');
       /* First the columns that matter least step aside, then the ones after them. Only then it scrolls. */
       if (over() && t.querySelector('.low-1')) w.classList.add('tight-1');
       if (over() && t.querySelector('.low-2')) w.classList.add('tight-1', 'tight-2');
@@ -92,6 +92,7 @@
     });
   }
   window.addEventListener('resize', widths);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!A.db.prefs.theme) A.render(); });
   window.addEventListener('scroll', function () { if (document.querySelector('.bulkbar')) A.placeToast(); if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 
   /* ---------- menus and header search ---------- */
@@ -115,6 +116,12 @@
     var q = f.value.trim().toLowerCase(), m = f.closest('.menu');
     [].forEach.call(m.querySelectorAll('.menu__item'), function (x) { x.hidden = q && x.textContent.toLowerCase().indexOf(q) < 0; });
     [].forEach.call(m.querySelectorAll('.menu__part'), function (p) { p.hidden = !p.querySelector('.menu__item:not([hidden])'); });
+  }
+  /* The categories of Global that match; the largest ones step aside meanwhile. */
+  function sift(text) {
+    var q = text.trim().toLowerCase(), any = false;
+    [].forEach.call(document.querySelectorAll('.cat'), function (c) { var all = c.querySelector('h2').textContent.toLowerCase().indexOf(q) >= 0, some = false; [].forEach.call(c.querySelectorAll('.item'), function (x) { x.hidden = !all && x.querySelector('.item__name').textContent.toLowerCase().indexOf(q) < 0; some = some || !x.hidden; }); c.hidden = !some; any = any || some; });
+    document.querySelector('.bigs').hidden = !!q; document.getElementById('cat-none').hidden = any;
   }
   function menuKey(e) {
     var on = e.target.closest && e.target.closest('[data-menu][aria-expanded="true"]');
@@ -309,7 +316,7 @@
       case 'modal-back': if (e.target === el) A.leaveModal(); break;
       case 'modal-close': A.leaveModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
-      case 'theme': db.prefs.theme = db.prefs.theme === 'dark' ? 'light' : 'dark'; A.save(); A.render(); break;
+      case 'theme': db.prefs.theme = A.dark() ? 'light' : 'dark'; A.save(); A.render(); break;
       case 'compact': db.prefs.compact = !db.prefs.compact; A.save(); A.render(); break;
       case 'signout': remember(''); A.hideToast(); A.setSignedIn(false); if (A.forget) A.forget(); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
@@ -320,7 +327,7 @@
       case 'tab': UI.tabs[d('group')] = d('key'); A.render(); break;
       case 'side-group': db.prefs.collapsed[d('key')] = !db.prefs.collapsed[d('key')]; A.save(); A.render(); break;
       case 'side-toggle': db.prefs.sidebarHidden = !db.prefs.sidebarHidden; A.save(); A.render(); break;
-      case 'skip': document.getElementById('main').focus(); break;
+      case 'skip': (document.querySelector('.shell__body') || document.getElementById('main')).focus(); break;
       case 'modal-extra': if (A.modalExtra) A.modalExtra(); break;
       case 'modal-keep': A.keepModal(); break;
       case 'modal-drop': A.closeModal(); break;
@@ -361,7 +368,7 @@
       case 't-filters': st = A.tstate(d('table')); st.open = !st.open; A.render(); break;
       case 't-clear': st = A.tstate(d('table')); st.filters = {}; st.q = ''; st.alpha = ''; A.render(); break;
       case 't-alpha': A.tstate(d('table')).alpha = d('key'); A.render(); break;
-      case 'recents-fold': db.prefs.recentsClosed = !db.prefs.recentsClosed; A.save(); A.render(); break;
+      case 'clients-view': db.prefs.clientsTable = !db.prefs.clientsTable; A.save(); A.render(); break;
       case 't-goto': A.tstate(d('table')).page = +d('key'); A.render(); break;
       case 't-unsel': A.tstate(d('table')).sel = {}; A.render(); break;
       case 't-bulk': bulk(d('table'), d('key')); break;
@@ -403,6 +410,7 @@
     var act = el.getAttribute && el.getAttribute('data-act');
     var bad = el.getAttribute('aria-invalid') && el.closest('form'); if (bad) A.clearErrors(el.closest('.field') || bad);
     if (act === 'menu-filter') { narrow(el); return; }
+    if (act === 'cat-find') { sift(el.value); return; }
     if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
     else if (act === 'adv-q') { UI.adv.q = el.value; UI.adv.picked = false; A.render(); }
     else if (act && A.extraInput) A.extraInput(act, el);
@@ -410,9 +418,9 @@
   function onSubmit(e) {
     var f = e.target; e.preventDefault();
     if (f.id === 'modal-form') A.submitModal(f);
-    else if (f.id === 'login-email') { A.loginEmail = (document.getElementById('login-mail') || {}).value || ''; navigated = true; location.hash = '#/login/password'; }
     else if (f.id === 'login-pass') {
       var pass = document.getElementById('login-password');
+      A.loginEmail = document.getElementById('login-mail').value; A.loginKeep = document.getElementById('login-keep').checked;
       if (A.remote) {
         navigated = true; A.submitLogin(pass ? pass.value : ''); /* app-account.js */
         return;

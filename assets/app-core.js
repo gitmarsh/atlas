@@ -12,10 +12,12 @@
     try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { db = null; }
     if (!db || !db.companies) {
       db = JSON.parse(JSON.stringify(window.SEED || { instance: 'Atlas', user: { name: '' }, companies: [], layouts: [], assets: [], passwords: [], articles: [], processes: [], networks: [], racks: [], websites: [], photos: [], vault: [], flags: [], flagTypes: [], favorites: [], recents: [], relations: [], activity: [], integrations: [], expirations: [] }));
-      db.prefs = { theme: 'dark', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false };
+      db.prefs = { theme: '', cols: {}, collapsed: {}, visits: {}, hideEmpty: false, sidebarHidden: false, asideHidden: false };
     }
     App.db = db;
   };
+  /* As chosen, otherwise like the computer. */
+  App.dark = function () { var t = App.db && App.db.prefs.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   App.save = function () { try { localStorage.setItem(KEY, JSON.stringify(App.db)); } catch (e) {} };
   App.reset = function () { try { localStorage.removeItem(KEY); } catch (e) {} App.load(); };
   /* Loads the workspace from the server when one serves this page; otherwise the seed stays in use.
@@ -173,12 +175,13 @@
     download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M4 20h16"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14a6.5 6.5 0 013.5 6"/>', palette: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2C13 17 14 16 15.5 16H18a3 3 0 003-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>'
   };
-  /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
+  /* Colour icons, one file each in assets/brand/icons/. `c:name` is any of them; these here can be chosen for a layout,
+     which keeps the plain name. Two of the files were renamed since, and two look different in the dark. */
   App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email environment-sensors file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
+  var RENAMED = { 'environment-sensors': 'sensors', 'hyper-visor': 'hypervisor' }, IN_DARK = { processes: 1, 'process-completion': 1 };
   var icon = App.icon = function (name, cls) {
-    var set = /^(adm|glo|ai):(.+)$/.exec(name); /* the pages of Admin and Global, and the AI library */
-    if (set) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/' + { adm: 'admin', glo: 'global', ai: 'ai' }[set[1]] + '/' + set[2] + '.svg" alt="">';
-    if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
+    var file = /^c:/.test(name) ? name.slice(2) : App.colorIcons.indexOf(name) >= 0 ? RENAMED[name] || name : '';
+    if (file) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + file + (IN_DARK[file] && App.dark() ? '-dark' : '') + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
 
@@ -260,6 +263,13 @@
   App.block = function (ic, title, body, foot, cls) {
     return '<section class="block ' + (cls || '') + '"><header class="block__head">' + icon(ic) + '<h2>' + esc(title) + '</h2></header>' +
       '<div class="block__body">' + body + '</div>' + (foot ? '<footer class="block__foot">' + foot + '</footer>' : '') + '</section>';
+  };
+  /* The arch of the logo as a gauge; the ball stands at `part` (0 to 1). */
+  var gauges = 0;
+  App.gauge = function (part, big, small) {
+    var p = Math.max(0, Math.min(1, part || 0)), id = 'gauge-' + ++gauges, arc = '<path d="M22 112A88 88 0 0 1 198 112"', x = (110 - 88 * Math.cos(Math.PI * p)).toFixed(1), y = (112 - 88 * Math.sin(Math.PI * p)).toFixed(1);
+    return '<div class="gauge"><svg role="img" aria-label="' + esc(big + ', ' + small) + '" viewBox="0 0 220 126"><defs><linearGradient id="' + id + 'm"><stop offset="0" class="m1"/><stop offset=".35" class="m2"/><stop offset="1" class="m3"/></linearGradient><radialGradient id="' + id + 'b" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#e4f6ff"/><stop offset=".4" stop-color="#6cbbe6"/><stop offset="1" stop-color="#174f82"/></radialGradient></defs>' +
+      arc + ' class="gauge__edge" stroke-width="19" stroke-linecap="round"/>' + arc + ' stroke="url(#' + id + 'm)" stroke-width="17" stroke-linecap="round"/>' + (p ? arc + ' pathLength="100" stroke="var(--accent)" stroke-width="9" stroke-dasharray="' + (p * 100).toFixed(1) + ' 100"/>' : '') + '<circle cx="' + x + '" cy="' + y + '" r="12" fill="url(#' + id + 'b)" stroke="#174f82"/></svg><div class="gauge__say" aria-hidden="true"><strong>' + esc(big) + '</strong>' + esc(small) + '</div></div>';
   };
   App.avatar = function (name, cls) { return '<span class="avatar ' + (cls || '') + '" aria-hidden="true">' + esc(App.initials(name)) + '</span>'; };
   App.menu = function (id, triggerHtml, triggerAttrs, bodyHtml, left) {
@@ -465,6 +475,14 @@
     }
     return rows;
   };
+  App.filterPanel = function (cfg) {
+    var st = App.tstate(cfg.id), T = ' data-table="' + cfg.id + '"'; if (!st.open || !cfg.filters) return '';
+    return '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
+      var opts = {}; cfg.rows.forEach(function (r) { [].concat(f.get(r)).forEach(function (v) { if (v !== '' && v != null) opts[v] = 1; }); });
+      return '<label class="field"><span>' + esc(f.label) + '</span><select data-act="t-filter"' + T + ' data-key="' + f.key + '"><option value="">All</option>' +
+        Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
+    }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';
+  };
   App.table = function (cfg) {
     var st = App.tstate(cfg.id), hidden = App.db.prefs.cols[cfg.id] || [];
     var cols = cfg.columns.filter(function (c) { return hidden.indexOf(c.key) < 0; });
@@ -489,13 +507,7 @@
     if (hideable.length) h += App.menu('cols-' + cfg.id, icon('columns', 'icon--sm') + icon('chev', 'icon--sm'), 'class="btn" aria-label="Customize table columns"',
       hideable.map(function (c) { return '<label class="check menu__item"><input type="checkbox" data-act="t-col"' + T + ' data-key="' + c.key + '"' + (hidden.indexOf(c.key) < 0 ? ' checked' : '') + '>' + esc(c.label) + '</label>'; }).join('') + '<div class="menu__sep"></div><label class="check menu__item"><input type="checkbox" data-act="t-compact"' + (App.db.prefs.compact ? ' checked' : '') + '>Compact rows</label>');
     h += '</div></div>';
-    if (st.open && cfg.filters) {
-      h += '<div class="filters"><div class="filters__grid">' + cfg.filters.map(function (f) {
-        var opts = {}; cfg.rows.forEach(function (r) { [].concat(f.get(r)).forEach(function (v) { if (v !== '' && v != null) opts[v] = 1; }); });
-        return '<label class="field"><span>' + esc(f.label) + '</span><select data-act="t-filter"' + T + ' data-key="' + f.key + '"><option value="">All</option>' +
-          Object.keys(opts).sort().map(function (v) { return '<option' + (st.filters[f.key] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select></label>';
-      }).join('') + '</div><button type="button" class="btn btn--ghost" data-act="t-clear"' + T + '>Clear All</button></div>';
-    }
+    h += App.filterPanel(cfg);
     /* The same pages above and below the table: long lists need both. */
     var pages = Math.ceil(found / size), range = (found ? (from + 1) + ' - ' + (from + rows.length) + ' of ' : '') + found + (found < cfg.rows.length ? ' (filtered from ' + cfg.rows.length + ')' : ''), pager = found > sizes[0] ? App.pager(st.page, pages, T, size, sizes) : '';
     /* Only the letters that some name begins with, and none for a list that fits on one page. */

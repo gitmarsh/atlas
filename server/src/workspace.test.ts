@@ -17,7 +17,7 @@ describe('workspace, search and dashboard', () => {
     expect(ws.flags[0]).toMatchObject({ type: 'article', record: 'f60e8fa0aa38', flag: 'compliance', by: 'Atlas' });
     expect(ws.activity[0].action).toBe('signed in');
     expect(ws.integrations[0].name).toBe('Ninja');
-    expect(ws.prefs.theme).toBe('dark');
+    expect(ws.prefs.theme).toBe(''); // like the computer, until somebody chooses
   });
 
   it('searches by scope with the App.search semantics', async () => {

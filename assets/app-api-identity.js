@@ -40,7 +40,7 @@
           { key: 'last', label: 'Last login', low: 2, html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
         ] });
-    return { nav: 'admin', title: 'Users', html: H.shell(H.adminSidebar('users'), main) };
+    return { nav: 'admin', title: 'Users', html: H.shell('', main) };
   }
   function userForm(u) {
     var n = !u; u = u || { role: 'user', groupIds: [] };
@@ -92,7 +92,7 @@
           { key: 'created', label: 'Date Created', html: function (k) { return A.date(k.created, true); } }, { key: 'used', label: 'Last Used', html: function (k) { return k.used ? A.date(k.used, true) : '<span class="muted">Never</span>'; } },
           { key: 'expires', label: 'Expires', html: function (k) { return k.expires ? A.date(k.expires) : '<span class="muted">Never</span>'; } },
           { key: 'actions', label: '', sort: false, hide: false, html: function (k) { return '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="key-del" data-id="' + esc(k.id) + '" aria-label="Revoke ' + esc(k.name) + '">' + icon('trash', 'icon--sm') + '</button>'; } }] });
-    return { nav: 'admin', title: 'API Keys', html: H.shell(H.adminSidebar('api-keys'), main) };
+    return { nav: 'admin', title: 'API Keys', html: H.shell('', main) };
   }
   function keyForm() {
     var opts = [['all', W('All clients')]].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 
@@ -18,27 +18,25 @@ describe('static files', () => {
     const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
     expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual(['data-more.js', 'data.js']); // sample data, only without a server
   });
-  it('has a file for every colour icon', async () => {
-    const core = (await app.inject({ url: '/assets/app-core.js' })).body;
-    const names = /colorIcons = '([^']+)'/.exec(core)![1]!.split(' ');
-    const files = readdirSync(new URL('../../assets/brand/icons', import.meta.url)).map((f) => f.replace('.svg', ''));
-    expect(names.toSorted()).toEqual(files.toSorted());
-    expect(names.filter((n) => core.includes(`\n    ${n}: '`))).toEqual([]);
+  it('has a file for every colour icon, and none too many', () => {
+    const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    const list = (re: RegExp) => re.exec(code)![1]!, renamed = Object.fromEntries([...list(/RENAMED = \{([^}]+)\}/).matchAll(/'([\w-]+)': '([\w-]+)'/g)].map((m) => [m[1], m[2]]));
+    const layouts = list(/colorIcons = '([^']+)'/).split(' '), dark = [...list(/IN_DARK = \{([^}]+)\}/).matchAll(/([\w-]+)'?: 1/g)].map((m) => `${m[1]}-dark`);
+    const used = new Set([...layouts.map((n) => renamed[n] ?? n), ...[...code.matchAll(/'c:([\w-]+)'/g)].map((m) => m[1]!), ...dark]);
+    expect([...used].toSorted()).toEqual(readdirSync(new URL('brand/icons', dir)).map((f) => f.replace('.svg', '')).toSorted());
+    expect(layouts.filter((n) => code.includes(`\n    ${n}: '<`))).toEqual([]); // no line icon of the same name
   });
   it('uses colour icons for every row of the client menu, like the kinds of asset below them', () => {
     const views = readFileSync(new URL('../../assets/app-views.js', import.meta.url), 'utf8');
     const menu = /function clientSidebar[\s\S]*?var core = \[([\s\S]*?)\n    \]/.exec(views)![1]!;
     const icons = [...menu.matchAll(/key: '(\w+)', name: '[^']+', icon: '([^']+)'/g)];
     expect(icons).toHaveLength(11);
-    expect(icons.filter((m) => !m[2]!.startsWith('glo:')).map((m) => m[1])).toEqual([]);
+    expect(icons.filter((m) => !m[2]!.startsWith('c:')).map((m) => m[1])).toEqual([]);
   });
 
-  it('has a file for every icon of Admin, Global and the AI library, and none too many', async () => {
-    const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
-    for (const [prefix, folder] of [['adm', 'admin'], ['glo', 'global'], ['ai', 'ai']]) {
-      const used = new Set([...code.matchAll(new RegExp(`'${prefix}:([\\w-]+)'`, 'g'))].map((m) => m[1]!));
-      expect([...used].toSorted()).toEqual(readdirSync(new URL(`brand/${folder}`, dir)).map((f) => f.replace('.svg', '')).toSorted());
-    }
+  it('has every picture and font its styles ask for', () => {
+    const dir = new URL('../../assets/', import.meta.url);
+    for (const f of ['app.css', 'login.css']) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/url\("(brand\/[^"]+)"\)/g)) expect([m[1], existsSync(new URL(m[1]!, dir))]).toEqual([m[1], true]);
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);

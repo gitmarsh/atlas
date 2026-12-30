@@ -10,7 +10,7 @@
   V.script = function (id) {
     var s = A.find(all(), id); if (!s) return H.notFound('Script');
     var c = s.company ? A.company(s.company) : null, crumbs = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts', '#/c/' + c.id + '/scripts'], [s.name]] : [['Global', '#/global'], ['Scripts', '#/global/scripts'], [s.name]];
-    var page = function (html) { return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : H.globalSidebar('scripts'), H.crumbs(crumbs) + html), cur: { type: 'script', id: id } }; }, name = '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:scripts') + '</span><h1>' + esc(s.name) + '</h1></div>', lib = s.from && A.find(all(), s.from);
+    var page = function (html) { return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : '', H.crumbs(crumbs) + html), cur: { type: 'script', id: id } }; }, name = '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:scripts') + '</span><h1>' + esc(s.name) + '</h1></div>', lib = s.from && A.find(all(), s.from);
     if (C.lacks(s) || lib && C.lacks(lib)) {
       if (sad[id]) { var why = sad[id]; delete sad[id]; return page(name + '</div><div class="card"><div class="empty" role="alert"><p>' + esc(why) + '</p><button type="button" class="btn" data-act="scr-again">Try again</button></div></div>'); }
       Promise.all([C.need(id), lib ? C.need(lib.id) : true]).then(function (ok) { if (ok[0]) A.render(); }, function (e) { if (e.ended) return; sad[id] = Api.words(e); A.render(); });
@@ -38,7 +38,7 @@
   function stored() { return (A.db.museum || []).filter(function (m) { return m.type === 'script' && !m.company; }); }
   A.scriptsOf = function (c) {
     var g = 'scripts-' + c.id, t = H.tabState(g, 'own'), own = all().filter(function (s) { return s.company === c.id; }), lib = library(), N = 'data-company="' + esc(c.id) + '"';
-    var head = H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts']], 'glo:scripts', 'Scripts', '', add(c.id, true)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>';
+    var head = H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts']], 'c:scripts', 'Scripts', '', add(c.id, true)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>';
     if (t === 'own') return head + table('scr-' + c.id, own, false, add(c.id));
     return head + '<p class="muted" style="margin-bottom:12px">' + W('Scripts for every client. Add one, and this client gets a copy that can be changed on its own.') + '</p>' + A.table({ id: 'scr-lib-' + c.id, rows: lib, rowId: function (s) { return s.id; }, empty: 'The library is empty.', filters: [{ key: 'category', label: 'Category', get: function (s) { return s.category || 'None'; } }].concat(H.labelFilter('script')),
       columns: [{ key: 'name', label: 'Name', html: function (s) { return H.link('#/scripts/' + s.id, s.name); } }, { key: 'category', label: 'Category' }, { key: 'language', label: 'Language', get: function (s) { return lang(s.language); } }, { key: 'description', label: 'Description', clip: true, low: 1 }, H.flagCol('script'),
@@ -51,10 +51,10 @@
   };
   function globalPage() {
     var t = H.tabState('scripts', 'library'), theirs = all().filter(function (s) { var c = s.company && A.company(s.company); return c && !c.archived; }), old = stored();
-    var main = H.listHead([['Global', '#/global'], ['Scripts']], 'glo:scripts', 'Scripts', W('A library for every client, and the scripts each client has of its own.'), add('', true)) +
+    var main = H.listHead([['Global', '#/global'], ['Scripts']], 'c:scripts', 'Scripts', W('A library for every client, and the scripts each client has of its own.'), add('', true)) +
       '<div class="tabs" role="group">' + H.tab('scripts', 'library', 'Library', library().length) + H.tab('scripts', 'clients', W('Client scripts'), theirs.length) + (old.length ? H.tab('scripts', 'archived', 'Archived', old.length) : '') + '</div>';
     main += t === 'archived' && old.length ? A.storedTable('script', 'scr-old', old) : t === 'clients' ? table('scr-all', theirs, true, '') : table('scr-lib', library(), false, add(''));
-    return { nav: 'global', title: 'Scripts', html: H.shell(H.globalSidebar('scripts'), main) };
+    return { nav: 'global', title: 'Scripts', html: H.shell('', main) };
   }
   var global0 = V.global; V.global = function (key, sub) { return A.remote && key === 'scripts' ? globalPage() : global0(key, sub); };
 
