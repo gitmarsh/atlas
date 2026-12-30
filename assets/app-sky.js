@@ -21,7 +21,8 @@
     return out;
   }
 
-  function logo() { return PICS + 'logo-' + (A.dark() ? 'dark' : 'light') + '.svg'; }
+  /* The orb in it orbits, inside the picture itself. The plain one is the same logo at rest. */
+  function logo() { return PICS + 'logo-' + (A.dark() ? 'dark' : 'light') + (matchMedia('(prefers-reduced-motion: reduce)').matches ? '' : '-orbit') + '.svg'; }
   A.skyLogo = function () { return '<img src="' + logo() + '" alt="Atlas by Ariat Systems" width="240" height="90" data-sky-logo>'; };
 
   /* The time went on. The page is not drawn anew for it: that would empty a password somebody is typing. */

@@ -69,7 +69,7 @@ describe('static files', () => {
     expect(times.map((t: [string, number]) => t[0])).toEqual(['predawn', 'dawn', 'morning', 'midday', 'golden', 'sunset', 'evening', 'night']);
     for (const [name] of times) for (const f of [`${name}.webp`, `${name}-small.webp`, `${name}-behind.webp`]) expect([f, existsSync(new URL(`brand/img/sky/${f}`, dir))]).toEqual([f, true]);
     for (const [name] of times) if (!['midday', 'night'].includes(name)) expect(css).toContain(`[data-sky-phase="${name}"] .auth { --tone: #`); // those two are the plain light and dark
-    for (const f of ['logo-light.svg', 'logo-dark.svg']) expect(existsSync(new URL(`brand/img/sky/${f}`, dir))).toBe(true);
+    for (const f of ['logo-light.svg', 'logo-dark.svg', 'logo-light-orbit.svg', 'logo-dark-orbit.svg']) expect(existsSync(new URL(`brand/img/sky/${f}`, dir))).toBe(true);
     expect([0, 6.6, 7.5, 9, 13, 18, 19.4, 20, 23].map((h) => at(h).theme)).toEqual(['dark', 'dark', 'light', 'light', 'light', 'light', 'dark', 'dark', 'dark']);
     // Only these two fades go between light and dark: app-sky.js puts the haze behind the form in them.
     const dark = (n: string) => ['predawn', 'sunset', 'evening', 'night'].includes(n), names = times.map((t: [string, number]) => t[0]);

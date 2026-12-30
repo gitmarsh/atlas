@@ -530,6 +530,8 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   visit. While it is there, light and dark follow the picture (`App.skyTheme`); after that the person's own choice counts again. Sunrise is
   7:00 and sunset 19:00. For the real times give `AtlasSky.mount` a `latitude` and `longitude`. `App.sky.setTime(18.5)` in the browser's
   console shows 6:30 pm, `App.sky.setTime(null)` goes back to the clock.
+  The orb in this page's logo orbits by CSS inside `logo-light-orbit.svg` and `logo-dark-orbit.svg`;
+  with reduced motion the page takes `logo-light.svg` and `logo-dark.svg`, the same logo at rest.
 - **Workspace collectors**: each slice adds `server/src/workspace/<slice>.workspace.ts`
   (`export default (db, userId) => ({ collection: rows })`) so `/api/workspace` carries its collections
   (`companies`, `layouts`, `assets`, `passwords`, `articles`, `processes`, `websites`, `networks`,
