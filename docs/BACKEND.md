@@ -744,6 +744,12 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 `ATLAS_PROXY_HOSTS=meraki.com` limits it to these hosts and their subdomains (without it: every integration). It covers what goes through
 `integrations/http.ts` (`proxy.ts`). When the proxy is down, the sync fails and says so; Atlas never goes around it.
 
+## The start of Admin
+
+Five settings stand above the lists with how they are right now: Integrations with every connection, Users, Security, AI and Activity Logs
+(`adminLeads` in `assets/app-views.js`). It all comes from what `GET /api/workspace` sends an administrator anyway (`integrations`, `users`,
+`groups`, `settings`, `assistant`, `activity`). A setting is shown once: what is above is left out of its list, and a list with nothing left is not shown.
+
 ## Size of the interface
 
 `--ui` at the top of `assets/app.css` scales everything (1: the sizes of the design), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.

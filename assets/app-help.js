@@ -48,6 +48,7 @@
       ['See who runs a Microsoft 365 tenant, how its email works, and which app secret ends soon', W('CIPP fills three kinds of records for each client. “Cloud Accounts” has the administrators with their roles, the sign-in rules and when your own access ends. “Email” has the shared mailboxes, forwarding to outside, connectors and rules. “API Secrets” has each app with the date its secret or certificate ends, but never the secret itself.')],
       'Running Atlas',
       ['Bring everything over from another documentation system', to('#/admin/import', 'Import Data') + ' copies it with an API key of that system. It can be run again, and never overwrites what is in Atlas.', 1],
+      ['See whether Atlas runs as it should', to('#/admin', 'Admin') + ' starts with your connections, the failed ones first, and says who has no password yet and who signs in with only a password.', 1],
       ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
       ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
       [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
