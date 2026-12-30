@@ -746,9 +746,10 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 
 ## The start of Admin
 
-Five settings stand above the lists with how they are right now: Integrations with every connection, Users, Security, AI and Activity Logs
-(`adminLeads` in `assets/app-views.js`). It all comes from what `GET /api/workspace` sends an administrator anyway (`integrations`, `users`,
-`groups`, `settings`, `assistant`, `activity`). A setting is shown once: what is above is left out of its list, and a list with nothing left is not shown.
+`adminStart` in `assets/app-views.js`. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
+or stuck, people who sign in with only a password, and people without one. Then every connection, and the settings in groups by what they are for
+(`ADMIN`), with how many there are of each (`adminNote`). Most of it comes from `GET /api/workspace`; the page also asks `GET /api/admin/mail`,
+`/api/admin/backup` and `/api/admin/rules` when it opens, at most every 30 seconds, and leaves out what it could not read.
 
 ## Size of the interface
 

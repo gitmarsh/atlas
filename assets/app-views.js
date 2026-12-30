@@ -320,10 +320,10 @@
   /* How a connection to another system is doing, in a few words. */
   function runState(i) { return i.error ? 'Last run failed' : i.status === 'paused' ? 'Paused' : i.next ? 'Next run ' + (A.remote ? A.date(i.next, true) : i.next) : A.remote ? 'Runs by hand or not set up yet' : ''; }
   var ADMIN = [
-    ['Basic setup', [['general', 'General Settings', 'c:general-settings', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'c:security', 'Enhance the security of the workspace'], ['design', 'Design', 'c:design', 'Customize the design'], ['users', 'Users', 'c:users', 'Invite and manage your users'], ['groups', 'Groups', 'c:groups', 'Add security groups for easy user management'], ['labels', 'Labels', 'c:labels', 'Create custom labels to better organize records'], ['lists', 'Lists', 'c:lists', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'c:alerts', 'Set up alerts when events occur'], ['flags', 'Flags', 'c:flags', 'Create flags for documentation review'], ['workflows', 'Workflows', 'c:workflows', 'Set up automatic workflows when events occur']]],
-    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'c:process-templates', 'Create reusable global templates for processes'], ['ipam', 'Networks', 'c:lan', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'c:racks', 'Manage rack storage roles'], ['portal', 'Client Portal', 'c:client-portal', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'c:asset-layouts', 'Categorize your documentation']]],
-    ['Apps and services', [['integrations', 'Integrations', 'c:integrations', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'c:ai-settings', 'Configure the assistant with your preferred AI provider']]],
-    ['Account administration', [['import', 'Import Data', 'c:import-data', 'Get data in'], ['export', 'Export Data', 'c:export-data', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'c:api-keys', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'c:activity-logs', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'c:email', 'Manage your mailer settings']]]
+    ['Connections', [['integrations', 'Integrations', 'c:integrations', 'Integrate with other tools and services'], ['ai', 'AI', 'c:ai-settings', 'Configure the assistant with your preferred AI provider'], ['email', 'Email Setup', 'c:email', 'Manage your mailer settings'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together']]],
+    ['People and access', [['users', 'Users', 'c:users', 'Invite and manage your users'], ['groups', 'Groups', 'c:groups', 'Add security groups for easy user management'], ['security', 'Security', 'c:security', 'Enhance the security of the workspace'], ['portal', 'Client Portal', 'c:client-portal', 'Choose what your clients see of their documentation'], ['api-keys', 'API Keys', 'c:api-keys', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'c:activity-logs', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key']]],
+    ['Documentation', [['asset-layouts', 'Asset Layouts', 'c:asset-layouts', 'Categorize your documentation'], ['process-templates', 'Process Templates', 'c:process-templates', 'Create reusable global templates for processes'], ['labels', 'Labels', 'c:labels', 'Create custom labels to better organize records'], ['lists', 'Lists', 'c:lists', 'Create useful lists for documentation'], ['flags', 'Flags', 'c:flags', 'Create flags for documentation review'], ['ipam', 'Networks', 'c:lan', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'c:racks', 'Manage rack storage roles'], ['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords']]],
+    ['Workspace', [['general', 'General Settings', 'c:general-settings', 'Configure instance defaults and turn core features on/off'], ['design', 'Design', 'c:design', 'Customize the design'], ['alerts', 'Alerts', 'c:alerts', 'Set up alerts when events occur'], ['workflows', 'Workflows', 'c:workflows', 'Set up automatic workflows when events occur'], ['import', 'Import Data', 'c:import-data', 'Get data in'], ['export', 'Export Data', 'c:export-data', 'Get data out in the format of your choice']]]
   ];
   /* ================= record chrome ================= */
   function recordButtons(type, id, opts) {
@@ -709,35 +709,65 @@
 
   /* ================= admin ================= */
   function many(n, one, more) { return n + ' ' + (n === 1 ? one : more || one + 's'); }
-  /* What an administrator looks at first stands above the lists, with how it is right now: what it says, more about it, and whether somebody has to act. */
-  function adminLeads() {
-    var db = A.db, s = db.settings || {}, runs = db.integrations || [], failed = runs.filter(function (i) { return i.error; }).length;
-    var team = (db.users || []).filter(function (u) { return u.roleId !== 'portal'; }), waiting = team.filter(function (u) { return u.invited; }).length, inside = team.length - waiting;
-    var weak = team.filter(function (u) { return !u.invited && !u.twoFactor && !u.sso; }).length, groups = (db.groups || []).length, last = (db.activity || [])[0];
-    return [
-      { key: 'integrations', say: runs.length ? many(runs.length, 'connection') + (failed ? ', ' + failed + ' failed' : '') : 'Nothing is connected yet', act: failed > 0, more: runs.length ? '' : 'Connect the tools you already use, and Atlas fills itself from them.',
-        rows: runs.slice().sort(function (a, b) { return !!b.error - !!a.error || a.name.localeCompare(b.name); }) },
-      { key: 'users', say: many(team.length, 'person', 'people') + (groups ? ', ' + many(groups, 'group') : ''), more: waiting ? many(waiting, 'has', 'have') + ' no password yet' : 'Invite and manage your users' },
-      { key: 'security', say: !A.remote ? 'Sign-in and access' : weak ? weak + ' of ' + inside + ' sign in with only a password' : 'Nobody signs in with only a password', act: A.remote && weak > 0, more: s.ipControl ? 'Open only to the addresses you allow' : 'Open from every address' },
-      { key: 'ai', say: !A.remote || db.assistant ? 'The assistant is on' : 'The assistant is off', more: 'Configure the assistant with your preferred AI provider' },
-      { key: 'activity-logs', say: last ? last.who + ' ' + last.action : 'Nothing has happened yet', more: last ? [last.title === last.who ? '' : last.title, A.remote ? A.ago(last.at) : ''].filter(Boolean).join(' · ') : 'View activity across the workspace' }
-    ];
+  /* Email, backups and rules are not part of the workspace: the start of Admin asks for them when it opens, and again after half a minute. */
+  var live = {}, liveAt = 0;
+  function loadLive() {
+    if (!A.remote || Date.now() - liveAt < 30000) return;
+    liveAt = Date.now();
+    Promise.all(['mail', 'backup', 'rules'].map(function (k) { return Api.get('/api/admin/' + k).catch(function () { return null; }); })).then(function (r) {
+      live = { ready: true, mail: r[0], backup: r[1], rules: r[2] && r[2].items }; if (/^#\/admin\/?$/.test(location.hash)) A.render();
+    });
   }
-  function leadPanel(l) {
-    var x = [].concat.apply([], ADMIN.map(function (g) { return g[1]; })).filter(function (y) { return y[0] === l.key; })[0], rows = l.rows || [], shown = rows.length > 8 ? 7 : 8;
-    return '<section class="panel lead' + (l.rows ? ' lead--first' : '') + '">' + icon(x[2]) + '<div class="lead__text"><h2><a href="#/admin/' + x[0] + '">' + esc(x[1]) + '</a></h2><p class="lead__say' + (l.act ? ' is-late' : '') + '">' + esc(l.say) + '</p>' + (l.more ? '<p class="lead__more">' + esc(l.more) + '</p>' : '') + '</div>' +
-      (rows.length ? '<ul class="lead__rows">' + rows.slice(0, shown).map(function (i) { return '<li>' + (A.providerLogo ? A.providerLogo(i.provider, true) : icon('plug', 'icon--sm')) + '<span>' + esc(i.name) + '<small' + (i.error ? ' class="is-late"' : '') + '>' + esc(runState(i)) + '</small></span></li>'; }).join('') + (rows.length > shown ? '<li class="muted">and ' + (rows.length - shown) + ' more</li>' : '') + '</ul>' : '') + '</section>';
+  function adminTeam() {
+    var team = (A.db.users || []).filter(function (u) { return u.roleId !== 'portal'; });
+    return { all: team, waiting: team.filter(function (u) { return u.invited; }), weak: team.filter(function (u) { return !u.invited && !u.twoFactor && !u.sso; }) };
+  }
+  function names(list) { return list.slice(0, 3).map(function (u) { return u.name; }).join(', ') + (list.length > 3 ? ' and ' + (list.length - 3) + ' more' : ''); }
+  function mark(i) { return A.providerLogo ? A.providerLogo(i.provider, true) : icon('plug', 'icon--sm'); }
+  /* What an administrator has to do something about, the most urgent first: page, picture, what is wrong, more about it. */
+  function adminTodo() {
+    if (!A.remote) return [];
+    var out = [], t = adminTeam(), m = live.mail, b = live.backup, failed = (A.db.integrations || []).filter(function (i) { return i.error; });
+    failed.slice(0, 3).forEach(function (i) { out.push(['integrations', mark(i), 'The last run of ' + i.name + ' failed', i.error]); });
+    if (failed.length > 3) out.push(['integrations', icon('c:integrations'), many(failed.length - 3, 'more connection') + ' failed', names(failed.slice(3))]);
+    if (b && b.schedule === 'off') out.push(['export', icon('c:export-data'), 'Automatic backups are off', 'Atlas can copy itself to a storage bucket every day or week']);
+    else if (b && b.runs[0] && b.runs[0].error) out.push(['export', icon('c:export-data'), 'The last backup failed', b.runs[0].error]);
+    if (m && m.kind === 'off') out.push(['email', icon('c:email'), 'Email is not set up', 'Invitations, password resets and alerts are not sent']);
+    else if (m && m.problems.length) out.push(['email', icon('c:email'), 'Some emails were not delivered', m.waiting + ' waiting']);
+    if (t.weak.length) out.push(['users', icon('c:security'), many(t.weak.length, 'person signs', 'people sign') + ' in with only a password', names(t.weak)]);
+    if (t.waiting.length) out.push(['users', icon('c:users'), many(t.waiting.length, 'person has', 'people have') + ' no password yet', names(t.waiting)]);
+    return out;
+  }
+  /* How a setting is right now, for the end of its row. Settings with nothing to count have none. */
+  function adminNote(key) {
+    var db = A.db, n = null, rules = function (kind) { return live.rules ? live.rules.filter(function (r) { return r.kind === kind; }).length : null; };
+    if (key === 'users') n = adminTeam().all.length;
+    else if (key === 'portal') n = (db.users || []).filter(function (u) { return u.roleId === 'portal'; }).length;
+    else if (key === 'alerts') n = rules('alert');
+    else if (key === 'workflows') n = rules('workflow');
+    else { var list = { groups: db.groups, 'api-keys': db.apiKeys, 'asset-layouts': db.layouts, labels: db.labels, lists: db.lists, flags: db.flagTypes }[key]; if (list) n = list.length; }
+    return n === null ? '' : '<span class="item__note' + (n ? '' : ' item__note--none') + '">' + (n || 'None') + '</span>';
+  }
+  function adminItem(x, small, note) { return '<a class="item" href="#/admin/' + x[0] + '">' + icon(x[2]) + '<span class="item__name">' + esc(x[1]) + '<small>' + esc(small || W(x[3])) + '</small></span>' + (note || '') + '</a>'; }
+  function adminStart() {
+    loadLive();
+    var db = A.db, todo = adminTodo(), runs = (db.integrations || []).slice().sort(function (a, b) { return !!b.error - !!a.error || a.name.localeCompare(b.name); }), shown = runs.length > 12 ? 11 : 12;
+    var failed = runs.filter(function (i) { return i.error; }).length, recent = (db.activity || []).filter(function (e) { return !/^signed (in|out)/.test(e.action); }).slice(0, Math.max(3, 17 - 2 * todo.length));
+    var state = { integrations: runs.length ? many(runs.length, 'connection') + (failed ? ', ' + failed + ' failed' : '') : 'Connect the tools you already use', ai: !A.remote || db.assistant ? 'The assistant is on' : 'The assistant is off',
+      email: !live.mail ? '' : live.mail.kind === 'off' ? 'Not set up' : live.mail.kind === 'graph' ? 'Sent with Microsoft 365' : 'Sent through ' + live.mail.host };
+    var need = '<section class="panel need"><h2>' + (todo.length ? '<strong>' + todo.length + '</strong> ' + (todo.length === 1 ? 'thing needs' : 'things need') + ' attention' : A.remote && !live.ready ? 'Checking…' : 'Nothing needs attention') + '</h2>' +
+      (!todo.length && live.mail && live.backup ? '<p class="muted">Connections, backups, email and sign-in were checked.</p>' : '') +
+      (todo.length ? '<div class="need__rows">' + todo.map(function (t) { return '<a class="item" href="#/admin/' + t[0] + '"><span class="need__mark">' + t[1] + '</span><span class="item__name">' + esc(t[2]) + '<small title="' + esc(t[3]) + '">' + esc(t[3]) + '</small></span></a>'; }).join('') + '</div>' : '') +
+      '<div class="need__log"><div><h3>Latest activity</h3>' + link('#/admin/activity-logs', 'View all') + '</div><ul>' + recent.map(function (e) { return '<li><span>' + esc(e.who + ' ' + e.action) + (e.title && e.title !== e.who ? ' <strong>' + esc(e.title) + '</strong>' : '') + '</span>' + (A.remote ? '<small>' + esc(A.ago(e.at)) + '</small>' : '') + '</li>'; }).join('') + '</ul></div></section>';
+    return '<div class="page">' + top('Admin', { sub: 'Settings for the whole workspace.' }) + '<div class="desk">' + need + ADMIN.map(function (g, n) {
+      return '<section class="card set' + (n ? '' : ' set--wide') + '"><h2>' + esc(g[0]) + '</h2><div class="list__rows">' + built(g[1]).map(function (x) { return adminItem(x, state[x[0]], n ? adminNote(x[0]) : ''); }).join('') + '</div>' +
+        (n || !runs.length ? '' : '<ul class="wires">' + runs.slice(0, shown).map(function (i) { return '<li>' + mark(i) + '<span>' + esc(i.name) + '<small' + (i.error ? ' class="is-late"' : '') + '>' + esc(runState(i)) + '</small></span></li>'; }).join('') + (runs.length > shown ? '<li class="muted">and ' + (runs.length - shown) + ' more</li>' : '') + '</ul>') + '</section>'; }).join('') + '</div></div>';
   }
   V.admin = function (key) {
     var db = A.db, main, title = 'Admin', item = null;
     ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) item = x; }); });
     if (A.remote && NOT_BUILT[key]) return notFound('Page');
-    if (!key) {
-      var leads = adminLeads();
-      return { nav: 'admin', title: 'Admin', html: '<div class="page">' + top('Admin', { sub: 'Settings for the whole workspace.' }) + '<div class="leads">' + leads.map(leadPanel).join('') + '</div><div class="sets">' + ADMIN.map(function (g) {
-        var rest = built(g[1]).filter(function (x) { return !leads.some(function (l) { return l.key === x[0]; }); });
-        return rest.length ? '<section class="card set"><h2>' + esc(g[0]) + '</h2><div class="list__rows">' + rest.map(function (x) { return '<a class="item" href="#/admin/' + x[0] + '">' + icon(x[2]) + '<span>' + esc(x[1]) + '<small>' + esc(W(x[3])) + '</small></span></a>'; }).join('') + '</div></section>' : ''; }).join('') + '</div></div>' };
-    }
+    if (!key) return { nav: 'admin', title: 'Admin', html: adminStart() };
     if (!item) return notFound('Page');
     else {
       title = item[1]; var head = listHead([['Admin', '#/admin'], [title]], item[2], title, item[3]);
