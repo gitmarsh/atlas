@@ -58,7 +58,7 @@ function seatLines(seats: Row[]): string {
 }
 function workloads(apps: Row[]): string {
   const types = apps.flatMap((x) => (Array.isArray(x.items) ? (x.items as Row[]) : [x])).flatMap((c) => rows(c, 'suites') as Row[]).flatMap((s) => rows(s, 'appTypes') as Row[]);
-  return types.map((t) => ({ t, h: newest(t.backupHistory, 'endTime') })).filter(({ h }) => h && Number(h.activeServiceCount) > 0).map(({ t, h }) => `${text(t.appType)}: ${Number(h!.activeServiceWithBackupCount ?? 0)} of ${h!.activeServiceCount} backed up`).join('\n');
+  return types.map((t) => ({ t, h: newest(t.backupHistory, 'endTime') })).filter(({ h }) => h && Number(h.activeServiceCount) > 0).map(({ t, h }) => `${text(t.appType).replace(/^(Office365|GoogleApps|GoogleWorkspace)(?=[A-Z])/, '')}: ${Number(h!.activeServiceWithBackupCount ?? 0)} of ${h!.activeServiceCount} backed up`).join('\n');
 }
 
 const datto: Adapter = {
@@ -97,11 +97,11 @@ const datto: Adapter = {
 
     const perCustomer = new Map<string, Promise<[Row[] | null, Row[] | null]>>();
     for (const d of await product('SaaS Protection', 'saas:', () => list(ctx, '/v1/saas/domains'))) {
-      const id = text(d.saasCustomerId), stats = (d.backupStats ?? {}) as Row, all = Number(stats.activeServicesCount ?? 0), google = /google/i.test(text(d.productType));
-      if (!perCustomer.has(id)) perCustomer.set(id, Promise.all([extra<Row[] | null>(`seats of ${text(d.domain)}`, () => list(ctx, `/v1/saas/${encodeURIComponent(id)}/seats`), null), extra<Row[] | null>(`workloads of ${text(d.domain)}`, () => list(ctx, `/v1/saas/${encodeURIComponent(id)}/applications`), null)]));
+      const id = text(d.saasCustomerId), of = text(d.domain) || text(d.saasCustomerName) || text(d.organizationName) || id, stats = (d.backupStats ?? {}) as Row, all = Number(stats.activeServicesCount ?? 0), google = /google/i.test(text(d.productType));
+      if (!perCustomer.has(id)) perCustomer.set(id, Promise.all([extra<Row[] | null>(`seats of ${of}`, () => list(ctx, `/v1/saas/${encodeURIComponent(id)}/seats`), null), extra<Row[] | null>(`workloads of ${of}`, () => list(ctx, `/v1/saas/${encodeURIComponent(id)}/applications`), null)]));
       const [seats, apps] = await perCustomer.get(id)!;
       add(owner({ ...d, clientCompanyName: d.saasCustomerName }), {
-        id: `saas:${id}:${text(d.domain)}`, name: `SaaS Protection ${text(d.domain)}`, serial: '',
+        id: `saas:${id}:${text(d.domain)}`, name: `SaaS Protection ${of}`, serial: '',
         facts: [
           fact('', 'Backup Technology', 'Datto SaaS Protection'), fact('', 'Backup Type', google ? 'Google Workspace' : 'Microsoft 365'), fact('', 'Offsite Provider', CLOUD),
           fact('Status', 'Backup health', all ? `${Number(stats.activeServicesWithRecentBackupCount ?? 0)} of ${all} services backed up in 24 hours` : 'Nothing protected', { volatile: true }),

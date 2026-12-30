@@ -163,6 +163,13 @@ it('Datto: SaaS Protection and cloud agents become records of their own, and sta
   expect((await r.again()).assets.map((a) => a['Datto status'])).toEqual(['Active', 'Removed from Datto', 'Active']);
 });
 
+it('Datto: a SaaS customer without a domain goes by the name of the customer', async () => {
+  const customer = (id: number, name: string) => ({ domain: '', saasCustomerId: id, saasCustomerName: name, organizationId: id, organizationName: name, productType: 'Office365' });
+  answers({ '/v1/bcdr/device': { items: [] }, '/v1/saas/domains': [customer(1, 'ExampleCo'), customer(2, 'Globex')], '/v1/saas/1/applications': [{ items: [{ suites: [{ appTypes: [{ appType: 'Office365SharePoint', backupHistory: [{ endTime: 1, activeServiceCount: 3, activeServiceWithBackupCount: 3 }] }] }] }] }] });
+  const { assets } = await run('datto-bcdr', { publicKey: 'a', secretKey: 'b' });
+  expect(assets.map((a) => [a.name, a.Workloads])).toEqual([['SaaS Protection ExampleCo', 'SharePoint: 3 of 3 backed up'], ['SaaS Protection Globex', undefined]]);
+});
+
 it('Slide: schedule, retention, network, alerts, recovery and Microsoft 365, without a single key', async () => {
   const day = (days: number) => ago(days).slice(0, 10), policy = { backup_schedule: { days: [1, 2, 3, 4, 5], start_hour: 8, end_hour: 18, interval_in_minutes: 60 }, local_retention_policy: { retention_policy_name: 'balanced', retention_policy_max_age_months: 12 } };
   const routes: Rec = {
