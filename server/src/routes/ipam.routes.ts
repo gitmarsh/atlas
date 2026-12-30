@@ -54,8 +54,8 @@ const vlanUpdate = vlanCreate.partial();
 const tagNumber = z.number().int().min(1, 'VLAN IDs run from 1 to 4094').max(4094, 'VLAN IDs run from 1 to 4094');
 const zoneSchema = z.object({ name: nameSchema, description: notesSchema, first: tagNumber, last: tagNumber });
 
-function present(db: RequestContext['db'], r: NetworkRow, withCompany: boolean) {
-  return { ...networkJson(db, r), ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}), ...meta(r, creatorName(db, r.created_by)) };
+function present(db: RequestContext['db'], r: NetworkRow, withCompany: boolean, named?: Map<string, number[]>) {
+  return { ...networkJson(db, r, named), ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}), ...meta(r, creatorName(db, r.created_by)) };
 }
 /** A subnet as the endpoints under its parent show it. */
 function presentSubnet(db: RequestContext['db'], s: NetworkRow) {
@@ -99,13 +99,13 @@ const ipam: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => 
 
   app.get('/api/companies/:cid/networks', async (req) => {
     const company = requireCompany(db, params(req).cid);
-    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL AND company_id = ? ORDER BY cidr', company.id);
-    return { items: rows.map((r) => present(db, r, false)) };
+    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL AND company_id = ? ORDER BY cidr', company.id), named = new Map<string, number[]>();
+    return { items: rows.map((r) => present(db, r, false, named)) };
   });
 
   app.get('/api/global/networks', async () => {
-    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL ORDER BY cidr');
-    return { items: rows.map((r) => present(db, r, true)) };
+    const rows = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL ORDER BY cidr'), named = new Map<string, number[]>();
+    return { items: rows.map((r) => present(db, r, true, named)) };
   });
 
   /** The parent has to belong to the same client and contain the range; being strictly larger, it rules out circles. */

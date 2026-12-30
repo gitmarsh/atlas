@@ -277,6 +277,19 @@ expiry field, so alerts and Expirations know it too; `followExpiry` brings dates
 NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
 several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.
 
+### Networks from a connection (Meraki)
+
+`network-sync.ts` turns subnets into networks, VLANs and addresses, `adapters/meraki-networks.ts` reads them: the VLANs of each security appliance, the
+single LAN of a site without VLANs, and static routes of /16 and smaller. It is the sync `networks` of the connection.
+
+- **Rules** as for assets: a network of the same client with the same range is used, empty fields are filled, what somebody typed stays. `network_links`
+  remembers what the sync wrote; a link whose record is gone keeps it from coming back.
+- **Gone**: the network gets the status "Deprecated". VLANs and addresses the sync made and nobody touched are removed.
+- **`networks.details`**: gateway, DHCP, DNS and reserved ranges, as `details` in the answers. Shown, not edited, and always as Meraki has them.
+- **VLANs** are one per client and number; the description names the sites. With several sites the name of a network starts with its site.
+- **Addresses**: the gateway, Meraki devices and DHCP reservations, tied to their asset by the connection or by MAC address.
+- **Not read this time** (an organization or a site that refuses): everything of it stays as it is. No networks at all where there were some is an error.
+
 ### Documentation sync (NinjaOne)
 
 `doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,

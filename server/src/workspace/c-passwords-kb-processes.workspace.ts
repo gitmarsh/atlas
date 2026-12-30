@@ -134,7 +134,7 @@ export default function collect(db: DB, user: SessionUser): Collections {
     return { id: w.id, company: w.company_id, name: w.name, notes: w.notes, status: w.status, monitored: w.monitored_at, checked: w.checked_at, domainExpires: w.domain_expires, sslExpires: w.ssl_expires, monitor: w.monitor === 1, state: w.state, details, info: JSON.parse(w.info) as unknown, found: foundOf(w.name, details) };
   });
 
-  const networks = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL').sort(byAddress).map((r) => { const n = networkJson(db, r); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
+  const named = new Map<string, number[]>(), networks = all<NetworkRow>(db, 'SELECT * FROM networks WHERE archived_at IS NULL').sort(byAddress).map((r) => { const n = networkJson(db, r, named); return { ...n, firstFree: n.firstFree ?? '', utilization: `${n.utilization}%` }; });
   const vlans = db.prepare('SELECT id, company_id AS company, name, tag, description, notes, zone_id AS zone FROM vlans ORDER BY tag').all();
   const vlanZones = db.prepare('SELECT id, company_id AS company, name, description, first, last FROM vlan_zones ORDER BY first').all();
 

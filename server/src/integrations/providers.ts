@@ -17,7 +17,7 @@ export interface Sync {
   /** Provider object kinds this sync pulls. */
   kinds: string[];
   /** What the pulled objects become in Atlas once mapped. */
-  mapsTo: ('company' | 'asset' | 'password' | 'article')[];
+  mapsTo: ('company' | 'asset' | 'password' | 'article' | 'network')[];
   /** Runs only when this setting of the connection is filled. */
   needs?: string;
 }
@@ -61,10 +61,10 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'meraki', name: 'Meraki', category: 'networking',
-    blurb: 'Document firewalls, switches, access points and cameras, and the date the license ends.',
+    blurb: 'Document firewalls, switches, access points and cameras, the date the license ends, and every network and VLAN with its gateway, DHCP and reserved addresses.',
     baseUrl: 'https://api.meraki.com/api/v1',
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Dashboard API key', secret: true }] },
-    syncs: [{ key: 'assets', label: 'Devices and license', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Devices and license', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Networks and VLANs', kinds: [], mapsTo: ['network'] }],
     layoutId: 'network-devices',
     docs: 'https://developer.cisco.com/meraki/api-v1/!',
   },

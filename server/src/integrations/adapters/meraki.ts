@@ -8,15 +8,16 @@ import { all } from '../../db.js';
 import { ConnectError, type Adapter, type ConnectContext, type PulledObject } from '../types.js';
 import { dateOf, fact, facts, finish, LAYOUTS, optional, source, text, type Row } from './assets.js';
 import { bearer } from './oauth.js';
+import { syncMerakiNetworks } from './meraki-networks.js';
 import { collect } from './paging.js';
 
 const PAGE = 1000;
-const get = (ctx: ConnectContext, path: string, query?: Record<string, number | string | undefined>) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(ctx.credentials.apiKey ?? ''), query }).catch((e: unknown) => {
+export const get = (ctx: ConnectContext, path: string, query?: Record<string, number | string | undefined>) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(ctx.credentials.apiKey ?? ''), query }).catch((e: unknown) => {
   if (e instanceof ConnectError && e.status === 403 && /\bIP\b|subnet/i.test(e.message)) throw new ConnectError(`${e.message} Allow the public address of the server Atlas runs on in Meraki, under Organization › Settings, or send Atlas through a proxy that is allowed (ATLAS_PROXY)`, 403);
   throw e;
 });
 /** Lists go on after the last `id` seen. */
-function list(ctx: ConnectContext, path: string, id: string) {
+export function list(ctx: ConnectContext, path: string, id: string) {
   let after: string | undefined;
   return collect(async () => {
     const got = rows(await get(ctx, path, { perPage: PAGE, startingAfter: after }));
@@ -60,6 +61,7 @@ const meraki: Adapter = {
     return out;
   },
   async sync(db, row, key) {
+    if (key === 'networks') return syncMerakiNetworks(db, row);
     if (key !== 'assets') return null;
     const ctx = contextFor(row), notes: string[] = [], extra = optional(notes), orgs = await list(ctx, '/organizations', 'id'), single = orgs.length === 1;
     const sources = orgs.map((o) => source(o.id, o.name)), devices: Device[] = [], read = new Set<string>();
