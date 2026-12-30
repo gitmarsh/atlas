@@ -525,6 +525,11 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - On start `Api.probe()` hits `/api/health`. With a server, `App.remote = true` and sign-in goes through
   `POST /api/auth/login`; after that `App.loadRemote()` loads `GET /api/workspace` into `App.db`, in
   the prototype's shape. Without a server the prototype keeps running on its seed.
+- **The sky behind signing in**: `assets/atlas-sky.js` picks one of eight pictures (`assets/brand/img/sky/`) from the clock of the
+  computer and fades between them, `assets/app-sky.js` puts it behind every step of signing in and rolls the ball over the arch once per
+  visit. While it is there, light and dark follow the picture (`App.skyTheme`); after that the person's own choice counts again. Sunrise is
+  7:00 and sunset 19:00. For the real times give `AtlasSky.mount` a `latitude` and `longitude`. `App.sky.setTime(18.5)` in the browser's
+  console shows 6:30 pm, `App.sky.setTime(null)` goes back to the clock.
 - **Workspace collectors**: each slice adds `server/src/workspace/<slice>.workspace.ts`
   (`export default (db, userId) => ({ collection: rows })`) so `/api/workspace` carries its collections
   (`companies`, `layouts`, `assets`, `passwords`, `articles`, `processes`, `websites`, `networks`,

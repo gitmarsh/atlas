@@ -1,18 +1,26 @@
-/* Sign-in page: the arch on the left, the form on the right. Follows light and dark like the rest. */
-.auth { --login: url("brand/img/login-light.webp"); --veil: rgba(246, 246, 248, .88); position: relative; min-height: calc(100 * var(--vh)); display: flex; align-items: center; justify-content: flex-end; padding: 40px 8% 40px 24px; background: var(--bg) var(--login) left center / cover no-repeat; }
-[data-theme="dark"] .auth { --login: url("brand/img/login-dark.webp"); --veil: rgba(8, 9, 11, .86); }
-/* Coming in: the ball rolls over the arch to its place while the light goes on (A.arrive in app-views.js). The picture below is
-   whole all along, so without this layer, or once it is gone, nothing is missing. Its boxes are in parts of the picture. */
-.auth__scene { position: absolute; inset: 0; z-index: 0; overflow: hidden; container-type: size; pointer-events: none; } .auth__mode, .auth__card { z-index: 1; } .auth__card { position: relative; }
-.auth__fit { position: absolute; left: 0; top: 50%; width: max(100cqw, 100cqh * 2688 / 1520); aspect-ratio: 2688 / 1520; translate: 0 -50%; }
-.auth__fit i { position: absolute; background: center / 100% 100% no-repeat; } .auth__behind { left: 31.7708%; top: 0; width: 14.881%; height: 23.6842%; background-image: url("brand/img/login-behind-light.webp") !important; }
-.auth__roll { inset: 0; } .auth__roll b { position: absolute; left: 35.4911%; top: 5.6579%; width: 7.4405%; height: 13.1579%; background: url("brand/img/login-ball-light.webp") center / 100% 100% no-repeat; }
-[data-theme="dark"] .auth__behind { background-image: url("brand/img/login-behind-dark.webp") !important; } [data-theme="dark"] .auth__roll b { background-image: url("brand/img/login-ball-dark.webp"); border-radius: 50%; box-shadow: 0 0 70px 8px rgba(20, 120, 230, .34); }
-.auth__shade { position: absolute; inset: 0 auto 0 0; width: 170%; background: linear-gradient(90deg, transparent, var(--bg) 38%); transform: translateX(-38%); }
-.auth__mode { position: absolute; top: 20px; right: 20px; }
-.auth__card { width: 100%; max-width: 380px; }
-.auth__brand { margin: 0 0 32px -4px; } .auth__brand img { display: block; width: 290px; max-width: 100%; height: auto; max-height: 150px; object-fit: contain; object-position: left; }
-.auth__card h1 { margin: 0 0 20px; font-size: 24px; letter-spacing: 0; } .auth__sub { margin: -12px 0 20px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* Sign-in page: the sky of this hour with the arch on the left, the form on the right (app-sky.js). Light and dark follow the
+   picture here, not the person's own choice. --tone is the floor of each picture: it stands there until the picture has loaded. */
+.auth { --card: clamp(320px, 15.5vw, 400px); --calm: 0; --tone: #eff2fa; --text: #17181c; --text-muted: #333a46; --accent-ink: #0f3760; --border-strong: #6f7888; --surface: rgba(255, 255, 255, .92);
+  position: relative; isolation: isolate; min-height: calc(100 * var(--vh)); display: flex; align-items: center; justify-content: flex-end; padding: 40px 8.4% calc(40px + 6 * var(--vh)) 24px; background: var(--tone); color: var(--text); }
+[data-theme="dark"] .auth { --calm: .5; --tone: #071020; --text: #f1f4f9; --text-muted: #c6cbd4; --accent-ink: #a5d5f7; --border-strong: #8794aa; --surface: rgba(10, 16, 30, .72); }
+[data-sky-phase="predawn"] .auth { --tone: #203456; } [data-sky-phase="dawn"] .auth { --tone: #d5d5de; --calm: .4; } [data-sky-phase="morning"] .auth { --tone: #e9ebf4; } [data-sky-phase="golden"] .auth { --tone: #efcaa9; } [data-sky-phase="sunset"] .auth { --tone: #232133; } [data-sky-phase="evening"] .auth { --tone: #081a47; }
+html:has(.auth) { scrollbar-gutter: auto; } /* the sky reaches the edge */
+.sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; container-type: size; pointer-events: none; }
+/* As large as it takes to fill the window. In a narrow one it moves to the left, so the arch does not stand behind the form. */
+.sky__fit { --w: max(100cqw, 100cqh * 16 / 9); position: absolute; left: min(0px, 91.6cqw - var(--card) - 40px - .6 * var(--w)); top: 15%; width: var(--w); aspect-ratio: 16 / 9; translate: 0 -15%; }
+.sky__pics { position: absolute; inset: 0; z-index: 0; opacity: 0; transition: opacity .7s var(--ease-out); } .is-in .sky__pics { opacity: 1; } .is-lit .sky__pics { transition: none; }
+/* Coming in: the ball rolls over the arch to its place while the light goes on. The picture below is whole all along, so
+   without these layers, or once they are gone, nothing is missing. Their boxes are in parts of the picture. */
+.sky__stage, .sky__roll { position: absolute; inset: 0; z-index: 1; } .sky__stage b { position: absolute; background-repeat: no-repeat; }
+.sky__behind { left: 36.4844%; top: 4.1667%; width: 7.1875%; height: 12.7778%; background-size: 100% 100%; }
+.sky__ball { left: 36.8555%; top: 4.8264%; width: 6.4844%; height: 11.5278%; border-radius: 50%; background-size: 1542.17% 867.47%; background-position: 39.411% 5.455%; }
+/* Behind the form the picture calms down to its own tone: a little at night, where the stars reach that far, and fully halfway
+   between a light and a dark picture, where neither ink would read well. */
+.sky::after { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, transparent calc(65% - var(--card)), color-mix(in srgb, var(--tone) 42%, transparent) calc(79% - var(--card)), color-mix(in srgb, var(--tone) 84%, transparent) calc(91% - var(--card)), var(--tone)); opacity: max(var(--haze, 0), var(--calm)); }
+.sky__shade { position: absolute; inset: 0 auto 0 0; z-index: 2; width: 170%; background: linear-gradient(90deg, transparent, var(--tone) 38%); transform: translateX(-38%); }
+.auth__card { position: relative; width: 100%; max-width: var(--card); }
+.auth__brand { margin: 0 0 24px; } .auth__brand img { display: block; width: 240px; max-width: 100%; height: auto; max-height: 150px; object-fit: contain; object-position: left; }
+.auth__card h1 { margin: 0 0 18px; font-size: 24px; letter-spacing: 0; } .auth__sub { margin: -10px 0 20px; color: var(--text-muted); overflow-wrap: anywhere; }
 .auth .field { margin-bottom: 18px; } .auth .field > span { margin-bottom: 6px; } .auth .field input { height: 50px; } .auth .field input:hover { border-color: var(--line-hover); }
 .auth .field input.auth__code { text-align: center; font-size: 22px; letter-spacing: .22em; }
 .auth__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; margin: -10px 0 10px; font-size: var(--fs-sm); } .auth a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; }
@@ -20,4 +28,9 @@
 .auth__links { display: flex; justify-content: space-between; margin-top: var(--s4); font-size: var(--fs-sm); }
 .auth__alert { margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-soft); }
 .auth .codes { background: var(--surface); } .auth .note { padding: 0; background: none; } .auth .twofa .qr { background: #fff; }
-@media (max-width: 760px) { .auth__scene { display: none; } .auth { justify-content: center; padding: 72px 24px 40px; background-image: linear-gradient(var(--veil), var(--veil)), var(--login); } }
+@media (max-width: 760px) {
+  .auth { --sky: clamp(220px, 40 * var(--vh), 360px); --card: 440px; align-items: flex-start; justify-content: center; padding: calc(var(--sky) - 34px) 24px 40px; }
+  .sky { position: absolute; bottom: auto; height: var(--sky); -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .sky__fit { left: 27%; top: 0; translate: -27% 0; } .sky::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .sky__pics { transition: none; } }

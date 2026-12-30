@@ -56,6 +56,19 @@ describe('static files', () => {
     const dir = new URL('../../assets/', import.meta.url);
     for (const f of ['app.css', 'login.css', 'share.css']) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/url\("(brand\/[^"]+)"\)/g)) expect([m[1], existsSync(new URL(m[1]!, dir))]).toEqual([m[1], true]);
   });
+  it('has a sky for every hour: the picture, its small one and what is behind the ball, each with a colour and the right ink', () => {
+    const dir = new URL('../../assets/', import.meta.url), box: any = {}, read = (f: string) => readFileSync(new URL(f, dir), 'utf8');
+    new Function('globalThis', read('atlas-sky.js'))(box);
+    const times = box.AtlasSky.schedule(7 * 60, 19 * 60), at = (h: number) => box.AtlasSky.stateAt(h * 60, times, 25), css = read('login.css');
+    expect(times.map((t: [string, number]) => t[0])).toEqual(['predawn', 'dawn', 'morning', 'midday', 'golden', 'sunset', 'evening', 'night']);
+    for (const [name] of times) for (const f of [`${name}.webp`, `${name}-small.webp`, `${name}-behind.webp`]) expect([f, existsSync(new URL(`brand/img/sky/${f}`, dir))]).toEqual([f, true]);
+    for (const [name] of times) if (!['midday', 'night'].includes(name)) expect(css).toContain(`[data-sky-phase="${name}"] .auth { --tone: #`); // those two are the plain light and dark
+    for (const f of ['logo-light.svg', 'logo-dark.svg']) expect(existsSync(new URL(`brand/img/sky/${f}`, dir))).toBe(true);
+    expect([0, 6.6, 7.5, 9, 13, 18, 19.4, 20, 23].map((h) => at(h).theme)).toEqual(['dark', 'dark', 'light', 'light', 'light', 'light', 'dark', 'dark', 'dark']);
+    // Only these two fades go between light and dark: app-sky.js puts the haze behind the form in them.
+    const dark = (n: string) => ['predawn', 'sunset', 'evening', 'night'].includes(n), names = times.map((t: [string, number]) => t[0]);
+    expect(names.filter((n: string, i: number) => dark(n) !== dark(names[(i + 1) % 8]!))).toEqual(['predawn', 'golden']);
+  });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);
   });

@@ -17,7 +17,7 @@
     App.db = db;
   };
   /* As chosen, otherwise like the computer. */
-  App.dark = function () { var t = App.db && App.db.prefs.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  App.dark = function () { if (App.skyTheme) return App.skyTheme === 'dark'; var t = App.db && App.db.prefs.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   App.save = function () { try { localStorage.setItem(KEY, JSON.stringify(App.db)); } catch (e) {} };
   App.reset = function () { try { localStorage.removeItem(KEY); } catch (e) {} App.load(); };
   /* Loads the workspace from the server when one serves this page; otherwise the seed stays in use.
