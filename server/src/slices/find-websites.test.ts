@@ -61,6 +61,14 @@ describe('finding websites', () => {
     up.add('https://mailonly.com'); t.db.prepare("UPDATE website_domains SET tried_at = '2026-01-01T00:00:00.000Z' WHERE website_id IS NULL").run();
     expect((await findWebsites(t.db, probes)).added).toMatchObject([{ name: 'https://mailonly.com' }]);
   });
+  it('does not let a domain that never answers hold up the others', async () => {
+    const a = await client('A'), names = Array.from({ length: 12 }, (_, i) => `d${String(i).padStart(2, '0')}.com`); tenant(a, names[0]!, names);
+    let free = () => {}; const stuck = new Promise<void>((r) => { free = r; });
+    const slow = { http: async (url: string) => { if (url.includes('d00.com')) await stuck; return { ok: !url.includes('d00.com'), code: 200, ms: 1, error: '' }; } };
+    const round = findWebsites(t.db, slow);
+    await expect.poll(() => sites(a).length).toBe(11);
+    free(); expect((await round).silent).toEqual([{ company: a, domain: 'd00.com' }]);
+  });
   it('leaves alone what is there, and does not bring back what somebody deleted', async () => {
     const a = await client('A'); tenant(a, 'acme.com', ['acme.com', 'acme.org']); up = new Set(['https://acme.com', 'https://acme.org']);
     await call('POST', `/api/companies/${a}/websites`, { name: 'https://portal.acme.com/login' });

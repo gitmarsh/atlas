@@ -69,8 +69,8 @@ async function look(db: DB, probes: Pick<Probes, 'http'>, o: { company?: string;
     return !k || (!k.website_id && (o.again || k.tried_at < since));
   });
   const ask = async (d: ClientDomain) => {
-    let url = '';
-    for (const x of new Set([...(d.address ? [d.address] : []), `https://${d.domain}`, `https://www.${d.domain}`, `http://${d.domain}`])) if ((await probes.http(x)).ok) { url = x; break; }
+    // All at once: a name that never answers takes long. The first in this order that does is the one.
+    const ways = [...new Set([...(d.address ? [d.address] : []), `https://${d.domain}`, `https://www.${d.domain}`, `http://${d.domain}`])], up = await Promise.all(ways.map(async (x) => (await probes.http(x)).ok)), url = ways[up.indexOf(true)] ?? '';
     tx(db, () => {
       const now = nowIso(), id = url ? newId('web') : null;
       // The client may have gone while the site was asked.
@@ -82,6 +82,6 @@ async function look(db: DB, probes: Pick<Probes, 'http'>, o: { company?: string;
       out.added.push({ id, company: d.company, name: url });
     });
   };
-  for (let i = 0; i < due.length; i += AT_ONCE) await Promise.all(due.slice(i, i + AT_ONCE).map(ask));
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let d = due.shift(); d; d = due.shift()) await ask(d); }));
   return { added: out.added.sort((a, b) => a.name.localeCompare(b.name)), silent: out.silent.sort((a, b) => a.domain.localeCompare(b.domain)) };
 }
