@@ -30,6 +30,11 @@ it('brings the scripts of the MSP into the library, says that the code is missin
   expect(await sync()).toMatchObject({ upserted: 0, note: '3 without their code yet' });
 });
 
+it('links to the address people sign in at', async () => {
+  await call('PUT', `/api/admin/integrations/${id}`, { config: { scripts: true, webUrl: 'https://msp.example.com' } }); await sync();
+  expect((await named('Clean up disks')).synced.url).toBe('https://msp.example.com/#/editor/script/101');
+});
+
 it('is off until somebody turns it on', async () => {
   await call('PUT', `/api/admin/integrations/${id}`, { config: {} });
   expect((await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'scripts' })).error).toBeTruthy();

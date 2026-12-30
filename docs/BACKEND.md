@@ -257,7 +257,8 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
 writes them (`060_asset_sync.sql`). Another provider only needs its own list of facts.
 
 - **Setup**: an API app with the *Client Credentials* grant and only the *Monitoring* scope. `config.baseUrl` is the
-  region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com).
+  region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com). `config.webUrl` (*Address for links*) is where people sign in, when that
+  is another address: only links to devices and scripts use it, the API never does. They change with the next sync.
 - **Mapping**: organizations map to clients through the same `/sources` endpoints as Bitwarden collections; `create: true`
   makes a client named like the organization (or reuses one of that name). Unmapped organizations import nothing.
 - **Layouts**: computers, virtual machines, hosts (*Hyper Visor*), mobile devices, firewalls, switches, wireless, printing, and

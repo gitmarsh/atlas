@@ -95,6 +95,18 @@ describe('ninjaone devices', () => {
     expect((await call('GET', '/api/expirations')).body.items).toContainEqual(expect.objectContaining({ asset: a.id, type: 'Warranty End', date: '2030-01-01' }));
   });
 
+  it('links to the address people sign in at, and still asks the API at its own', async () => {
+    await sync(); await map(); await sync();
+    const link = async () => values(await asset('SRV-APP01'))['NinjaOne link'], put = (config: object) => call('PUT', `/api/admin/integrations/${id}`, { config });
+    expect((await put({ webUrl: 'https://msp.example.com/#/login' })).status).toBe(200);
+    api.calls = []; await sync();
+    expect(await link()).toBe('https://msp.example.com/#/deviceDashboard/1/overview');
+    expect([...new Set(api.calls.map((u) => u.host))]).toEqual(['app.ninjarmm.com']);
+    for (const webUrl of ['msp.example.com', 'javascript:alert(1)', 'ftp://msp.example.com', 5]) expect((await put({ webUrl })).status).toBe(400);
+    await put({}); await sync();
+    expect(await link()).toBe('https://app.ninjarmm.com/#/deviceDashboard/1/overview');
+  });
+
   it('does without the warranty when NinjaOne does not understand the question, and keeps the dates it has', async () => {
     await sync(); await map(); await sync();
     api.expand = 'refused'; expect(await sync()).toMatchObject({ status: 'ok', note: expect.stringContaining('warranty dates unavailable') });

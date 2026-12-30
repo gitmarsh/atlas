@@ -13,6 +13,9 @@ export interface ConnectContext {
   credentials: Record<string, string>;
 }
 
+/** Where links lead: the address people sign in at, when it is not the one the API answers at. */
+export const linkOrigin = (ctx: ConnectContext) => new URL(String(ctx.config.webUrl || ctx.baseUrl)).origin;
+
 export interface PulledObject {
   kind: string;
   externalId: string;

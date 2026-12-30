@@ -11,7 +11,7 @@ import { get } from './adapters/ninjaone-api.js';
 import { rows } from './http.js';
 import { changes, type Fields } from './network-sync.js';
 import { contextFor, type IntegrationRow } from './runner.js';
-import { ConnectError } from './types.js';
+import { ConnectError, linkOrigin } from './types.js';
 
 interface Variable { name: string; description?: string | null; type?: string; defaultValue?: string | null; required?: boolean; valueList?: string[] | null }
 interface NinjaScript { id: number; name: string; description?: string | null; language: string; operatingSystems?: string[]; scriptParameters?: string[]; scriptVariables?: Variable[]; lastUpdatedBy?: string | null; updatedOn?: number; createdOn?: number }
@@ -74,7 +74,7 @@ export async function syncScripts(db: DB, integration: IntegrationRow) {
       const next: Fields = { name: s.name.trim().slice(0, 200) || `Script ${s.id}`, language: LANGUAGE[s.language] ?? 'text', description: (s.description ?? '').trim().slice(0, 2000) };
       const params = toParams(s.scriptVariables ?? [], () => { if (!l) n.hushed++; }), { params: before = [], ...synced } = (l ? JSON.parse(l.synced) : {}) as Fields & { params?: Param[] };
       const remoteAt = new Date((s.updatedOn ?? s.createdOn ?? 0) * 1000).toISOString();
-      const details: Details = { from: 'NinjaOne', url: `${new URL(ctx.baseUrl).origin}/#/editor/script/${s.id}`, by: s.lastUpdatedBy ?? '', systems: s.operatingSystems ?? [], presets: (s.scriptParameters ?? []).map((p) => (HUSH.test(p) ? LEFT_OUT : p)) };
+      const details: Details = { from: 'NinjaOne', url: `${linkOrigin(ctx)}/#/editor/script/${s.id}`, by: s.lastUpdatedBy ?? '', systems: s.operatingSystems ?? [], presets: (s.scriptParameters ?? []).map((p) => (HUSH.test(p) ? LEFT_OUT : p)) };
       if (!row) {
         const now = nowIso(); row = { id: newId('scr'), name: '', language: '', description: '', body: '', params: '[]' }; n.added++;
         run(db, "INSERT INTO scripts (id, company_id, name, language, category, created_at, updated_at, updated_by) VALUES (?, NULL, '', '', 'NinjaOne', ?, ?, ?)", row.id, now, now, integration.name);

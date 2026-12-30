@@ -29,11 +29,13 @@ type RecordRow = Record<string, unknown>;
 
 const providerCodes = PROVIDERS.map((p) => p.code);
 
+const isWeb = (v: unknown) => typeof v === 'string' && /^https?:\/\//i.test(v) && URL.canParse(v);
+
 const connectSchema = z.object({
   provider: z.enum(CORE_CODES as [string, ...string[]]),
   name: z.string().trim().max(80).optional(),
   companyId: z.string().optional().nullable(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).refine((c) => !c.webUrl || isWeb(c.webUrl), { path: ['webUrl'], message: 'Enter the whole address for links, starting with https://' }).optional(),
   credentials: z.record(z.string(), z.unknown()).optional(),
   schedule: z.enum(SCHEDULES).optional(),
 });

@@ -14,7 +14,7 @@ import { syncAssets, type Device } from '../asset-sync.js';
 import { rows } from '../http.js';
 import { contextFor, storeObjects, type IntegrationRow } from '../runner.js';
 import { sources } from '../sources.js';
-import { ConnectError, type Adapter, type ConnectContext, type PulledObject } from '../types.js';
+import { ConnectError, linkOrigin, type Adapter, type ConnectContext, type PulledObject } from '../types.js';
 import { syncDocs } from '../doc-sync.js';
 import { CONTACT_ID, day, isAsset, moment, nameOf, NOT_DEVICE, PLACE_ID, STATUS, toDevice, toPlace, type Antivirus, type Context, type NinjaDevice, type NinjaLocation } from './ninjaone-devices.js';
 import { get, list, report } from './ninjaone-api.js';
@@ -103,7 +103,7 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   const custom = await optional('custom fields', () => customFields(ctx, notes, wantsSecrets(row) && fieldsMode(row) === 'in'), new Map() as Context['custom']);
 
   const c: Context = {
-    webUrl: new URL(ctx.baseUrl).origin,
+    webUrl: linkOrigin(ctx),
     locations: new Map(locations.map((l) => [Number(l.id), renamed.get(PLACE_ID + l.id) ?? String(l.name ?? '')])),
     names: new Map(raw.map((d) => [d.id, nameOf(d)])),
     roles, policies, servers,
