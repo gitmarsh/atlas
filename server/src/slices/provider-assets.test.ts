@@ -1,5 +1,5 @@
 /* Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure as assets. The answers have the shapes of the providers' own API
-   descriptions (Datto: the OpenAPI file used by the community clients). */
+   descriptions. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
@@ -92,7 +92,7 @@ it('Datto: an appliance carries its machines, trouble first', async () => {
   });
   const { assets, sources } = await run('datto-bcdr', { publicKey: 'a', secretKey: 'b' });
   expect(sources).toEqual(['ExampleCo']);
-  expect(assets).toMatchObject([{ layout: 'backup', name: 'ExampleCo-SIRIS', 'Backup Technology': 'Datto BCDR', Model: 'S5-X', 'Service until': '2028-05-01', 'Warranty End': '2027-04-01', 'Backup health': '1 of 2 need attention', 'Local storage': '812 GB used, 1.2 TB free', 'Open alerts': '1' }]);
+  expect(assets).toMatchObject([{ layout: 'backup', name: 'ExampleCo-SIRIS', 'Backup Technology': 'Datto BCDR', Model: 'S5-X', 'Service until': '2028-05-01', 'Warranty End': '2027-04-01', 'Backup health': '1 of 2 need attention', 'Local storage': '812 GB used, 1.2 TB free', 'Alerts in the last 24 hours': '1' }]);
   const [worst, good] = assets[0]!['Protected systems'].split('\n');
   expect(worst).toMatch(/^SQL01, Windows Server 2019, last backup \d{4}-\d\d-\d\d, no recent backup, boot test failed$/);
   expect(good).toMatch(/^DC01, Windows Server 2022, last backup \d{4}-\d\d-\d\d, boots$/);
@@ -117,8 +117,8 @@ it('Datto: everything else the API knows about an appliance and its systems', as
       offsiteStorageUsed: { size: 3, units: 'TB' }, protectedSpace: { size: 900, units: 'GB' }, alertCount: 1, activeTickets: 2, uptime: 3 * 86400 }] },
     '/v1/bcdr/device/SN100/asset': [
       { name: 'DC01', assetId: 1, type: 'agent', os: 'Windows Server 2022', localIp: '10.0.0.5', agentVersion: '3.0.1', lastSnapshot: seconds(0), latestOffsite: seconds(1), localSnapshots: 45, protectedVolumeNames: ['C:\\'], unprotectedVolumeNames: ['E:\\'], lastScreenshotAttempt: seconds(0), lastScreenshotAttemptStatus: true,
-        lastScreenshotUrl: 'https://device.dattobackup.com/x?cb=signed',
-        backups: [{ timestamp: ago(2), backup: { status: 'success' } }, { timestamp: ago(0), backup: { status: 'failure', errorMessage: 'VSS writer\n timed out' }, localVerification: { status: 'error', errors: [{ errorMessage: 'Missing volume' }] }, advancedVerification: { protectedMachine: { mac: 'ab12', serial: '9720' } } }] },
+        lastScreenshotUrl: 'https://device.dattobackup.com/x?cb=signed', protectedMachine: { mac: 'ab12', serial: '9720' },
+        backups: [{ timestamp: ago(2), backup: { status: 'success' } }, { timestamp: ago(0), backup: { status: 'failure', errorMessage: 'VSS writer\n timed out' }, localVerification: { status: 'error', errors: [{ errorMessage: 'Missing volume' }] }, advancedVerification: { screenshotVerification: { status: 'success' } } }] },
       { name: 'Files', assetId: 2, type: 'share', lastSnapshot: seconds(0), lastScreenshotAttempt: 0 }, { name: 'GONE', isArchived: true, lastSnapshot: seconds(400) }],
     '/v1/bcdr/device/SN100/alert': { pagination: { totalPages: 1 }, items: [{ type: 'Backup Failure Alert', threshold: 60, unit: 'Minutes', dateTriggered: ago(1) }] },
     '/v1/bcdr/device/SN100/vm-restores': { pagination: { totalPages: 1 }, items: [{ restoreId: 5, assetId: 1, cpuCount: 2, ramSize: 4096, networkName: 'br0' }] },
@@ -132,7 +132,7 @@ it('Datto: everything else the API knows about an appliance and its systems', as
   expect(JSON.stringify(a)).not.toContain('signed');
   // One list that does not answer must not claim that nothing is protected, and what is over is over.
   delete routes['/v1/bcdr/device/SN100/asset'];
-  routes['/v1/bcdr/device'].items[0].alertCount = 0; routes['/v1/bcdr/device/SN100/vm-restores'].items = [];
+  routes['/v1/bcdr/device'].items[0].alertCount = 0; routes['/v1/bcdr/device/SN100/alert'].items = []; routes['/v1/bcdr/device/SN100/vm-restores'].items = [];
   const later = await r.again();
   expect(later.run).toMatchObject({ status: 'ok', note: expect.stringContaining('protected systems of SIRIS unavailable') });
   expect(later.assets[0]).toMatchObject({ 'Backup health': '1 of 2 need attention', 'Protected systems': a['Protected systems'], Alerts: 'None', 'Running restores': 'None' });
@@ -183,17 +183,18 @@ it('Slide: schedule, retention, network, alerts, recovery and Microsoft 365, wit
     '/v1/device/d1/network': { network_mode: 'static', network_address: '10.0.0.8/24', network_gateway: '10.0.0.1', dns_server_primary: '10.0.0.5' },
     '/v1/device/d1/vlan': { data: [{ vlan_id: 'v', vlan_tag: 20, name: 'Servers', network_mode: 'static', ip_address: '10.0.20.8/24' }] },
     '/v1/alert': (q: URLSearchParams) => ({ data: q.get('resolved') === 'false' ? [{ alert_id: 'x', alert_type: 'agent_backup_failed', priority: 'high', agent_id: 'a1', device_id: 'd1', created_at: ago(1) }] : [{}, {}], pagination: {} }),
-    '/v1/network': { data: [{ network_id: 'n1', client_id: 'c1', name: 'DR LAN', router_prefix: '10.9.0.1/24', dhcp: true, dhcp_range_start: '10.9.0.50', dhcp_range_end: '10.9.0.99', internet: true, wg: true, wg_peers: [{ wg_private_key: 'topsecret' }], ipsec_conns: [{ name: 'HQ', psk: 'topsecret' }], port_forwards: [{ proto: 'tcp', port: 443, dest: '10.9.0.5:443' }] }], pagination: {} },
+    '/v1/network': { data: [{ network_id: 'n1', client_id: 'c1', name: 'DR LAN', router_prefix: '10.9.0.1/24', dhcp: true, dhcp_range_start: '10.9.0.50', dhcp_range_end: '10.9.0.99', internet: true, wg: true, wg_peers: [{ wg_private_key: 'topsecret' }], ipsec_conns: [{ name: 'HQ', psk: 'topsecret', local_addrs: ['198.51.100.4'], local_id: 'a_slide', local_networks: ['10.9.0.0/24'], remote_addrs: ['203.0.113.9'], remote_id: 'a_partner', remote_networks: ['10.0.0.0/24'] }], port_forwards: [{ proto: 'tcp', port: 443, dest: '10.9.0.5:443' }] }], pagination: {} },
     '/v1/hypervisor': { data: [{ hypervisor_id: 'h1', device_id: 'd1', display_name: 'HV01', hypervisor_type: 'hyperv', protected_guest_count: 4, unprotected_guest_count: 2 }], pagination: {} },
     '/v1/restore/virt': { data: [{ virt_id: 'v1', agent_id: 'a1', device_id: 'd1', state: 'running', cpu_count: 2, memory_in_mb: 4096, vnc_password: 'topsecret' }], pagination: {} },
     '/v1/saas/tenant': { tenants: [{ tenant_id: 't1', client_id: 'c1', display_name: 'ExampleCo', primary_domain: 'example.com', platform: 'microsoft', status: 'protected' }] },
     '/v1/saas/tenant/t1': { tenant_id: 't1', retention_years: 7, auto_protection_enabled: true, auto_protect_types: ['user'] },
     '/v1/saas/application': { applications: [{ application_id: 'p1', tenant_id: 't1', type: 'exchange', status: 'protected', last_backup_at: ago(0) }, { application_id: 'p2', tenant_id: 't1', type: 'exchange', status: 'unprotected' }, { application_id: 'p3', tenant_id: 't1', type: 'onedrive', status: 'protected', last_backup_at: ago(9) }] },
   };
-  const seen = answers(routes), r = await run('slide-bcdr', { apiKey: 'k' }), [box, saas] = r.assets;
+  const seen = answers(routes), r = await run('slide-bcdr', { apiKey: 'k' }), [box, saas, nets] = r.assets;
   expect(box).toMatchObject({ name: 'Box HQ', 'Backup Type': 'Image', 'Backup Window': 'Mon to Fri, 08:00 to 18:00', 'Backup Frequency': 'Every hour', 'Local Retention Policy': 'Balanced, 12 months', 'Offsite Provider': 'Slide Cloud', 'IP address': '10.0.0.8', 'Public IP address': '198.51.100.7', 'Time zone': 'America/Chicago', Hostname: 'slide-1',
     'Network settings': 'Static 10.0.0.8/24, gateway 10.0.0.1, DNS 10.0.0.5', VLANs: '20 Servers, 10.0.20.8/24', Hardware: '8 CPUs, 32 GB memory', 'Software version': '1.4, package 9.2, update available', 'Storage health': 'Warning', Connection: 'Online', 'Running since': day(3), 'Protected data': '512 GB', 'Remote backup': 'Over the internet when the local network is out of reach',
-    'Backup health': '2 of 2 need attention', Alerts: `Agent backup failed, FS01, high, since ${day(1)}`, Hypervisors: 'HV01 (hyperv), 4 protected, 2 not protected', 'Running restores': 'FS01, running, 2 CPUs, 4 GB memory', 'Recovery networks': 'DR LAN: 10.9.0.1/24, DHCP 10.9.0.50 to 10.9.0.99, internet, WireGuard, IPsec HQ, tcp 443 to 10.9.0.5:443' });
+    'Backup health': '2 of 2 need attention', Alerts: `Agent backup failed, FS01, high, since ${day(1)}`, Hypervisors: 'HV01 (Hyper-V), 4 protected, 2 not protected', 'Running restores': 'FS01, running, 2 CPUs, 4 GB memory' });
+  expect(nets).toMatchObject({ name: 'Slide recovery networks', 'Recovery networks': 'DR LAN: 10.9.0.1/24, DHCP 10.9.0.50 to 10.9.0.99, internet, WireGuard, tcp 443 to 10.9.0.5:443' });
   expect(lines(box!['Protected systems'])).toEqual([`FS01, Windows 2022, last backup ${day(0)}, boots, last backup failed (VSS timeout), file system check failed, cloud copy behind`, `OLD, last backup ${day(0)}, encryption key locked`]);
   expect(lines(box!['System details'])[0]).toBe(`FS01: 10.0.0.5, backs up C:, not backed up E:, 256 GB local, offsite ${day(1)}, encrypted aes-256, agent 1.2, Front desk`);
   expect(saas).toMatchObject({ layout: 'backup', name: 'Microsoft 365 backup example.com', 'Backup Type': 'Microsoft 365', 'Backup Technology': 'Slide SaaS', Retention: '7 years', 'Offsite Provider': 'Slide Cloud', Service: 'Protected', 'Auto-protect': 'user', 'Backup health': '1 of 2 need attention', Workloads: `Exchange: 1 protected, 1 not protected, last backup ${day(0)}\nOnedrive: 1 protected, last backup ${day(9)}, 1 without a recent backup` });
@@ -203,7 +204,7 @@ it('Slide: schedule, retention, network, alerts, recovery and Microsoft 365, wit
   for (const p of ['/v1/alert', '/v1/network', '/v1/saas/tenant', '/v1/device/d1/network']) delete routes[p];
   const later = await r.again();
   expect(later.run).toMatchObject({ status: 'ok', note: expect.stringContaining('alerts unavailable') });
-  expect(later.assets.map((a) => a['Slide status'])).toEqual(['Active', 'Active']);
+  expect(later.assets.map((a) => a['Slide status'])).toEqual(['Active', 'Active', 'Active']);
 });
 
 it('Slide: a box shared by several clients shows each client only its own systems', async () => {
@@ -261,7 +262,7 @@ describe('backup verdicts', () => {
   it('knows stale, paused, failed and untested machines apart', async () => {
     const { backupFacts, dateOf } = await import('../integrations/adapters/assets.js'), now = Date.now(), m = (o: object) => ({ name: 'A', os: '', lastBackup: now, paused: false, ...o });
     const lines = (list: object[]) => backupFacts('', list.map(m) as never, now).map((f) => f.value);
-    expect(lines([])).toEqual(['Nothing protected', '']);
+    expect(lines([])).toEqual(['Nothing protected', '', '']);
     expect(lines([{}])[0]).toBe('All 1 good');
     expect(lines([{ paused: true, lastBackup: 0 }, { name: 'B', lastBackup: 0 }, { name: 'C', error: 'x' }])[0]).toBe('3 of 3 need attention');
     expect([dateOf('Feb 8, 2028 UTC'), dateOf(1584817262), dateOf(null), dateOf('0001-01-01T00:00:00Z'), dateOf('soon')]).toEqual(['2028-02-08', '2020-03-21', '', '', '']);

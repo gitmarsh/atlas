@@ -202,9 +202,8 @@ Responses never include credentials (`hasCredentials`, `missingCredentials` inst
 syncs, by hand or from the scheduler that `server.ts` starts (every minute it runs each connection whose hourly or
 daily time has come). Mapping the other providers' objects onto records is the next step.
 
-Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide and
-NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because the official spec sits behind the
-Partner Portal). None has run against a live tenant yet. Limits to know:
+Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide,
+NinjaOne and Datto: their OpenAPI specs, public at `api.slide.tech/openapi.json` and `api.datto.com/v1/api/spec/raw`). None has run against a live tenant yet. Limits to know:
 
 - Bitwarden syncs passwords through the official CLI; see "Password sync" below.
 - NinjaOne turns devices into assets; see "NinjaOne assets" below.
@@ -595,9 +594,16 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   `lib/address.ts` takes an American one apart when that is certain, else it stays whole in the first line. Devices carry the name the location has in Atlas, and the page links the
   two by that name. When NinjaOne does not answer for locations, theirs stay as they are. Their custom fields go on the same record.
 - **Backups** (`datto-bcdr.ts`, `slide-bcdr.ts`): one record in the Backup layout per appliance. "Protected systems" says what needs attention, "System details" how each
-  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, Endpoint Backup and
-  Microsoft 365 tenants are records of their own (`saas:`, `dtc:`, `cc4pc:` in `asset_links`). A list that does not answer is named in the run; its fields and records stay as
-  they are. On a Slide Box shared by clients, each client sees only its own systems. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied.
+  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, direct-to-cloud backups,
+  Microsoft 365 tenants and a client's recovery networks are records of their own (`saas:`, `dtc:`, `cc4pc:`, `nets:` in `asset_links`). A list that does not answer is named in the run; its fields
+  and records stay as they are. On a Slide Box shared by clients, each client sees only its own systems, hypervisors, alerts and restores. What Slide does not say the owner of (VLANs and totals of
+  a shared box, a hypervisor whose host is unknown) is left out. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied; Slide's are dropped in `get`.
+  - "No recent backup" follows the schedule or the workstation limit in Slide. Datto tells neither: 3 days, and 7 for a PC (`hours` of `Protected`).
+  - Recovery networks do not become networks of the client, because they often have the same range as the office they stand in for.
+  - **Relations** (`backup-links.ts`, migration 146): from the backup record to the record of each system, at the same client only, by serial number, MAC address, then a name there is once.
+    `backup_links` remembers which ones the sync made. Only those are taken back, and one that a person removed does not return.
+  - **Permissions**: Datto keys have none to choose. For Slide use an account API token with the preset “Read only”: a personal one follows its user's role, and any token ends after 90 days
+    unless it is given longer. Optional parts need `alert:read`, `network:read`, `hypervisor:read`, `hypervisor_guest:read`, `virt:read`, `billing:read`, `saas_tenant:read` and `saas_application:read`.
 - **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
