@@ -106,6 +106,12 @@
     });
     var score = sum / rules.length; return { score: score, stars: score === 1 ? 5 : Math.min(4, 1 + Math.floor(score * 4)), missing: missing };
   };
+  /* The same beside a client's own page, with what is missing first. Nothing while nobody has said what is expected. */
+  A.qualityPanel = function (c) {
+    var q = A.quality(c); if (!q) return ''; var more = q.missing.length - 5;
+    return '<section class="panel" aria-label="Documentation quality">' + A.gauge(q.score, (q.score < 1 ? Math.min(99, Math.round(q.score * 100)) : 100) + '%', 'documented', 'quality:' + c.id, true) +
+      (q.missing.length ? '<h2 class="lacks__head">Still missing</h2><ul class="lacks">' + q.missing.slice(0, 5).map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + (more > 0 ? '<li>and ' + more + ' more</li>' : '') + '</ul>' : '<p class="gauge__note">Everything that is expected is here.</p>') + '</section>';
+  };
   A.starsHtml = function (n) { return '<span class="stars" role="img" aria-label="' + n + ' of 5 stars">' + '★★★★★'.slice(0, n) + '<span>' + '★★★★★'.slice(n) + '</span></span>'; };
   function qualityPage() {
     var rules = A.db.standards.rules, rows = A.db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return { c: c, q: A.quality(c) }; });
@@ -147,12 +153,12 @@
     return (who ? ' · ' + who.name : '') + (run.due ? ' · due ' + A.date(run.due) + (late(run) && progress(run).open ? ' (late)' : '') : '');
   };
   function mine() { return A.db.runs.filter(function (r) { return r.assignee === A.db.user.id && progress(r).open; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; }); }
-  A.myTasks = function () { return mine().map(function (r) { var s = progress(r), c = A.company(s.p.company); return { icon: late(r) ? 'alert' : 'check', title: s.p.name, sub: (c ? c.name + ' · ' : '') + s.done + ' of ' + s.all + ' done' + (r.due ? ' · due ' + A.date(r.due) + (late(r) ? ' (late)' : '') : ''), href: '#/processes/' + s.p.id + '?run:' + r.id }; }); };
+  A.myTasks = function () { return mine().map(function (r) { var s = progress(r), c = A.company(s.p.company); return { icon: 'alert', lead: late(r) ? '' : A.arc(s.all ? s.done / s.all : 0), title: s.p.name, sub: (c ? c.name + ' · ' : '') + s.done + ' of ' + s.all + ' done' + (r.due ? ' · due ' + A.date(r.due) + (late(r) ? ' (late)' : '') : ''), href: '#/processes/' + s.p.id + '?run:' + r.id }; }); };
   V.tasks = function () {
     var all = UI.allTasks, list = all ? A.db.runs.filter(function (r) { return progress(r).open; }) : mine();
     var body = A.table({ id: 'tasks-' + (all ? 'all' : 'mine'), rows: list, rowId: function (r) { return r.id; }, empty: all ? 'No run is open' : 'You’re all caught up',
       columns: [{ key: 'name', label: 'Process', get: function (r) { return progress(r).p.name; }, html: function (r) { return H.link('#/processes/' + r.process + '?run:' + r.id, progress(r).p.name); } }, { key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }, { key: 'who', label: 'Assigned to', get: function (r) { var p = A.find(A.db.people, r.assignee); return p ? p.name : ''; } },
-        { key: 'due', label: 'Due', html: function (r) { return r.due ? '<span' + (late(r) ? ' style="color:var(--danger);font-weight:650"' : '') + '>' + A.date(r.due) + '</span>' : '<span class="muted">—</span>'; } }, { key: 'done', label: 'Progress', get: function (r) { var s = progress(r); return s.all ? Math.round(s.done / s.all * 100) : 0; }, html: function (r) { var s = progress(r); return s.done + ' of ' + s.all; } }],
+        { key: 'due', label: 'Due', html: function (r) { return r.due ? '<span' + (late(r) ? ' style="color:var(--danger);font-weight:650"' : '') + '>' + A.date(r.due) + '</span>' : '<span class="muted">—</span>'; } }, { key: 'done', label: 'Progress', get: function (r) { var s = progress(r); return s.all ? Math.round(s.done / s.all * 100) : 0; }, html: function (r) { var s = progress(r); return A.arcText(s.all ? s.done / s.all : 0, s.done + ' of ' + s.all); } }],
       filters: [{ key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }] });
     return { nav: '', title: 'My Tasks', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:processes') + '</span><h1>' + (all ? 'Open Tasks' : 'My Tasks') + '</h1></div><div class="seg" role="group" aria-label="Whose"><button type="button" data-act="tasks-who" data-key="" aria-pressed="' + !all + '">Mine</button><button type="button" data-act="tasks-who" data-key="1" aria-pressed="' + !!all + '">Everybody’s</button></div></div>' + body + '</div>' };
   };

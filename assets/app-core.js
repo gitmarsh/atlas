@@ -264,13 +264,22 @@
     return '<section class="block ' + (cls || '') + '"><header class="block__head">' + icon(ic) + '<h2>' + esc(title) + '</h2></header>' +
       '<div class="block__body">' + body + '</div>' + (foot ? '<footer class="block__foot">' + foot + '</footer>' : '') + '</section>';
   };
-  /* The arch of the logo as a gauge; the ball stands at `part` (0 to 1). */
+  /* The arch of the logo as a gauge; the ball stands at `part` (0 to 1). With a `key` the ball rolls when the figure changes
+     (app-motion.js); `lap`: reaching 100 % is something to celebrate, so it runs once round. */
   var gauges = 0;
-  App.gauge = function (part, big, small) {
-    var p = Math.max(0, Math.min(1, part || 0)), id = 'gauge-' + ++gauges, arc = '<path d="M22 112A88 88 0 0 1 198 112"', x = (110 - 88 * Math.cos(Math.PI * p)).toFixed(1), y = (112 - 88 * Math.sin(Math.PI * p)).toFixed(1);
-    return '<div class="gauge"><svg role="img" aria-label="' + esc(big + ', ' + small) + '" viewBox="0 0 220 126"><defs><linearGradient id="' + id + 'm"><stop offset="0" class="m1"/><stop offset=".35" class="m2"/><stop offset="1" class="m3"/></linearGradient><radialGradient id="' + id + 'b" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#e4f6ff"/><stop offset=".4" stop-color="#6cbbe6"/><stop offset="1" stop-color="#174f82"/></radialGradient></defs>' +
-      arc + ' class="gauge__edge" stroke-width="19" stroke-linecap="round"/>' + arc + ' stroke="url(#' + id + 'm)" stroke-width="17" stroke-linecap="round"/>' + (p ? arc + ' pathLength="100" stroke="var(--accent)" stroke-width="9" stroke-dasharray="' + (p * 100).toFixed(1) + ' 100"/>' : '') + '<circle cx="' + x + '" cy="' + y + '" r="12" fill="url(#' + id + 'b)" stroke="#174f82"/></svg><div class="gauge__say" aria-hidden="true"><strong>' + esc(big) + '</strong>' + esc(small) + '</div></div>';
+  App.gaugeAt = function (p) { return { x: 110 - 88 * Math.cos(Math.PI * p), y: 112 - 88 * Math.sin(Math.PI * p) }; };
+  App.gauge = function (part, big, small, key, lap) {
+    var p = Math.max(0, Math.min(1, part || 0)), id = 'gauge-' + ++gauges, arc = '<path d="M22 112A88 88 0 0 1 198 112"', at = App.gaugeAt(p);
+    return '<div class="gauge"' + (key ? ' data-live="gauge ' + esc(key) + '" data-is="' + p + '"' : '') + (lap ? ' data-lap' : '') + '><svg role="img" aria-label="' + esc(big + ', ' + small) + '" viewBox="0 0 220 126"><defs><linearGradient id="' + id + 'm"><stop offset="0" class="m1"/><stop offset=".35" class="m2"/><stop offset="1" class="m3"/></linearGradient><radialGradient id="' + id + 'b" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#e4f6ff"/><stop offset=".4" stop-color="#6cbbe6"/><stop offset="1" stop-color="#174f82"/></radialGradient></defs>' +
+      arc + ' class="gauge__edge" stroke-width="19" stroke-linecap="round"/>' + arc + ' stroke="url(#' + id + 'm)" stroke-width="17" stroke-linecap="round"/>' + arc + ' class="gauge__fill" pathLength="100" stroke-width="9" stroke-dasharray="' + (p * 100).toFixed(1) + ' 200"/>' + arc + ' class="gauge__light" pathLength="100" stroke-width="13" stroke-dasharray="0 200"/>' +
+      '<g class="gauge__ball" transform="translate(' + at.x.toFixed(1) + ' ' + at.y.toFixed(1) + ')"><circle r="12" fill="url(#' + id + 'b)" stroke="#174f82"/></g></svg><div class="gauge__say" aria-hidden="true"><strong>' + esc(big) + '</strong>' + esc(small) + '</div></div>';
   };
+  /* The same arch, small, before a figure in a table or a list. It stands still. */
+  App.arc = function (part) {
+    var p = Math.max(0, Math.min(1, part || 0)), at = App.gaugeAt(p), arc = '<path d="M22 112A88 88 0 0 1 198 112" pathLength="100"';
+    return '<svg class="arc" viewBox="0 0 220 134" aria-hidden="true">' + arc + ' class="arc__metal"/>' + (p ? arc + ' class="arc__fill" stroke-dasharray="' + (p * 100).toFixed(1) + ' 200"/>' : '') + '<circle cx="' + at.x.toFixed(1) + '" cy="' + at.y.toFixed(1) + '" r="21"/></svg>';
+  };
+  App.arcText = function (part, text) { return '<span class="arced">' + App.arc(part) + esc(text) + '</span>'; };
   App.avatar = function (name, cls) { return '<span class="avatar ' + (cls || '') + '" aria-hidden="true">' + esc(App.initials(name)) + '</span>'; };
   App.menu = function (id, triggerHtml, triggerAttrs, bodyHtml, left) {
     return '<div class="menu-wrap"><button type="button" ' + triggerAttrs + ' data-menu="' + id + '" aria-expanded="false">' + triggerHtml + '</button>' +
