@@ -46,7 +46,7 @@
   /* ================= backups ================= */
   var B = null;
   function size(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
-  function loadBackup() { return Api.get('/api/admin/backup').then(function (r) { B = r; A.render(); }, function () {}); }
+  function loadBackup() { return Api.get('/api/admin/backup').then(function (r) { B = r; A.render(); }, function (e) { A.toast(e.message, true); }); }
   A.backupCard = function () {
     if (!B) { loadBackup(); return ''; }
     var ready = B.bucket && B.hasSecret, last = B.runs[0];
@@ -58,7 +58,7 @@
         '<label class="field"><span>Secret key</span><input type="password" name="secretKey" autocomplete="new-password" placeholder="' + (B.hasSecret ? 'Unchanged if left blank' : '') + '"></label>' + A.field('How many copies of the database to keep', 'keep', B.keep) + '<p class="note">The key needs to read, write, delete and list in this bucket. Saving also tests it.</p>',
       onSubmit: function (d) {
         d.keep = parseInt(d.keep, 10) || 0; var test = d.bucket.trim() !== '';
-        A.toast('Saving…'); Api.try(Api.put('/api/admin/backup', d).then(function (r) { B = r; return test ? Api.post('/api/admin/backup/test') : r; }), test ? 'Saved. The bucket can be used' : 'Saved').then(function (r) { if (r) A.closeModal(); A.render(); }); return false;
+        A.toast('Saving…'); Api.try(Api.put('/api/admin/backup', d).then(function (r) { B = r; return test ? Api.post('/api/admin/backup/test') : r; }), test ? 'Saved. The bucket can be used' : 'Saved').then(function (r) { if (r) A.closeModal(); A.render(); A.adminAgain(); }); return false;
       } });
   }
 
@@ -84,8 +84,8 @@
     if (A.remote) switch (act) {
       case 'handoff': location.hash = '#/c/' + el.getAttribute('data-id') + '/handoff'; return;
       case 'qr-one': UI.labelIds = [el.getAttribute('data-id')]; location.hash = '#/labels'; return;
-      case 'backup-edit': backupForm(); return;
-      case 'backup-run': A.toast('Backing up…'); Api.try(Api.post('/api/admin/backup/run'), 'Backup finished').then(loadBackup); return;
+      case 'backup-edit': if (B) backupForm(); else loadBackup().then(function () { if (B) backupForm(); }); return;
+      case 'backup-run': A.toast('Backing up…'); Api.try(Api.post('/api/admin/backup/run'), 'Backup finished').then(loadBackup).then(A.adminAgain); return;
     }
     return click0 && click0(act, el, e);
   };

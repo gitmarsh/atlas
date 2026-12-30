@@ -54,6 +54,22 @@
     if (old.length) main += '<h2 class="section-title">Archived</h2>' + A.storedTable('ai', 'ai-old', old);
     return { nav: 'ai', title: 'AI Library', html: '<div class="page">' + main + '</div>' };
   }
+  /* What the menu and the start page of the section show (app-sections.js). */
+  A.aiSection = function (key) {
+    var rows = all().filter(alive), open = key && !kindOf(key) && find(key), todo = [], old = (A.db.museum || []).filter(function (m) { return m.type === 'ai' && !m.company; });
+    var whose = function (s) { return KIND[s.kind][1] + (s.company ? ' · ' + C.client(s) : ''); }, unset = function (s) { return s.kind === 'connection' ? ((s.data.transport === 'stdio' ? s.data.env : s.data.headers) || []).filter(function (x) { return !x.source; }) : []; };
+    /* Three of a kind by name, the others as one. */
+    var tell = function (list, title, more, label, rest) {
+      list.slice(0, 3).forEach(function (s) { todo.push({ at: s.kind, mark: icon(KIND[s.kind][2]), title: title(s), more: whose(s) + '. ' + more, act: [label, '#/ai/' + s.id], n: 1 }); });
+      if (list.length > 3) todo.push({ at: list[3].kind, mark: icon(KIND[list[3].kind][2]), title: rest(list.length - 3), more: H.names(list.slice(3)), act: ['Open the next', '#/ai/' + list[3].id], n: list.length - 3 });
+    };
+    tell(rows.filter(function (s) { return s.secrets && s.secrets.length; }), function (s) { return s.name + ' seems to hold a password'; }, 'Everybody in Atlas can read it. Keep it under Passwords', 'Take it out', function (n) { return many(n, 'more seems', 'more seem') + ' to hold a password'; });
+    tell(rows.filter(function (s) { return unset(s).length; }), function (s) { return s.name + ' has no value for ' + unset(s)[0].name; }, 'Choose where it comes from, for example a key from Passwords', 'Choose it', function (n) { return many(n, 'more connection has', 'more connections have') + ' a value missing'; });
+    tell(rows.filter(function (s) { return (s.kind === 'agent' || s.kind === 'skill') && !s.description && s.status !== 'retired'; }), function (s) { return s.name + ' does not say when to use it'; }, 'AI tools choose by that sentence', 'Describe it', function (n) { return many(n, 'more does', 'more do') + ' not say when to use them'; });
+    return { at: open ? open.kind : kindOf(key || '') || '', todo: todo, add: add('', ''), old: old.length ? '<h2 class="section-title">Archived</h2>' + A.storedTable('ai', 'ai-old', old) : '',
+      kinds: ORDER.map(function (k) { return { key: k, name: KIND[k][0], one: KIND[k][1], icon: KIND[k][2], href: '#/ai/' + KIND[k][0].toLowerCase(), n: rows.filter(function (s) { return s.kind === k; }).length, also: KIND[k][3] }; }),
+      late: rows.slice().sort(function (a, b) { return a.updated < b.updated ? 1 : -1; }).slice(0, 8).map(function (s) { return { icon: KIND[s.kind][2], href: '#/ai/' + s.id, name: s.name, sub: whose(s) + (s.updatedBy ? ' · ' + s.updatedBy : ''), at: s.updated }; }) };
+  };
   A.aiOf = function (c) {
     var g = 'ai-of-' + c.id, t = H.tabState(g, 'own'), own = all().filter(function (s) { return s.company === c.id; }), lib = all().filter(function (s) { return !s.company; });
     return H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['AI']], 'c:ai', 'AI', '', add('', c.id)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>' +

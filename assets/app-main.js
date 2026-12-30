@@ -66,7 +66,7 @@
       if (r && A.info(r.type, r.id)) A.visit(r.type, r.id);
       UI.mobileNav = false; UI.search.q = ''; UI.search.idx = -1;
     }
-    var view = dispatch(p);
+    var view = A.framed(dispatch(p), p);
     if (A.beforeRender) A.beforeRender();
     var ae = document.activeElement; if (ae && ae.closest && ae.closest('#aide')) ae = null; /* the assistant is not drawn anew */
     var fid = ae && ae.id, pos = null, key = A.focusKey(ae);
@@ -285,7 +285,7 @@
   function favorite(type, id) { var on = A.toggleFav(type, id); A.toast(on ? 'Added to favorites' : 'Removed from favorites'); A.render(); }
   function shortcuts() {
     var row = function (k, t) { return '<div class="fields__row fields__row--full" style="grid-template-columns:140px 1fr;padding:8px 0"><dt>' + k + '</dt><dd>' + t + '</dd></div>'; };
-    A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
+    A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search, or the field above the menu where there is one') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
       row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + (A.remote ? row('<span class="kbd">SHIFT</span> <span class="kbd">C</span>', 'Copy the password of the open record') : '') + (A.db.assistant ? row('<span class="kbd">SHIFT</span> <span class="kbd">A</span>', 'Open or close the assistant') : '') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
   }
   function bulk(tableId, act) {
@@ -423,6 +423,7 @@
     var bad = el.getAttribute('aria-invalid') && el.closest('form'); if (bad) A.clearErrors(el.closest('.field') || bad);
     if (act === 'menu-filter') { narrow(el); return; }
     if (act === 'cat-find') { sift(el.value); return; }
+    if (act === 'side-find') { A.sideFind(el.value); return; }
     if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
     else if (act === 'adv-q') { UI.adv.q = el.value; UI.adv.picked = false; A.render(); }
     else if (act && A.extraInput) A.extraInput(act, el);
@@ -462,7 +463,7 @@
     if (modal || !A.signedIn()) return;
     if (e.key === '/' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); shortcuts(); return; }
     if (typing) return;
-    if (e.key === '/') { e.preventDefault(); var q = document.getElementById('hq'); if (q) q.focus(); }
+    if (e.key === '/') { e.preventDefault(); var q = document.getElementById('side-q'); if (!q || !q.offsetParent) q = document.getElementById('hq'); if (q) q.focus(); }
     else if (e.key === 'A' && e.shiftKey && A.aide && A.db.assistant) { e.preventDefault(); A.aide.toggle(); }
     else if (e.key === 'C' && e.shiftKey && CUR && CUR.type === 'password') { var cp = document.querySelector('.titlebar [data-act="copy-secret"]'); if (cp) { e.preventDefault(); cp.click(); } }
     else if (e.key === 'F' && e.shiftKey && CUR) { e.preventDefault(); favorite(CUR.type, CUR.id); }
