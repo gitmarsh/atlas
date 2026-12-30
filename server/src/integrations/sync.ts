@@ -1,12 +1,12 @@
 /* Runs a connection's syncs, by hand or on schedule, and records every run. */
-import { all, newId, nowIso, run, tx, type DB } from '../db.js';
+import { all, newId, nowIso, run, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
 import { checkSomePasswords } from '../slices/pwned.js';
 import { adapterFor } from './adapters/index.js';
 import { PROVIDERS } from './providers.js';
 import { retryWaiting, wantsRun } from './password-sync.js';
-import { contextFor, missingCredentials, nextRun, runJson, type IntegrationRow } from './runner.js';
+import { contextFor, missingCredentials, nextRun, runJson, storeObjects, type IntegrationRow } from './runner.js';
 
 const KEEP_RUNS = 50;
 const running = new Set<string>();
@@ -49,16 +49,7 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
     else {
       const objects = await adapter.pull({ ...contextFor(row), only: key }, key);
       fetched = objects.length;
-      const seen = nowIso();
-      tx(db, () => {
-        for (const o of objects) {
-          upserted += run(db,
-            `INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
-             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
-             ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`,
-            newId('obj'), row.id, o.kind, o.externalId, o.name, JSON.stringify(o.data), seen, seen);
-        }
-      });
+      upserted = storeObjects(db, row.id, key, objects);
     }
   } catch (e) {
     status = 'error';

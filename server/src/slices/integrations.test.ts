@@ -48,18 +48,22 @@ describe('integrations', () => {
     stubFetch({
       '/ws/oauth/token': { body: { access_token: 't' } },
       '/v2/organizations': { body: [{ id: 1, name: 'Lab Org' }] },
-      '/v2/devices-detailed': { body: [] },
+      '/v2/devices-detailed': { body: [{ id: 1, organizationId: 1, nodeClass: 'WINDOWS_WORKSTATION', displayName: 'PC-01' }] },
       '/v2/queries/software': { body: { results: [{ deviceId: 1, name: 'Zoom', version: '6' }, { deviceId: 1, name: 'Acrobat' }] } },
     });
     const item = (await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'ninjaone', credentials: { clientId: 'a', clientSecret: 'b' }, schedule: 'manual' } })).json();
     expect((await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/test` })).json()).toEqual({ ok: true, message: 'Connected' });
+    const devices = () => t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'devices' } });
+    await devices();
+    await t.asAdmin({ method: 'PUT', url: `/api/admin/integrations/${item.id}/sources`, payload: { items: [{ kind: 'organization', id: '1', companyId: 'exampleco' }] } });
+    await devices();
     for (let i = 0; i < 2; i++) {
       const synced = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'software' } });
       expect(synced.json().runs[0]).toMatchObject({ sync: 'software', status: 'ok', fetched: 2, upserted: 2 });
     }
     expect((t.db.prepare('SELECT COUNT(*) n FROM integration_objects WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(2);
     expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/objects?kind=software` })).json().items.map((o: { name: string }) => o.name)).toEqual(['Acrobat', 'Zoom']);
-    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/runs` })).json().items.length).toBe(2);
+    expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/runs` })).json().items.length).toBe(4);
     expect((await t.asAdmin({ method: 'GET', url: '/api/activity?action=ran%20integration' })).json().items[0].title).toBe('NinjaOne');
     expect((await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'nope' } })).statusCode).toBe(400);
   });
