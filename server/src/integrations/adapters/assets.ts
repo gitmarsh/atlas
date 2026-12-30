@@ -20,6 +20,8 @@ export const LAYOUTS = {
   vm: layout('virtual-machines', 'Virtual Machines', 'Track virtual machines and their hosts', ['Host Server', 'Operating System', 'vCPUs']),
   sensor: layout('environment-sensors', 'Sensors', 'Document temperature and humidity sensors, their limits and calibration', ['State', 'Temperature', 'Humidity', 'Battery']),
   cloud: layout('cloud-accounts', 'Cloud Accounts', 'Document cloud tenants, subscriptions and hosting accounts', ['Provider', 'Account / Tenant ID', 'Account Name']),
+  email: layout('email', 'Email', 'Document email accounts, domains, and mail servers', ['Webmail URL', 'Admin Portal URL']),
+  secret: layout('api-secrets', 'API Secrets', 'Track API keys and app registrations. Keep the secret itself in Passwords', ['Service Name', 'Environment', 'Expiration Date']),
 };
 
 export type Row = Record<string, any>;
@@ -48,7 +50,7 @@ export function known(section: string, label: string, value: string, more: Parti
 
 export const LONG: Partial<FieldSpec> = { type: 'textarea', wide: true, volatile: true };
 /** One protected machine on a backup appliance. */
-export interface Protected { name: string; os: string; lastBackup: number; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; /** The last backup failed: why, or 'failed'. */ error?: string; /** What else is wrong. */ trouble?: string[]; /** What it is and how it is backed up, for "System details". */ details?: string[] }
+export interface Protected { name: string; os: string; lastBackup: number; /** Backed up once a week, so a few days are not late. */ weekly?: boolean; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; /** The last backup failed: why, or 'failed'. */ error?: string; /** What else is wrong. */ trouble?: string[]; /** What it is and how it is backed up, for "System details". */ details?: string[] }
 const STALE_HOURS = 48;
 export const stale = (at: number, now = Date.now()) => now - at > STALE_HOURS * 3600e3;
 /** A message on one line, not too long. */
@@ -61,7 +63,7 @@ export const orNone = (lines: string[]): string => lines.join('\n') || 'None';
 export const verdict = (bad: number, all: number): string => (!all ? 'Nothing protected' : bad ? `${bad} of ${all} need attention` : `All ${all} good`);
 /** The machines as lines, those that need attention first, and a verdict for the list column. */
 export function backupFacts(section: string, machines: Protected[], now = Date.now()): Device['facts'] {
-  const trouble = (m: Protected) => [m.paused ? 'paused' : !m.lastBackup ? 'no backup yet' : stale(m.lastBackup, now) ? 'no recent backup' : '', m.boots === false ? 'boot test failed' : '', m.error ? `last backup failed${m.error === 'failed' ? '' : ` (${short(m.error)})`}` : '', ...(m.trouble ?? [])].filter(Boolean);
+  const trouble = (m: Protected) => [m.paused ? 'paused' : !m.lastBackup ? 'no backup yet' : stale(m.lastBackup + (m.weekly ? 6 * 86400e3 : 0), now) ? 'no recent backup' : '', m.boots === false ? 'boot test failed' : '', m.error ? `last backup failed${m.error === 'failed' ? '' : ` (${short(m.error)})`}` : '', ...(m.trouble ?? [])].filter(Boolean);
   const lines = machines.map((m) => ({ m, t: trouble(m) })).sort((a, b) => b.t.length - a.t.length || a.m.name.localeCompare(b.m.name));
   const details = lines.filter(({ m }) => m.details?.some(Boolean)).map(({ m }) => `${m.name}: ${comma(...m.details!)}`).join('\n');
   const bad = lines.filter((l) => l.t.length).length;
