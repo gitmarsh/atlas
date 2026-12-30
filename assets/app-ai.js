@@ -5,13 +5,13 @@
   var A = window.App, C = A.code, V = A.views, UI = A.ui, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent, D = document, many = C.many, R = C.R;
   /* key: name, one of it, icon, what it is, heading over its text */
   var KIND = {
-    agent: ['Agents', 'Agent', 'robot', 'Put together from a model, instructions, skills, connections and scripts. Ready to use in Claude Code and Codex.', 'Instructions'],
-    prompt: ['Prompts', 'Prompt', 'chat', 'Texts you use again and again, with blanks that are filled in from the documentation.', 'Prompt'],
-    skill: ['Skills', 'Skill', 'bolt', 'What an agent should know for one kind of work: SKILL.md with its files.', 'Instructions'],
-    plugin: ['Plugins', 'Plugin', 'puzzle', 'Skills, agents and connections in one package for Claude Code.', 'Read me'],
-    connection: ['Connections', 'Connection', 'plug', 'MCP servers and APIs that agents may use. Their keys stay under Passwords.', 'Notes'],
-    model: ['Models', 'Model', 'chip', 'Which models you use, for what, with their limits and prices.', 'Notes'],
-    config: ['Configs', 'Config', 'gear', 'CLAUDE.md, AGENTS.md, settings and rule files.', 'File']
+    agent: ['Agents', 'Agent', 'ai:agent', 'Put together from a model, instructions, skills, connections and scripts. Ready to use in Claude Code and Codex.', 'Instructions'],
+    prompt: ['Prompts', 'Prompt', 'ai:prompt', 'Texts you use again and again, with blanks that are filled in from the documentation.', 'Prompt'],
+    skill: ['Skills', 'Skill', 'ai:skill', 'What an agent should know for one kind of work: SKILL.md with its files.', 'Instructions'],
+    plugin: ['Plugins', 'Plugin', 'ai:plugin', 'Skills, agents and connections in one package for Claude Code.', 'Read me'],
+    connection: ['Connections', 'Connection', 'ai:connection', 'MCP servers and APIs that agents may use. Their keys stay under Passwords.', 'Notes'],
+    model: ['Models', 'Model', 'ai:model', 'Which models you use, for what, with their limits and prices.', 'Notes'],
+    config: ['Configs', 'Config', 'ai:config', 'CLAUDE.md, AGENTS.md, settings and rule files.', 'File']
   }, ORDER = Object.keys(KIND), STATUS = [['draft', 'Draft'], ['active', 'Active'], ['retired', 'Retired']], EFFORT = [['', 'The model’s own'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Highest']];
   var WAY = [['http', 'MCP server at an address (HTTP)'], ['stdio', 'MCP server as a program (stdio)'], ['sse', 'MCP server at an address (older SSE)'], ['api', 'An API without MCP']];
   var PARTS = { agent: ['skill', 'prompt', 'connection', 'script', 'plugin', 'config'], plugin: ['skill', 'agent', 'prompt', 'connection'] };
@@ -26,8 +26,8 @@
   /* ================= lists ================= */
   function sidebar(cur) {
     var n = {}; all().forEach(function (x) { n[x.kind] = (n[x.kind] || 0) + 1; });
-    return '<aside class="sidebar" aria-label="AI navigation"><nav>' + H.sideGroup('ai-lib', 'AI Library', [H.sideItem({ name: 'Overview', icon: 'sparkle', href: '#/ai', current: !cur })].concat(ORDER.map(function (k) { return H.sideItem({ name: KIND[k][0], icon: KIND[k][2], href: '#/ai/' + KIND[k][0].toLowerCase(), count: n[k] || 0, current: cur === k, quick: 'data-act="ai-make" data-kind="' + k + '" data-company=""' }); }))) +
-      H.sideGroup('ai-more', 'Goes with it', [H.sideItem({ name: 'Scripts', icon: 'code', href: '#/global/scripts', count: (A.db.scripts || []).length })].concat(A.db.assistant ? [H.sideItem({ name: 'Assistant', icon: 'chat', href: '#/assistant' })] : [], A.isAdmin() ? [H.sideItem({ name: 'AI settings', icon: 'gear', href: '#/admin/ai' })] : [])) + '</nav></aside>';
+    return '<aside class="sidebar" aria-label="AI navigation"><nav>' + H.sideGroup('ai-lib', 'AI Library', [H.sideItem({ name: 'Overview', icon: 'ai:ai', href: '#/ai', current: !cur })].concat(ORDER.map(function (k) { return H.sideItem({ name: KIND[k][0], icon: KIND[k][2], href: '#/ai/' + KIND[k][0].toLowerCase(), count: n[k] || 0, current: cur === k, quick: 'data-act="ai-make" data-kind="' + k + '" data-company=""' }); }))) +
+      H.sideGroup('ai-more', 'Goes with it', [H.sideItem({ name: 'Scripts', icon: 'adm:scripts', href: '#/global/scripts', count: (A.db.scripts || []).length })].concat(A.db.assistant ? [H.sideItem({ name: 'Assistant', icon: 'ai:assistant', href: '#/assistant' })] : [], A.isAdmin() ? [H.sideItem({ name: 'AI settings', icon: 'adm:ai', href: '#/admin/ai' })] : [])) + '</nav></aside>';
   }
   function add(kind, cid, first) { var N = 'data-company="' + esc(cid) + '" data-kind="' + (kind || '') + '"'; return btn('Import', 'ai-import', N, 'upload') + (kind ? btn('New ' + KIND[kind][1], 'ai-make', N, 'plus', first ? 'btn--primary' : '') : A.menu('ai-new-' + (cid || 'lib'), icon('plus', 'icon--sm') + 'New', 'class="btn btn--primary"', ORDER.map(function (k) { return '<button type="button" class="menu__item" data-act="ai-make" data-kind="' + k + '" data-company="' + esc(cid) + '">' + icon(KIND[k][2], 'icon--sm') + '<span class="grow">' + KIND[k][1] + '</span></button>'; }).join(''))); }
   function table(id, rows, o) {
@@ -52,7 +52,7 @@
   }
   function overview() {
     var n = {}, rows = all().filter(alive), old = (A.db.museum || []).filter(function (m) { return m.type === 'ai' && !m.company; }), late = rows.slice().sort(function (a, b) { return a.updated < b.updated ? 1 : -1; }).slice(0, 8); rows.forEach(function (x) { n[x.kind] = (n[x.kind] || 0) + 1; });
-    var main = H.listHead([['AI']], 'adm:ai', 'AI Library', W('Everything your AI tools are made of, in one place: shared by the team, given to clients, and ready to download.'), add('', '')) +
+    var main = H.listHead([['AI']], 'ai:ai', 'AI Library', W('Everything your AI tools are made of, in one place: shared by the team, given to clients, and ready to download.'), add('', '')) +
       '<div class="linkcards">' + ORDER.map(function (k) { return '<a class="linkcard" href="#/ai/' + KIND[k][0].toLowerCase() + '"><span class="icon-tile">' + icon(KIND[k][2]) + '</span><span><strong>' + KIND[k][0] + '</strong> <span class="pill">' + (n[k] || 0) + '</span><p>' + W(KIND[k][3]) + '</p></span></a>'; }).join('') + '</div>';
     if (!rows.length) main += '<div class="card"><div class="empty"><h2>Start here</h2><p>Bring what you have: SKILL.md folders, plugins, agent files, .mcp.json, or a repository as a ZIP file. Or begin with an agent that is nearly finished.</p><p class="btn-group" style="justify-content:center">' + btn('Import', 'ai-import', 'data-company="" data-kind=""', 'upload') + btn('New Agent', 'ai-make', 'data-kind="agent" data-company=""', 'plus', 'btn--primary') + '</p></div></div>';
     else main += '<h2 class="section-title">Changed last</h2>' + table('ai-late', late, { global: true });
@@ -61,7 +61,7 @@
   }
   A.aiOf = function (c) {
     var g = 'ai-of-' + c.id, t = H.tabState(g, 'own'), own = all().filter(function (s) { return s.company === c.id; }), lib = all().filter(function (s) { return !s.company; });
-    return H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['AI']], 'sparkle', 'AI', '', add('', c.id)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>' +
+    return H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['AI']], 'ai:ai', 'AI', '', add('', c.id)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>' +
       (t === 'own' ? table('ai-' + c.id, own, { empty: W('Prompts, agents and connections of this client only. What every client can use is in the library.'), add: add('', c.id) }) : '<p class="muted" style="margin-bottom:12px">' + W('For every client. Add one, and this client gets a copy that can be changed on its own.') + '</p>' + table('ai-lib-' + c.id, lib, { take: { own: own, cid: c.id }, empty: 'The library is empty.' }));
   };
 
@@ -69,12 +69,12 @@
   function dl(rows) { return '<dl class="fields card">' + rows.filter(function (r) { return r && r[1]; }).map(function (r) { return '<div class="fields__row"><dt>' + esc(r[0]) + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>'; }
   function mono(t) { return t ? '<span class="copyable"><span class="mono">' + esc(t) + '</span> <button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(t) + '" aria-label="Copy">' + icon('copy', 'icon--sm') + '</button></span>' : ''; }
   function num(n) { return n == null ? '' : n >= 1e6 && n % 1e5 === 0 ? n / 1e6 + ' million' : String(n).replace(/\B(?=(\d{3})+$)/g, ','); }
-  function partOf(id) { var r = find(id); if (r) return { rec: r, kind: r.kind, icon: KIND[r.kind][2], href: '#/ai/' + r.id }; r = A.find(A.db.scripts || [], id); return r && { rec: r, kind: 'script', icon: 'code', href: '#/scripts/' + r.id }; }
+  function partOf(id) { var r = find(id); if (r) return { rec: r, kind: r.kind, icon: KIND[r.kind][2], href: '#/ai/' + r.id }; r = A.find(A.db.scripts || [], id); return r && { rec: r, kind: 'script', icon: 'adm:scripts', href: '#/scripts/' + r.id }; }
   function name(k, more) { return k === 'script' ? (more ? 'Scripts' : 'Script') : KIND[k][more ? 0 : 1]; }
   function madeOf(s) {
     var model = s.kind === 'agent' && s.data.model ? find(s.data.model) : null, chip = function (p) { return '<li class="part">' + icon(p.icon, 'icon--sm') + '<a href="' + p.href + '">' + esc(p.rec.name) + '</a>' + (p.rec.status && p.rec.status !== 'active' ? ' <span class="pill">' + said(STATUS, p.rec.status) + '</span>' : '') + '<button type="button" class="btn btn--ghost btn--icon" data-act="ai-out" ' + R(s) + ' data-key="' + esc(p.rec.id) + '" aria-label="Take out ' + esc(p.rec.name) + '">' + icon('x', 'icon--sm') + '</button></li>'; };
     var group = function (k) { var l = s.data.uses.map(partOf).filter(function (p) { return p && p.kind === k; }); return '<section class="made__group"><h3>' + name(k, true) + '</h3><ul>' + l.map(chip).join('') + '</ul>' + btn(l.length ? 'Change' : 'Add', 'ai-pick', R(s) + ' data-key="' + k + '" aria-label="' + (l.length ? 'Change' : 'Add') + ' ' + name(k, true).toLowerCase() + '"', l.length ? 'edit' : 'plus', 'btn--sm btn--ghost') + '</section>'; };
-    return '<section class="made" aria-label="Made of">' + (s.kind === 'agent' ? '<section class="made__group"><h3>Model</h3><ul>' + (model ? '<li class="part">' + icon('chip', 'icon--sm') + '<a href="#/ai/' + esc(model.id) + '">' + esc(model.name) + '</a></li>' : '<li class="muted small">The one of the session</li>') + '</ul><p class="small muted">' + (s.data.effort ? 'Effort: ' + said(EFFORT, s.data.effort).toLowerCase() + '<br>' : '') + (s.data.tools.length ? 'Tools: ' + esc(s.data.tools.join(', ')) : 'All tools') + '</p>' + btn('Change', 'ai-edit', R(s) + ' aria-label="Change the model, effort and tools"', 'edit', 'btn--sm btn--ghost') + '</section>' : '') + PARTS[s.kind].map(group).join('') + '</section>';
+    return '<section class="made" aria-label="Made of">' + (s.kind === 'agent' ? '<section class="made__group"><h3>Model</h3><ul>' + (model ? '<li class="part">' + icon('ai:model', 'icon--sm') + '<a href="#/ai/' + esc(model.id) + '">' + esc(model.name) + '</a></li>' : '<li class="muted small">The one of the session</li>') + '</ul><p class="small muted">' + (s.data.effort ? 'Effort: ' + said(EFFORT, s.data.effort).toLowerCase() + '<br>' : '') + (s.data.tools.length ? 'Tools: ' + esc(s.data.tools.join(', ')) : 'All tools') + '</p>' + btn('Change', 'ai-edit', R(s) + ' aria-label="Change the model, effort and tools"', 'edit', 'btn--sm btn--ghost') + '</section>' : '') + PARTS[s.kind].map(group).join('') + '</section>';
   }
   function settings(s) {
     var stdio = s.data.transport === 'stdio', list = stdio ? s.data.env : s.data.headers, what = stdio ? 'Variables' : 'Headers';
@@ -219,7 +219,7 @@
   function pickParts(s, k) {
     var have = s.data.uses, rows = (k === 'script' ? A.db.scripts || [] : all().filter(function (x) { return x.kind === k; })).filter(function (x) { return x.id !== s.id && (!x.company || x.company === s.company); });
     if (!rows.length) { A.modal({ title: name(k, true), cancel: 'Close', body: '<div class="empty empty--slim"><p>There are no ' + name(k, true).toLowerCase() + ' ' + (s.company ? W('for this client') : 'in the library') + ' yet.</p>' + (k === 'script' ? btn('New Script', 'scr-new', 'data-company="' + esc(s.company) + '"', 'plus') : btn('New ' + KIND[k][1], 'ai-make', 'data-kind="' + k + '" data-company="' + esc(s.company) + '"', 'plus')) + '</div>' }); return; }
-    A.modal({ title: name(k, true) + ' of ' + s.name, body: (rows.length > 8 ? '<label class="field"><span>Find</span><input type="search" data-act="ai-narrow" autocomplete="off"></label>' : '') + '<div class="picks" id="ai-picks">' + rows.map(function (x) { return '<label class="pick"><input type="checkbox" name="p-' + esc(x.id) + '"' + (have.indexOf(x.id) >= 0 ? ' checked' : '') + '>' + icon(k === 'script' ? 'code' : KIND[k][2], 'icon--sm') + '<span class="grow">' + esc(x.name) + '<span class="sub">' + esc([x.company ? C.client(x) : 'Library', x.category, x.description].filter(Boolean).join(' · ')) + '</span></span></label>'; }).join('') + '</div>',
+    A.modal({ title: name(k, true) + ' of ' + s.name, body: (rows.length > 8 ? '<label class="field"><span>Find</span><input type="search" data-act="ai-narrow" autocomplete="off"></label>' : '') + '<div class="picks" id="ai-picks">' + rows.map(function (x) { return '<label class="pick"><input type="checkbox" name="p-' + esc(x.id) + '"' + (have.indexOf(x.id) >= 0 ? ' checked' : '') + '>' + icon(k === 'script' ? 'adm:scripts' : KIND[k][2], 'icon--sm') + '<span class="grow">' + esc(x.name) + '<span class="sub">' + esc([x.company ? C.client(x) : 'Library', x.category, x.description].filter(Boolean).join(' · ')) + '</span></span></label>'; }).join('') + '</div>',
       onSubmit: function (v) { var mine = rows.map(function (x) { return x.id; }); change(s, { uses: have.filter(function (id) { return mine.indexOf(id) < 0; }).concat(mine.filter(function (id) { return v['p-' + id]; })) }, 'Saved'); return false; } });
   }
   function settingForm(s, i) {

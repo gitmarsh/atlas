@@ -168,14 +168,14 @@
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>', sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', up: '<path d="M7 14l5-5 5 5"/>', left: '<path d="M14 7l-5 5 5 5"/>', right: '<path d="M10 7l5 5-5 5"/>', first: '<path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/>', last: '<path d="M6 7l5 5-5 5M12 7l5 5-5 5"/>',
-    chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/>', bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', puzzle: '<path d="M4 8h4a2.2 2.2 0 114 0h4v4a2.2 2.2 0 110 4v4h-4a2.2 2.2 0 10-4 0H4z"/>', chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>', robot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M12 3h.01M9 13v1M15 13v1M10 17h4M2 13v3M22 13v3"/>',
     download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M4 20h16"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14a6.5 6.5 0 013.5 6"/>', palette: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2C13 17 14 16 15.5 16H18a3 3 0 003-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>'
   };
   /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
   App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email environment-sensors file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
   var icon = App.icon = function (name, cls) {
-    if (name.slice(0, 4) === 'adm:') return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/admin/' + name.slice(4) + '.svg" alt="">'; /* the pages of Admin */
+    var set = /^(adm|ai):(.+)$/.exec(name); /* the pages of Admin, and the AI library */
+    if (set) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/' + (set[1] === 'ai' ? 'ai' : 'admin') + '/' + set[2] + '.svg" alt="">';
     if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
