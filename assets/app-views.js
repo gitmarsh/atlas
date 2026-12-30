@@ -701,7 +701,7 @@
     var s = UI.adv, db = A.db, res = A.search(s.q, { layout: s.layout });
     if (s.ctype) res.company = res.company.filter(function (i) { return i.rec.type === s.ctype; });
     var best = A.bestFirst(res)[0][0]; if (!s.picked && res[best].length && (!s.layout || !(res[s.tab] || []).length)) s.tab = best;
-    var list = res[s.tab] || [];
+    var list = res[s.tab] || [], full = A.SCOPES.slice(1).filter(function (x) { return res[x[0]].length; });
     var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" data-act="adv-tab" data-key="' + x[0] + '" aria-pressed="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
     var body = !s.q.trim() ? '<div class="empty"><h2>Search everything</h2><p>Names, fields, serial numbers, IP addresses and notes</p></div>'
       : !list.length ? '<div class="empty"><h2>Nothing here</h2><p>' + (full.length ? 'There are results under ' + full.map(function (x) { return esc(W(x[1])); }).join(', ') + '.' : 'Atlas looked in names, fields, notes and addresses. Check the spelling, or try a part of the word.') + '</p></div>'

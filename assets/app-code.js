@@ -9,7 +9,30 @@
   function lang(k) { return (LANGS.filter(function (l) { return l[0] === k; })[0] || LANGS[4])[1]; }
   /* A script or an AI asset, which has a kind. */
   function find(id) { return A.find(A.db.scripts || [], id) || A.find(A.db.ai || [], id); }
-  function put(r) { var k = r.kind ? 'ai' : 'scripts', l = A.db[k] = A.db[k] || []; for (var i = 0; i < l.length; i++) if (l[i].id === r.id) { l[i] = r; return r; } l.push(r); return r; }
+  /* The workspace brings scripts without their text. It comes when it is needed, and stays until the script changes. */
+  var texts = {}, coming = {};
+  function keep(r) { if (!r.kind && r.body !== undefined) texts[r.id] = { at: r.updated, body: r.body }; }
+  function fillIn() { (A.db.scripts || []).forEach(function (s) { var t = texts[s.id]; if (s.body === undefined && t && t.at === s.updated) s.body = t.body; }); }
+  function lacks(s) { return !s.kind && s.body === undefined; }
+  /* `id` for one, nothing for all of them. */
+  function need(id) {
+    var k = id || '*', session = A.session;
+    if (id ? !find(id) || !lacks(find(id)) : !(A.db.scripts || []).some(lacks)) return Promise.resolve(true);
+    return coming[k] = coming[k] || Api.get(id ? '/api/scripts/' + enc(id) : '/api/global/scripts').then(function (r) {
+      delete coming[k]; if (A.session !== session) return false;
+      (id ? [r] : r.items).forEach(function (x) { keep(x); if (find(x.id)) put(x); });
+      if (!id) A.db.scripts.forEach(function (x) { if (lacks(x)) x.body = ''; }); /* deleted meanwhile */
+      return true;
+    }, function (e) { delete coming[k]; throw e; });
+  }
+  var load0 = A.loadRemote; A.loadRemote = function () { return load0().then(function (ok) { if (ok) fillIn(); return ok; }); };
+  /* A search also looks inside scripts: the first one fetches the texts, and is done again when they are here. */
+  var search0 = A.search, failed = false;
+  A.search = function (q, opts) {
+    if (A.remote && !failed && String(q || '').trim() && (A.db.scripts || []).some(lacks)) need().then(function (ok) { if (!ok) return; if (A.searchAgain) A.searchAgain(); if (/^#\/search/.test(location.hash)) A.render(); }, function () { failed = true; });
+    return search0.apply(this, arguments);
+  };
+  function put(r) { keep(r); var k = r.kind ? 'ai' : 'scripts', l = A.db[k] = A.db[k] || []; for (var i = 0; i < l.length; i++) if (l[i].id === r.id) { l[i] = r; return r; } l.push(r); return r; }
   function type_(s) { return s.kind ? 'ai' : 'script'; }
   function url(s) { return '/api/' + (s.kind ? 'ai/' : 'scripts/') + enc(s.id); }
   function href(s) { return '#/' + (s.kind ? 'ai/' : 'scripts/') + enc(s.id); }
@@ -102,7 +125,7 @@
   A.unsaved = function () { return Object.keys(work).some(dirty); };
   window.addEventListener('beforeunload', function (e) { if (A.signedIn() && A.unsaved()) { e.preventDefault(); e.returnValue = ''; } });
   var signed0 = A.setSignedIn;
-  A.setSignedIn = function (yes) { if (!yes) { work = {}; node = on = null; } return signed0.apply(this, arguments); };
+  A.setSignedIn = function (yes) { if (!yes) { work = {}; texts = {}; coming = {}; node = on = null; } return signed0.apply(this, arguments); };
 
   /* Sentences wrap, code does not. Wrapped lines have no numbers beside them. */
   function prose(s) { return syntax(s) === 'markdown'; }
@@ -252,14 +275,26 @@
       (help ? '<aside class="ide__help" aria-label="Assistant" id="ide-help">' + helpHtml(s, k) + '</aside>' : '') + '</div>' +
       (A.db.assistant || !A.isAdmin() ? '' : '<p class="note">An assistant can write, explain and check ' + (s.kind ? 'texts' : 'scripts') + ' here. Turn it on under ' + H.link('#/admin/ai', 'Admin › AI') + '.</p>');
   }
+  /* A script that comes from NinjaOne, whose API gives everything but the code. */
+  var FROM = { missing: 'Code missing', older: 'Newer in NinjaOne', gone: 'No longer in NinjaOne' };
+  function fromState(s) { return !s.synced ? '' : s.synced.gone ? 'gone' : s.synced.code === 'same' ? '' : s.synced.code; }
+  function origin(s) {
+    var o = s.synced, st = fromState(s); if (!o) return '';
+    var open = '<a class="btn btn--sm" href="' + esc(o.url) + '" target="_blank" rel="noopener noreferrer">' + icon('external', 'icon--sm') + 'Open in ' + esc(o.from) + '</a>', when = A.date(o.changed, true) + (o.by ? ' by ' + esc(o.by) : '');
+    var box = function (title, text, more) { return '<div class="banner banner--warn">' + icon('alert') + '<div class="grow"><strong>' + title + '</strong><p class="small muted">' + text + '</p></div><span class="btn-group">' + open + (more || '') + '</span></div>'; };
+    var facts = [o.systems.length ? 'Runs on ' + esc(o.systems.join(', ')) : '', o.presets.length ? 'Ready-made parameters: ' + o.presets.map(function (p) { return '<code>' + esc(p) + '</code>'; }).join(', ') : ''].filter(Boolean).join(' · ');
+    return (st === 'missing' ? box('The code is not here yet', esc(o.from) + ' does not give code to other programs. Open the script there, copy its code into the editor below and save.') :
+      st === 'older' ? box('The code in ' + esc(o.from) + ' may be newer', 'It was changed there on ' + when + '. Copy it into the editor and save, then say that both are the same.', btn('They are the same', 'scr-same', R(s), 'check', 'btn--sm')) :
+      '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + (st === 'gone' ? ' <strong>No longer in ' + esc(o.from) + '.</strong> It stays here.' : ' From ' + esc(o.from) + ', changed there on ' + when + '. ' + open) + '</p>') + (facts ? '<p class="small muted" style="margin:0 0 12px">' + facts + '</p>' : '');
+  }
   /* Above it: a secret in the text, and a library that has moved on. */
   function notices(s) {
-    var k = w(s), lib = s.from && find(s.from), newer = lib && lib.updated > (s.fromAt || '') && lib.body !== k.body;
+    var k = w(s), lib = s.from && find(s.from), newer = lib && !lacks(lib) && lib.updated > (s.fromAt || '') && lib.body !== k.body;
     return (s.secrets.length ? '<div class="banner banner--warn">' + icon('alert') + '<div class="grow"><strong>There seems to be ' + s.secrets[0].what + ' in line ' + s.secrets.map(function (x) { return x.line; }).join(', ') + '</strong><p class="small muted">Everybody in Atlas can read this. Keep it under Passwords' + (s.kind ? '.' : ', and let the script take it from there: add a parameter for it.') + '</p></div></div>' : '') +
-      (lib ? '<p class="note" style="margin:0 0 12px">' + icon('book', 'icon--sm') + ' A copy of ' + H.link(href(lib), lib.name) + ' from the library.' + (newer ? ' <strong>That one is different now.</strong> ' + btn('Compare', 'scr-lib', R(s), '', 'btn--sm') : '') + '</p>' : '');
+      origin(s) + (lib ? '<p class="note" style="margin:0 0 12px">' + icon('book', 'icon--sm') + ' A copy of ' + H.link(href(lib), lib.name) + ' from the library.' + (newer ? ' <strong>That one is different now.</strong> ' + btn('Compare', 'scr-lib', R(s), '', 'btn--sm') : '') + '</p>' : '');
   }
   function client(s) { var c = A.company(s.company); return c ? c.name : ''; }
-  function marks(s) { return (dirty(s.id) ? ' <span class="pill">Unsaved</span>' : '') + (s.secrets.length ? ' <span class="warn" title="There seems to be a password in it">' + icon('alert', 'icon--sm') + '<span class="sr-only">There seems to be a password in it</span></span>' : ''); }
+  function marks(s) { return (dirty(s.id) ? ' <span class="pill">Unsaved</span>' : '') + (fromState(s) ? ' <span class="pill">' + FROM[fromState(s)] + '</span>' : '') + (s.secrets.length ? ' <span class="warn" title="There seems to be a password in it">' + icon('alert', 'icon--sm') + '<span class="sr-only">There seems to be a password in it</span></span>' : ''); }
   /* A category: one of the list an administrator keeps, or a word of one's own. */
   function categoryField(cur, listId, rows) {
     var names = A.listItems(listId).slice(); rows.forEach(function (x) { if (x.category && names.indexOf(x.category) < 0) names.push(x.category); });
@@ -311,10 +346,13 @@
 
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
-    var s = A.remote && !act.indexOf('scr-') && find(el.getAttribute('data-id') || on), k = s && w(s), key = el.getAttribute('data-key');
+    var s = A.remote && !act.indexOf('scr-') && find(el.getAttribute('data-id') || on), k = s && !lacks(s) && w(s), key = el.getAttribute('data-key');
     if (s) switch (act) {
       case 'scr-add': copied(s, el.getAttribute('data-company')); return;
       case 'scr-save': save(); return;
+      case 'scr-same':
+        if (dirty(el.getAttribute('data-id'))) { A.toast('Save your changes first', true); return; }
+        Api.try(Api.put(url(find(el.getAttribute('data-id'))), { current: true }), 'Noted').then(function (r) { if (r) { put(r); w(r).was = r.updated; A.render(); } }); return;
       case 'scr-past': past(s); return;
       case 'scr-then': then(s, k, key); return;
       case 'scr-give': give(s); return;
@@ -330,7 +368,7 @@
     }
     return click0 && click0(act, el, e);
   };
-  A.code = { LANGS: LANGS, lang: lang, find: find, put: put, url: url, href: href, type: type_, syntax: syntax, many: many, R: R, work: work_, w: w, dirty: dirty, save: save, ask: ask, colour: colour, diff: diff, bar: bar, ide: ide, notices: notices, client: client, marks: marks,
+  A.code = { need: need, lacks: lacks, LANGS: LANGS, lang: lang, find: find, put: put, url: url, href: href, type: type_, syntax: syntax, many: many, R: R, work: work_, w: w, dirty: dirty, save: save, ask: ask, colour: colour, diff: diff, bar: bar, ide: ide, notices: notices, client: client, marks: marks, fromState: function (s) { return s.synced ? FROM[fromState(s)] || 'Up to date' : 'Not from there'; },
     categoryField: categoryField, labelsField: labelsField, saveLabels: saveLabels, labelFilter: labelFilter, insert: function (text) { type(text); }, setAll: setAll, text: function () { var t = field(); return t ? t.value : ''; }, on: function () { return on; }, before: function () { var t = field(); return t ? [t.value.slice(0, t.selectionStart), t.value.slice(t.selectionEnd)] : ['', '']; } };
   function work_(id) { return work[id]; }
   var submit0 = A.extraSubmit; A.extraSubmit = function (f) { if (f.id === 'scr-form') { ask(on, D.getElementById('scr-text').value); return; } return submit0 && submit0(f); };

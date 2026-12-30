@@ -289,7 +289,7 @@
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
       case 'int-preview': i = find(d('id')); if (i) preview(i); break;
       case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;
-      case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields) sync(x); }); }); break;
+      case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields, scripts) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields) sync(x); else if (scripts) sync(x, 'scripts'); }); }); break;
       case 'docs-signout': Api.try(Api.del(I + '/' + encodeURIComponent(d('id')) + '/signin'), 'Atlas no longer reads passwords from NinjaOne').then(function (r) { if (r) { A.closeModal(); refreshed(); } }); break;
       case 'docs-list': i = find(d('id')); if (i) A.docs.open(i); break;
       case 'int-map-create':

@@ -17,7 +17,7 @@ export interface Sync {
   /** Provider object kinds this sync pulls. */
   kinds: string[];
   /** What the pulled objects become in Atlas once mapped. */
-  mapsTo: ('company' | 'asset' | 'password' | 'article' | 'network')[];
+  mapsTo: ('company' | 'asset' | 'password' | 'article' | 'network' | 'script')[];
   /** Runs only when this setting of the connection is filled. */
   needs?: string;
 }
@@ -123,6 +123,7 @@ export const PROVIDERS: Provider[] = [
       { key: 'fields', label: 'Custom fields', kinds: [], mapsTo: ['asset'], needs: 'fields' },
       { key: 'passwords', label: 'Passwords in custom fields', kinds: [], mapsTo: ['password'], needs: 'passwordFields' },
       { key: 'docs', label: 'Documentation', kinds: [], mapsTo: ['article', 'asset'], needs: 'docs' },
+      { key: 'scripts', label: 'Scripts', kinds: [], mapsTo: ['script'], needs: 'scripts' },
     ],
     layoutId: 'computer-assets',
     docs: 'https://app.ninjarmm.com/apidocs-beta/',

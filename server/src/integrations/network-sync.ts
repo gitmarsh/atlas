@@ -17,7 +17,7 @@ export interface NetDetails { from: string; site: string; url: string; gateway: 
 export interface NetAddress { address: string; name: string; status: 'Active' | 'Reserved'; mac: string; /** The asset the same connection made of it. */ device?: string }
 export interface Net { /** Starts with "<site id>:". */ id: string; sourceId: string; name: string; cidr: string; vlan?: { tag: number; name: string }; details: NetDetails; /** The first one counts when two have the same address. */ addresses: NetAddress[] }
 
-type Fields = Record<string, string>;
+export type Fields = Record<string, string>;
 interface Link { external_id: string; source_id: string; kind: 'network' | 'vlan' | 'address'; record_id: string; synced: string }
 interface NetworkRow { id: string; company_id: string; name: string; cidr: string; vlan: string; status: string; details: string; parent_id: string | null }
 interface VlanRow { id: string; company_id: string; tag: number; name: string; description: string; notes: string; zone_id: string | null }
@@ -26,7 +26,7 @@ interface AddressRow { id: string; network_id: string; number: number; name: str
 const TABLE = { network: 'networks', vlan: 'vlans', address: 'ip_addresses' } as const;
 const GONE = 'Deprecated';
 /** What may be written: empty here, or still as the provider left it. Remembers in `synced` what both agree on. */
-function changes(now: Fields, next: Fields, synced: Fields): Fields {
+export function changes(now: Fields, next: Fields, synced: Fields): Fields {
   const out: Fields = {};
   for (const [k, v] of Object.entries(next)) {
     if (v === '' && !synced[k]) continue;

@@ -5,7 +5,8 @@
    software  what is installed on the devices that are assets here. NinjaOne lists it for every device of the MSP, easily
              a hundred times as much, so the rest is not kept
    fields    custom fields both ways, those of organizations and locations, and passwords in them (../field-sync.ts)
-   docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts) */
+   docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts)
+   scripts   the MSP's own scripts for the library, without their code, which the API does not give (../script-sync.ts) */
 import { all, one, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
 import { rows } from '../http.js';
@@ -18,6 +19,7 @@ import { docsProvider } from '../doc-providers.js';
 import { fieldsMode, wantsSecrets } from '../doc-links.js';
 import { syncFields } from '../field-sync.js';
 import { syncPasswordFields } from '../password-fields.js';
+import { syncScripts } from '../script-sync.js';
 import type { Row } from './paging.js';
 
 const DETAIL_PAGE = 250; // a detailed device is a few KB; 1000 of them time out on large tenants
@@ -114,6 +116,6 @@ const ninja: Adapter = {
   async pull(ctx) {
     return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
   },
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'passwords' ? syncPasswordFields(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'passwords' ? syncPasswordFields(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'scripts' ? syncScripts(db, row) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
 };
 export default ninja;

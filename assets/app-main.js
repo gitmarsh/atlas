@@ -127,6 +127,8 @@
   }
   function panel() { return document.getElementById('hpanel'); }
   function box(open, active) { var q = document.getElementById('hq'); if (!q) return; q.setAttribute('aria-expanded', String(open)); if (active) q.setAttribute('aria-activedescendant', active); else q.removeAttribute('aria-activedescendant'); }
+  /* The same search once more, when there is more to look through. */
+  A.searchAgain = function () { var p = panel(); if (p && !p.hidden && UI.search.q.trim()) p.innerHTML = V.searchPanel(); };
   function openSearch() { var p = panel(); if (!p) return; p.innerHTML = V.searchPanel(); p.hidden = false; UI.search.idx = -1; box(true); }
   function closeSearch() { var p = panel(); if (p) p.hidden = true; box(false); }
   /* The search page starts with the kind that was asked for, or the first one that has something. */

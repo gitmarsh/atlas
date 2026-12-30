@@ -552,6 +552,16 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Secrets** (`lib/script-secrets.ts`): what looks like a password, key or token is pointed out, and replaced by a stand-in before a script goes
   to the provider, to the assistant's look-ups or through MCP. It goes back into the script that comes from the assistant. This is a guess, not a guarantee.
 
+### Scripts from NinjaOne (migration 142)
+
+- `integrations/script-sync.ts`, sync `scripts` of the NinjaOne connection, on with `config.scripts`. `GET /v2/automation/scripts` gives name, description,
+  language, variables and when it changed, but **not the code**: no address of the public API has it. So a new script comes with an empty text.
+- `script_links` keeps `remote_at` (last change there) and `code_at` (the `remote_at` of the code that is here). `synced.code` of a script is `missing`, `older` or
+  `same`. The first text that is saved counts as the copy; later `PUT /api/scripts/:id {current: true}` says that both are the same.
+- Built-in scripts (`native`) stay out. What somebody typed stays, parameters are compared one by one. A script gone there is marked; one deleted here does not come back.
+- Variables become parameters under the name the script reads (`User Name` → `$env:userName`). `lib/insert.ts` sets such a variable before the command. A default value or
+  a preset that looks like a password is left out, and nothing of it is stored.
+
 ### Parameters and filling in (migration 136)
 
 - `scripts.folder` became `category` (choices: the list `list-script-category`, any other word works too). Labels are those of every record.

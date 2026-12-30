@@ -56,5 +56,8 @@ it('writes the command with the values that are not in the text', () => {
   expect(commandLine('powershell', 'Map drives.ps1', 'param([string]$Server, [SecureString] $Key, [switch]$All)', [{ name: 'Server', value: v("FS'01") }, { name: 'Key', value: v('s') }, { name: 'All', value: v('true', 'switch') }, { name: 'Not', value: v('false', 'switch') }]))
     .toBe("& '.\\Map drives.ps1' -Server 'FS''01' -Key (ConvertTo-SecureString 's' -AsPlainText -Force) -All");
   expect(execFileSync('bash', ['-c', commandLine('bash', 'x', '', [{ name: 'MY-NAME', value: v("a'; id") }]).replace('./x', "bash -c 'printf %s \"$MY_NAME\"'")], { encoding: 'utf8' })).toBe("a'; id");
+  // What a script reads as a variable of its surroundings, as those of NinjaOne do, is set before it.
+  expect(commandLine('powershell', 'x.ps1', 'param($Mode)\nif ($env:forceIt -eq "true") { $Env:userName }', [{ name: 'userName', value: v("O'Hara") }, { name: 'forceIt', value: v('true', 'switch') }, { name: 'days', value: v('3', 'number') }, { name: 'Mode', value: v('a') }]))
+    .toBe("$env:userName = 'O''Hara'; $env:forceIt = 'true'; .\\x.ps1 -days 3 -Mode 'a'");
   expect(commandLine('python', 'x.py', '', [{ name: 'dry-run', value: v('true', 'switch') }, { name: 'to', value: v('a b') }])).toBe("python3 x.py --dry-run --to 'a b'");
 });
