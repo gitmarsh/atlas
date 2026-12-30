@@ -52,6 +52,12 @@ describe('static files', () => {
     expect(icons.filter((m) => !m[2]!.startsWith('c:')).map((m) => m[1])).toEqual([]);
   });
 
+  it('titles a record with what it is, not with its name; only clients and articles keep theirs', () => {
+    const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => /^app-.*\.js$/.test(f)).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    const pages = Object.fromEntries(code.split(/\n  (?=V\.\w+ = function|A\.rackPage = function)/).map((p) => [/^[VA]\.(\w+) =/.exec(p)?.[1], p]));
+    for (const page of ['asset', 'password', 'process', 'network', 'website', 'rackPage', 'script', 'ai']) expect([page, /recordTitle\([^)]*/.test(pages[page]!), /<h1>' \+ esc\(\w\.name\)/.test(pages[page]!)]).toEqual([page, true, false]);
+    expect(code.match(/<h1>' \+ esc\(\w\.name\)/g)).toHaveLength(3); // the client's page, the client on paper, and the article
+  });
   it('has every picture and font its styles ask for', () => {
     const dir = new URL('../../assets/', import.meta.url);
     for (const f of ['app.css', 'login.css', 'share.css']) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/url\("(brand\/[^"]+)"\)/g)) expect([m[1], existsSync(new URL(m[1]!, dir))]).toEqual([m[1], true]);

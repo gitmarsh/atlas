@@ -7,7 +7,12 @@
 
   function link(href, text) { return '<a href="' + href + '">' + esc(text) + '</a>'; }
   function crumbs(items) {
-    return '<nav aria-label="Breadcrumb"><ul class="breadcrumb">' + items.map(function (i) { return '<li>' + (i[1] ? link(i[1], i[0]) : esc(i[0])) + '</li>'; }).join('') + '</ul></nav>';
+    return '<nav aria-label="Breadcrumb"><ul class="breadcrumb">' + items.map(function (i) { return i[1] ? '<li>' + link(i[1], i[0]) + '</li>' : '<li aria-current="page" title="' + esc(i[0]) + '"><span>' + esc(i[0]) + '</span></li>'; }).join('') + '</ul></nav>';
+  }
+  /* The head of a record says what it is, so that a long name never runs into the buttons. The name is the last part of the
+     breadcrumb; here only a screen reader and paper get it. Articles keep their name as the title: it is part of the text. */
+  function recordTitle(ic, type, name) {
+    return '<div class="titlebar__name"><span class="icon-tile">' + icon(ic) + '</span><h1>' + esc(type) + '<span class="sr-only">: ' + esc(name) + '</span></h1></div>';
   }
   function btn(label, act, attrs, ic, cls) {
     return '<button type="button" class="btn ' + (cls || '') + '" data-act="' + act + '" ' + (attrs || '') + '>' + (ic ? icon(ic, 'icon--sm') : '') + esc(label) + '</button>';
@@ -572,7 +577,7 @@
       if (ips.length) aside = group('ips', 'IP addresses', ips.length, '<ul class="rows">' + ips.join('') + '</ul>') + aside;
     }
     var main = crumbs([[W('Clients'), '#/c'], [c ? c.name : 'Client', '#/c/' + a.company], [l.name, '#/c/' + a.company + '/l/' + l.id], [a.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(l.icon) + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('asset', id) + asideToggle() + '</div></div>' +
+      '<div class="titlebar">' + recordTitle(l.icon, A.singular(l), a.name) + '<div class="btn-group">' + recordButtons('asset', id) + asideToggle() + '</div></div>' +
       '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + (A.remote ? A.docs.banner('asset', id, a.doc) + (a.doc && a.doc.device ? '' : A.docs.line(a.doc)) : '') + (a.synced ? '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + ' Kept up to date by ' + esc(a.synced) + '. What you type in a field stays; clear the field to let ' + esc(a.synced) + ' fill it again.' + (a.doc && a.doc.device && a.doc.mode !== 'in' ? ' The NinjaOne custom fields ' + (a.doc.mode === 'both' ? 'go both ways' : 'are sent from Atlas') + '.' : '') + '</p>' : '') + '<h2 class="sr-only">Details</h2><dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'l:' + a.layout), main), cur: { type: 'asset', id: id } };
   };
@@ -582,7 +587,7 @@
     var c = A.company(p.company), a = p.asset && A.asset(p.asset), shown = UI.reveal[id];
     var row = function (l, v) { return '<div class="fields__row fields__row--full" style="grid-template-columns:minmax(120px,30%) minmax(0,1fr)"><dt>' + l + '</dt><dd>' + v + '</dd></div>'; };
     var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Passwords', '#/c/' + c.id + '/passwords'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:passwords') + '</span><h1>' + esc(p.name) + '</h1></div>' + (A.remote && p.hasPassword ? '<div class="btn-group">' + btn('Copy password', 'copy-secret', 'data-kind="password" data-id="' + esc(id) + '"', 'copy', 'btn--primary') + recordButtons('password', id) + '</div>' : recordButtons('password', id)) + '</div><div class="measure">' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) + '</div>' +
+      '<div class="titlebar">' + recordTitle('c:passwords', 'Password', p.name) + (A.remote && p.hasPassword ? '<div class="btn-group">' + btn('Copy password', 'copy-secret', 'data-kind="password" data-id="' + esc(id) + '"', 'copy', 'btn--primary') + recordButtons('password', id) + '</div>' : recordButtons('password', id)) + '</div><div class="measure">' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) + '</div>' +
       '<h2 class="sr-only">Details</h2><dl class="card fields measure" style="margin:0">' +
       row('Username', '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>') +
       row('Password', A.remote && !p.hasPassword ? '<span class="muted">Not set</span> ' + (p.synced && !p.synced.writable ? '' : btn('Set a password', 'rec-edit', 'data-type="password" data-id="' + esc(id) + '"', 'key')) :
@@ -777,5 +782,5 @@
   };
 
   /* helpers shared with app-more.js */
-  A.h = { top: top, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
+  A.h = { top: top, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, recordTitle: recordTitle, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
 })();

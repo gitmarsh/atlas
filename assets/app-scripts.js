@@ -10,7 +10,7 @@
   V.script = function (id) {
     var s = A.find(all(), id); if (!s) return H.notFound('Script');
     var c = s.company ? A.company(s.company) : null, crumbs = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts', '#/c/' + c.id + '/scripts'], [s.name]] : [['Global', '#/global'], ['Scripts', '#/global/scripts'], [s.name]];
-    var page = function (html) { return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : '', H.crumbs(crumbs) + html), cur: { type: 'script', id: id } }; }, name = '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:scripts') + '</span><h1>' + esc(s.name) + '</h1></div>', lib = s.from && A.find(all(), s.from);
+    var page = function (html) { return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : '', H.crumbs(crumbs) + html), cur: { type: 'script', id: id } }; }, name = '<div class="titlebar">' + H.recordTitle('c:scripts', 'Script', s.name), lib = s.from && A.find(all(), s.from);
     if (C.lacks(s) || lib && C.lacks(lib)) {
       if (sad[id]) { var why = sad[id]; delete sad[id]; return page(name + '</div><div class="card"><div class="empty" role="alert"><p>' + esc(why) + '</p><button type="button" class="btn" data-act="scr-again">Try again</button></div></div>'); }
       Promise.all([C.need(id), lib ? C.need(lib.id) : true]).then(function (ok) { if (ok[0]) A.render(); }, function (e) { if (e.ended) return; sad[id] = Api.words(e); A.render(); });
