@@ -57,13 +57,13 @@
   function integrationsPage() {
     if (S.error && !S.items) return errorCard();
     var items = S.items || [];
-    var table = A.table({ id: 'ad-integrations', rows: items, rowId: function (i) { return i.id; }, empty: 'No connections yet. Pick a provider below and connect it.',
+    var table = A.table({ id: 'ad-integrations', phone: ['status', 'lastRunAt'], below: true, rows: items, rowId: function (i) { return i.id; }, empty: 'No connections yet. Pick a provider below and connect it.',
       columns: [
         { key: 'name', label: 'Name', html: function (i) { return '<span class="with-logo">' + A.providerLogo(i.provider, true) + '<span><strong>' + esc(i.name) + '</strong><p class="small muted">' + esc(i.providerName) + '</p></span></span>'; } },
         { key: 'company', label: 'Scope', low: 2, html: function (i) { return i.companyId ? esc(companyName(i.companyId) || W('Removed client')) : '<span class="muted">Whole workspace</span>'; } },
         { key: 'status', label: 'Status', html: function (i) { return statusPill(i) + A.bw.state(i) + A.docs.state(i); } },
         { key: 'schedule', label: 'Schedule', low: 1, get: function (i) { return label(SCHEDULE, i.schedule); } },
-        { key: 'lastRunAt', label: 'Last run', html: function (i) { return when(i.lastRunAt) + (i.lastError ? '<p class="small muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.lastError) + '">' + esc(i.lastError) + '</p>' : ''); } },
+        { key: 'lastRunAt', label: 'Last run', tell: true, html: function (i) { return when(i.lastRunAt) + (i.lastError ? '<p class="small muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(i.lastError) + '">' + esc(i.lastError) + '</p>' : ''); } },
         { key: 'next', label: 'Next run', low: 1, get: function (i) { return when(i.next); } },
         { key: 'objects', label: 'Objects pulled', low: 2, get: function (i) { return objectsText(i.objects); }, clip: true },
         { key: 'actions', label: '', sort: false, hide: false, html: function (i) {

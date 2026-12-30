@@ -22,6 +22,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Refuses to write over what somebody else saved meanwhile. `seen` is what the sender had in front of them; without it the later one stands. */
+export function refuseStale(field: string, seen: string | undefined, stored: string, mine: string): void {
+  if (seen === undefined || stored === seen || stored === mine) return;
+  throw new ApiError(409, 'conflict', 'Somebody else changed this while you had it open', { [field]: 'Somebody else changed this text while you had it open. Copy yours and open the record again to see theirs, or save again to put yours in its place.' });
+}
+
 export function zodDetails(err: ZodError): Record<string, string> {
   const out: Record<string, string> = {};
   for (const issue of err.issues) {

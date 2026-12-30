@@ -357,7 +357,20 @@
   };
 
   /* ---------- modal ---------- */
-  var modalCb = null, lastFocus = null, lastKey = null, before = '';
+  var modalCb = null, lastFocus = null, lastKey = null, before = '', start = {};
+  function answers(form) {
+    var data = {}, els = form.elements;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i]; if (!el.name) continue;
+      if (el.type === 'checkbox') data[el.name] = el.checked; else if (el.type !== 'radio' || el.checked) data[el.name] = el.value;
+    }
+    return data;
+  }
+  /* What the open form said before anybody typed, and what of `now` differs from it. A form sends only that: what somebody
+     else changed in the meantime in the other fields stays. Without `was` everything counts as changed. */
+  App.formStart = function () { return start; };
+  App.changes = function (now, was) { var out = {}; Object.keys(now).forEach(function (k) { if (!was || JSON.stringify(now[k]) !== JSON.stringify(was[k])) out[k] = now[k]; }); return out; };
+  App.none = function (o) { return !Object.keys(o).length; };
   function entered(form) { return [].map.call(form.elements, function (x) { return x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.type === 'file' ? x.files.length : x.value; }).join('\u0001'); }
   function lock(on) { ['app', 'aide'].forEach(function (id) { var el = document.getElementById(id); if (el) el.inert = on; }); }
   App.modal = function (opts) {
@@ -376,7 +389,7 @@
     /* In a dialog that deletes, a stray Enter does nothing: Cancel has the focus. */
     var first = root.querySelector('[autofocus]') || (opts.danger && !root.querySelector('.modal__body input') ? root.querySelector('.modal__foot [data-act="modal-close"]') : root.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]'));
     if (first) first.focus();
-    before = entered(root.firstChild.firstChild);
+    before = entered(root.firstChild.firstChild); start = answers(root.firstChild.firstChild);
   };
   App.modalDirty = function () { var f = document.getElementById('modal-form'); return !!f && !!modalCb && (entered(f) !== before || App.editorsDirty()); };
   /* Closing by Escape, Cancel or a click beside it: asks first when something was entered. */
@@ -394,12 +407,7 @@
     lastFocus = lastKey = null;
   };
   App.submitModal = function (form) {
-    var data = {}, els = form.elements;
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i]; if (!el.name) continue;
-      if (el.type === 'checkbox') data[el.name] = el.checked; else if (el.type !== 'radio' || el.checked) data[el.name] = el.value;
-    }
-    var cb = modalCb; if (!cb || form.dataset.busy) return;
+    var data = answers(form), els = form.elements, cb = modalCb; if (!cb || form.dataset.busy) return;
     var blank = [].filter.call(els, function (x) { return x.required && x.type !== 'checkbox' && x.type !== 'file' && !x.value.trim(); })[0];
     if (blank) { var d = {}, l = blank.closest('.field'); d[blank.name] = 'Enter ' + (l && l.querySelector('span') ? 'the ' + l.querySelector('span').textContent.trim().toLowerCase() : 'something'); App.showErrors({ details: d }); return; }
     if (cb(data) !== false) { App.closeModal(); App.render(); return; }
@@ -442,7 +450,9 @@
   };
 
   /* ---------- data table ----------
-     cfg: { id, rows, columns:[{key,label,get,html,sort,hide,clip}], rowId, filters:[{key,label,get}], alpha, bulk:[{label,act}], empty, search }
+     cfg: { id, rows, columns:[{key,label,get,html,sort,hide,clip}], rowId, filters:[{key,label,get}], alpha, bulk:[{label,act}], empty, search, phone, below }
+     `phone`: the columns that stay on a phone, under the first one; a column with `tell` says its name there. `below`: the
+     buttons of a row are too wide to stand beside it on a phone.
      State (query, sort, selection, filters) is kept per table id for the session; hidden columns are saved. */
   var TS = App.tableState = {};
   App.tstate = function (id) { return TS[id] || (TS[id] = { q: '', sort: null, dir: 1, sel: {}, filters: {}, alpha: '', open: false }); };
@@ -504,7 +514,7 @@
     var h = '<div class="toolbar">';
     if (cfg.search !== false) h += '<label class="toolbar__search">' + icon('search', 'icon--sm') + '<span class="sr-only">Search this list</span><input type="search" id="tq-' + cfg.id + '" placeholder="Search" value="' + esc(st.q) + '" data-act="t-search"' + T + '></label>';
     h += '<div class="btn-group">';
-    if (cfg.filters && cfg.filters.length) h += '<button type="button" class="btn btn--ghost" data-act="t-filters"' + T + ' aria-expanded="' + st.open + '">' + icon('filter', 'icon--sm') + 'Filters</button>';
+    if (cfg.filters && cfg.filters.length) h += '<button type="button" class="btn" data-act="t-filters"' + T + ' aria-expanded="' + st.open + '">' + icon('filter', 'icon--sm') + 'Filters</button>';
     var hideable = cfg.columns.filter(function (c) { return c.hide !== false && c !== cfg.columns[0]; });
     if (hideable.length) h += App.menu('cols-' + cfg.id, icon('columns', 'icon--sm') + icon('chev', 'icon--sm'), 'class="btn" aria-label="Customize table columns"',
       hideable.map(function (c) { return '<label class="check menu__item"><input type="checkbox" data-act="t-col"' + T + ' data-key="' + c.key + '"' + (hidden.indexOf(c.key) < 0 ? ' checked' : '') + '>' + esc(c.label) + '</label>'; }).join('') + '<div class="menu__sep"></div><label class="check menu__item"><input type="checkbox" data-act="t-compact"' + (App.db.prefs.compact ? ' checked' : '') + '>Compact rows</label>');
@@ -522,7 +532,7 @@
       }).join('') + '</div>';
     }
     if (abc || pager) h += (pager ? '<span class="pager"><span>' + range + '</span>' + pager + '</span>' : '') + '</div>';
-    h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + (cfg.cls ? ' ' + cfg.cls : '') + (App.db.prefs.compact ? ' data--compact' : '') + '"><thead><tr>';
+    h += '<div class="table-wrap"><table class="data' + (cfg.alpha ? ' data--name' : '') + (cfg.phone ? ' data--phone' + (selectable ? ' has-sel' : '') + (cfg.below ? ' acts-below' : '') : '') + (App.db.prefs.compact ? ' data--compact' : '') + '"><thead><tr>';
     if (selectable) h += '<th class="sel"><label><input type="checkbox" aria-label="Select all" data-act="t-all"' + T + (ids.length && nSel === ids.length ? ' checked' : '') + '></label></th>';
     cols.forEach(function (c) {
       h += '<th' + (c.label ? c.low ? ' class="low-' + c.low + '"' : '' : ' class="acts"') + (st.sort === c.key ? ' aria-sort="' + (st.dir > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (!c.label ? '<span class="sr-only">Actions</span>' : c.sort === false ? esc(c.label) : '<button type="button" class="sort-btn" data-act="t-sort"' + T + ' data-key="' + c.key + '">' + esc(c.label) +
@@ -533,7 +543,10 @@
     rows.forEach(function (r) {
       var id = cfg.rowId(r);
       h += '<tr>' + (selectable ? '<td class="sel"><label><input type="checkbox" aria-label="Select ' + esc(val(cfg.columns[0], r) || 'row') + '" data-act="t-row"' + T + ' data-key="' + esc(id) + '"' + (st.sel[id] ? ' checked' : '') + '></label></td>' : '');
-      cols.forEach(function (c) { h += '<td data-col="' + c.key + '"' + (c.clip || c.low ? ' class="' + (c.clip ? 'clip ' : '') + (c.low ? 'low-' + c.low : '') + '"' : c.label ? '' : ' class="acts"') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>'; });
+      cols.forEach(function (c) {
+        var ph = !cfg.phone || !c.label ? '' : c === cfg.columns[0] ? 'ph-1' : cfg.phone.indexOf(c.key) >= 0 ? 'ph' : '', cls = [c.clip ? 'clip' : '', c.low ? 'low-' + c.low : '', c.label ? '' : 'acts', ph].filter(Boolean).join(' ');
+        h += '<td data-col="' + c.key + '"' + (cls ? ' class="' + cls + '"' : '') + (ph && c.tell ? ' data-tell="' + esc(c.label) + '"' : '') + '>' + (c.html ? c.html(r) : (esc(val(c, r)) || '<span class="muted">—</span>')) + '</td>';
+      });
       h += '</tr>';
     });
     h += '</tbody></table>' + (cfg.rows.length ? '<div class="table-foot"><span>' + range + '<span class="tight-note"> · less important columns are hidden while the window is this narrow</span></span>' + (pager ? '<span class="pager">' + pager + '</span>' : '') + '</div>' : '') + '</div>';

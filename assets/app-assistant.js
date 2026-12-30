@@ -62,6 +62,7 @@
   /* What the page around it has to know: where the orb and the conversation cover it. */
   function place() {
     var on = up(), m = !shell || shell.hidden ? '' : on ? 'open-' + orb.side() : orb.low() ? 'low-' + orb.side() : 'high'; if (m) D.documentElement.setAttribute('data-aide', m); else D.documentElement.removeAttribute('data-aide');
+    if (m) D.documentElement.setAttribute('data-aide-side', orb.side()); else D.documentElement.removeAttribute('data-aide-side');
     if (shell) { shell.toggleAttribute('data-open', on); var b = el('orb'), n = on ? 'Close the assistant' : 'Assistant'; b.setAttribute('aria-expanded', String(on)); b.setAttribute('aria-label', n); b.title = on ? n : 'Ask the assistant (Shift+A)'; }
     if (m !== was) { was = m; A.placeToast(); }
   }
