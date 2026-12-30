@@ -33,8 +33,9 @@ function exec<T>(args: string[], env: Record<string, string>, input?: unknown, t
     child.stdout.on('data', (d: Buffer) => out.push(d));
     child.stdin.on('error', () => {}); // the command may exit without reading its input
     child.on('error', (e: NodeJS.ErrnoException) => fail(new ConnectError(e.code === 'ENOENT' ? 'The Bitwarden CLI (bw) is not installed on the Atlas server' : `Could not run the Bitwarden CLI: ${e.code ?? 'unknown error'}`)));
-    child.on('close', (_code, signal) => {
+    child.on('close', (code, signal) => {
       if (signal) return fail(new ConnectError('The Bitwarden CLI did not answer in time'));
+      if (args[0] === '--version' && !code) return done(Buffer.concat(out).toString('utf8').trim() as T); // the only answer that is not JSON
       // Never put raw output in an error: it can hold decrypted items.
       let res: { success?: boolean; message?: string; data?: T };
       try { res = JSON.parse(Buffer.concat(out).toString('utf8').trim()) as typeof res; } catch { return fail(new ConnectError(`The Bitwarden CLI failed on "${args[0]}"`)); }
@@ -43,6 +44,12 @@ function exec<T>(args: string[], env: Record<string, string>, input?: unknown, t
     });
     child.stdin.end(input === undefined ? '' : Buffer.from(JSON.stringify(input)).toString('base64'));
   });
+}
+
+/** Whether a CLI version (year.month.patch) came before another. An unreadable one counts as new. */
+export function older(version: string, than: string): boolean {
+  const n = (v: string) => { const [year = 0, month = 0, patch = 0] = v.split('.').map(Number); return (year * 100 + month) * 100 + patch; };
+  return n(version) < n(than);
 }
 
 const queues = new Map<string, Promise<unknown>>();
