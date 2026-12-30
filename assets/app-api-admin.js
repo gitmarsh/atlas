@@ -211,16 +211,45 @@
         } });
     }, function (e) { A.toast(e.message); });
   }
+  /* What a finished sync says: what changed, what waits for a client, and what the provider did not give. */
+  function outcome(i, runs) {
+    var facts = [], waits = '', rest = [], m = MAPPED[i.provider], failed = runs.filter(function (x) { return x.status !== 'ok'; });
+    if (failed.length === runs.length) runs = failed = runs.slice(0, 1); /* the later parts build on the first, so its reason is the one that counts */
+    runs.forEach(function (x) {
+      (x.note || '').split(/, (?![^(]*\))/).forEach(function (part) {
+        var w = /^(\d+)(?: (\w+))? not mapped to a client$/.exec(part), n = w && +w[1];
+        if (w) waits = n.toLocaleString() + ' ' + (w[2] || (n === 1 ? m.item : m.items || m.item + 's')) + W(n === 1 ? ' waits for a client' : ' wait for a client');
+        else if (/^\d+ /.test(part)) facts.push(part.replace(/^\d+/, function (d) { return (+d).toLocaleString(); }));
+        else if (part) rest.push(part);
+      });
+    });
+    if (waits) rest = rest.filter(function (x) { return x !== 'no device belongs to a client yet'; });
+    var other = rest.join(', ');
+    return { waits: !!waits, state: failed.length ? 'bad' : other ? 'warn' : 'ok',
+      title: !failed.length ? i.name + ' synced' : failed.length < runs.length ? i.name + ' synced only in part' : i.name + ' could not sync',
+      lines: failed.map(function (x) { return (runs.length > 1 ? syncLabel(i, x.sync) + ': ' : '') + (x.error || 'The run failed'); })
+        .concat(facts.length ? facts.join(' · ') : failed.length || waits || other ? [] : 'Everything is up to date', waits || [], other ? other.charAt(0).toUpperCase() + other.slice(1) : []) };
+  }
   function sync(i, syncKey, mapped) {
-    S.busy[i.id] = 'sync'; A.render();
-    Api.try(Api.post(I + '/' + encodeURIComponent(i.id) + '/sync', syncKey ? { sync: syncKey } : {}), null).then(function (r) {
-      delete S.busy[i.id];
-      if (!r) return refresh().then(A.render);
-      var runs = r.runs || [], ok = runs.filter(function (x) { return x.status === 'ok'; }).length;
-      if (MAPPED[i.provider] && ok && runs[0].status === 'ok') {
-        return refreshed(runs[0].note || 'Everything is up to date').then(function () { if (!mapped && /not mapped/.test(runs[0].note || '')) mapModal(i); });
-      }
-      refreshed((ok ? 'Synced ' + ok + ' of ' + runs.length + ' syncs' : 'Sync failed') + (runs.length && runs[runs.length - 1].error ? ': ' + runs[runs.length - 1].error : ''));
+    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return !syncKey || s.key === syncKey; }), at = -1, first = !i.lastRunAt, over = false, session = A.session;
+    var say = function (o) { if (A.signedIn() && A.session === session) A.card('sync-' + i.id, Object.assign({ logo: A.providerLogo(i.provider, true) }, o)); };
+    var step = function (n) { if (n === at || !steps[n]) return; at = n; say({ state: 'busy', begin: !n, title: 'Syncing ' + i.name, lines: [steps[n].label + (steps.length > 1 ? ' · ' + (n + 1) + ' of ' + steps.length : '')], steps: { done: n, of: steps.length } }); };
+    /* A sync of several parts says in the run history which one it is at. */
+    var look = function () {
+      if (over || !A.signedIn() || A.session !== session) return;
+      Api.get(url + '/runs').then(function (r) { var now = (r.items || []).filter(function (x) { return x.status === 'running'; })[0]; if (!over && now) steps.forEach(function (s, n) { if (s.key === now.sync && n > at) step(n); }); }, function () {}).then(function () { if (!over) setTimeout(look, 2000); });
+    };
+    var again = ['Try again', function () { sync(find(i.id) || i, syncKey, mapped); }], history = ['See runs', function () { runsModal(i); }];
+    S.busy[i.id] = 'sync'; A.render(); if (steps.length) step(0); else say({ state: 'busy', begin: true, title: 'Syncing ' + i.name, steps: { done: 0, of: 1 } });
+    if (steps.length > 1) setTimeout(look, 1000);
+    Api.post(url + '/sync', syncKey ? { sync: syncKey } : {}).then(function (r) {
+      over = true; delete S.busy[i.id]; if (A.session !== session) return;
+      var o = outcome(i, r.runs || []), ask = o.waits && first && !mapped && !A.modalDirty();
+      o.actions = o.state === 'bad' ? [again, history] : [].concat(o.waits && !ask ? [[W('Map clients'), function () { mapModal(i); }]] : [], o.state === 'warn' ? [history] : []);
+      say(o); return refreshed().then(function () { if (ask && !A.modalDirty()) mapModal(i); });
+    }, function (e) {
+      over = true; delete S.busy[i.id];
+      if (!e.ended && A.session === session) { say({ state: 'bad', title: i.name + ' could not sync', lines: [Api.words(e)], actions: [again] }); refresh(); }
     });
   }
 
@@ -269,7 +298,7 @@
       case 'demo':   /* the header's integration refresh button */
         var name = (d('id') || el.getAttribute('aria-label') || '').replace(/^Refresh /, ''), hit = (S.items || []).filter(function (x) { return x.name === name; })[0];
         if (hit) { if (!S.busy[hit.id]) sync(hit); }
-        else if (S.items == null) Api.get(I).then(function (r) { S.items = r.items || []; var x = S.items.filter(function (y) { return y.name === name; })[0]; if (x) sync(x); else A.toast('No connection called ' + name); }, function () {});
+        else if (S.items == null) Api.get(I).then(function (r) { S.items = r.items || []; S.providers = r.providers || []; var x = S.items.filter(function (y) { return y.name === name; })[0]; if (x) sync(x); else A.toast('No connection called ' + name); }, function () {});
         else A.toast('No connection called ' + name);
         break;
     }

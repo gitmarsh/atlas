@@ -536,10 +536,29 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 .modal__head { display: flex; align-items: center; justify-content: space-between; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
 .modal__body { padding: var(--s4); }
 .modal__foot { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--border); }
-.toast[hidden] { display: none; } .toast button { flex: none; padding: 0 var(--s2); min-height: 28px; border: 0; border-radius: 4px; background: transparent; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; } .toast--bad { outline: 2px solid var(--danger); }
+.toast[hidden] { display: none; } .toast button { flex: none; padding: 0 var(--s2); min-height: 28px; border: 0; border-radius: 4px; background: transparent; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; } .toast button:not([aria-label]) { color: var(--accent-ink); } .toast--bad > .icon { color: var(--danger); }
 .again { width: min(420px, 92vw); padding: 0; border: 0; background: transparent; color: var(--text); } .again::backdrop { background: var(--bg); } .again .card { padding: var(--s5); } .again p { margin: var(--s2) 0 var(--s4); }
 .toast[hidden] { display: none; }
-.toast { display: flex; align-items: center; gap: var(--s3); position: fixed; left: 50%; bottom: var(--s5); z-index: 90; transform: translateX(-50%); max-width: min(520px, calc(100vw / var(--ui) - 32px)); padding: var(--s3) var(--s4); border-radius: var(--radius); background: var(--text); color: var(--bg); font-size: var(--fs-sm); box-shadow: var(--shadow); animation: pop var(--t-med) var(--ease-out); }
+.toast { display: flex; align-items: center; gap: var(--s3); position: fixed; left: 50%; bottom: var(--s5); z-index: 90; translate: -50% 0; width: max-content; max-width: min(520px, calc(100vw / var(--ui) - 32px)); padding: var(--s3) var(--s4); border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text); font-size: var(--fs-sm); box-shadow: var(--shadow); animation: pop var(--t-med) var(--ease-out); }
+
+.toast.toast--bad { border-color: var(--danger); }
+/* Cards for work that goes on for a while: in the lower right corner, beside the assistant when that is docked there. */
+.cards { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 90; display: grid; gap: var(--s3); width: 368px; } .cards:empty { display: none; }
+.toastcard { position: relative; display: flex; align-items: flex-start; gap: var(--s3); padding: 14px 40px 14px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; box-shadow: var(--shadow); overflow: hidden; animation: card-in 320ms var(--ease-out); }
+.toastcard--bad { border-color: var(--danger); } .toastcard:has(.toastcard__steps) { padding-bottom: 18px; } .toastcard:has(.toastcard__time) strong { padding-right: 44px; }
+.toastcard__logo { position: relative; flex: none; } .toastcard__logo .logo--sm { width: 40px; height: 40px; border-radius: 9px; }
+.toastcard__mark { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--surface); border-radius: 50%; background: var(--surface); color: #fff; } .toastcard__mark .icon { width: 11px; height: 11px; stroke-width: 3.5; }
+.toastcard--ok .toastcard__mark { background: var(--flag-green); } .toastcard--warn .toastcard__mark { background: var(--flag-yellow); color: #171A21; } .toastcard--bad .toastcard__mark { background: var(--flag-red); }
+.toastcard--busy .toastcard__mark::before { content: ""; width: 14px; height: 14px; border: 2.5px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: card-turn 900ms linear infinite; }
+.toastcard__text { flex: 1; min-width: 0; } .toastcard__text strong { display: block; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; } .toastcard__text p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin-top: 2px; color: var(--text-muted); overflow-wrap: anywhere; }
+.toastcard__acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 10px; } .toastcard__acts .btn { min-height: 32px; padding: 0 var(--s3); font-size: var(--fs-sm); }
+.toastcard__time { position: absolute; top: 14px; right: 42px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.toastcard__x { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); cursor: pointer; } .toastcard__x:hover { background: var(--surface-2); color: var(--text); }
+.toastcard__steps { position: absolute; right: 0; bottom: 0; left: 0; display: flex; gap: 2px; height: 4px; } .toastcard__steps i { position: relative; flex: 1; overflow: hidden; background: var(--border); } .toastcard__steps .is-done { background: var(--accent); }
+.toastcard__steps .is-now::before { content: ""; position: absolute; inset: 0 60% 0 0; background: var(--accent); animation: card-run 1400ms var(--ease-out) infinite; }
+@keyframes card-in { from { opacity: 0; transform: translateY(12px) scale(.98); } } @keyframes card-turn { to { transform: rotate(1turn); } } @keyframes card-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (min-width: 761px) { html[data-aide="docked"] .cards { right: calc(var(--aide-w) + var(--s4)); width: min(368px, 100vw / var(--ui) - var(--aide-w) - 2 * var(--s4)); } html[data-aide="bar"] .cards { bottom: 88px; } }
+@media (max-width: 760px) { .cards { right: var(--s3); bottom: var(--s3); left: var(--s3); width: auto; } }
 
 /* ---------- responsive ---------- */
 /* Window widths, so 1.2 times the width the layout needs. */
@@ -645,7 +664,7 @@ a.photo-tile:hover { border-color: var(--accent); text-decoration: none; color: 
   body { zoom: 1; }
   .no-print { display: none !important; } .page, .shell__main { padding: 0 !important; } .handoff { padding: 0; border: 0; } .handoff__item, .qr-label { break-inside: avoid; } .handoff__part > h2, .handoff h3 { break-after: avoid; } .qr-label { border: 0; } .qr-sheet { gap: 0; }
   :root, [data-theme] { --text: #000; --text-muted: #444; --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --border: #bbb; }
-  .header, .mobile-nav, .sidebar, .side-open, .pane-toggle, .record__aside, .toast, #modal-root, .btn, .btn-group, .toolbar, .bulkbar, .tabs, [aria-label="Breadcrumb"] { display: none !important; }
+  .header, .mobile-nav, .sidebar, .side-open, .pane-toggle, .record__aside, .toast, .cards, #modal-root, .btn, .btn-group, .toolbar, .bulkbar, .tabs, [aria-label="Breadcrumb"] { display: none !important; }
   .shell, .record { display: block !important; }
   body { background: #fff; color: #000; }
   .card { border-color: #999; box-shadow: none; }
