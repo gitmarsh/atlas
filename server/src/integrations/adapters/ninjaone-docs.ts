@@ -130,7 +130,7 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
         if (!d) return null;
         const r = toDocument(d); await withSecrets([r], `/v2/organization/${source}/documents`); return r;
       }
-      if (kind === 'fields') return oneEntity(id, source);
+      if (kind === 'fields') return oneEntity(id);
       const a = (await get(ctx, source === 'global' ? `/v2/knowledgebase/global/article/${id}` : `/v2/knowledgebase/article/${id}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
       return a ? toArticle(a, source === 'global') : null;
     },
@@ -215,9 +215,11 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
     } catch (e) { say(e); }
     const organizations = fields.organization.length ? (await list(ctx, '/v2/organizations')).map((o) => ({ id: String(o.id), name: text(o.name) })) : [];
     const locations = fields.location.length ? (await list(ctx, '/v2/locations')).map((l) => ({ id: String(l.id), name: text(l.name), source: String(l.organizationId) })) : [];
-    return { fields, known, values, organizations, locations };
+    const devices = new Map(fields.node.length ? (await list(ctx, '/v2/devices')).map((d) => [String(d.id), String(d.organizationId)]) : []);
+    return { fields, known, values, organizations, locations, devices };
   }
-  async function oneEntity(id: string, source: string): Promise<Remote | null> {
+  async function oneEntity(id: string): Promise<Remote | null> {
+    const source = await homeOf(ctx, id); if (!source) return null;
     const s = id.split(':')[0] as Scope; if (!defined.has(s)) await define(String(ctx.config.customFields ?? '').split(',').map((x) => x.trim()).filter(Boolean));
     const got = (await get(ctx, pathFor(id, source)).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
     if (!got) return null;
@@ -229,13 +231,21 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
     const s = r.id.split(':')[0]!, [open, secret] = split(values);
     if (Object.keys(open).length) await write(ctx, 'PATCH', pathFor(r.id, r.source), fieldsFor(s, open));
     if (Object.keys(secret).length) await byPerson(pathFor(r.id, r.source), plain(secret));
-    return (await oneEntity(r.id, r.source)) ?? { ...r, values: { ...r.values, ...values } };
+    return (await oneEntity(r.id)) ?? { ...r, values: { ...r.values, ...values } };
   }
   return provider;
 }
 
 /** The custom fields of "node:12", "organization:3" or "location:4". */
 export const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
+
+/** The organization a device or a location is in right now; what Atlas remembers may be older. null: it is gone. */
+export async function homeOf(ctx: ConnectContext, id: string): Promise<string | null> {
+  const [scope, n] = id.split(':');
+  if (scope === 'organization') return n!;
+  const at = scope === 'location' ? (await list(ctx, '/v2/locations')).find((l) => String(l.id) === n) : (await get(ctx, `/v2/device/${n}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
+  return at?.organizationId === undefined || at.organizationId === null ? null : String(at.organizationId);
+}
 
 export interface CustomField { name: string; label: string; type: string; scopes: string[]; secret: boolean; readable: boolean; writable: boolean; /** Scripts may read it. */ script: boolean; values: { id?: string; name?: string }[] }
 /** The custom fields NinjaOne has, for choosing among them. */

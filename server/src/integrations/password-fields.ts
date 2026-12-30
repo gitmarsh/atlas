@@ -10,7 +10,7 @@ import { logActivity } from '../records.js';
 import { decryptSecret, encryptSecret, fingerprint } from '../slices/crypto.js';
 import { rememberPassword } from '../slices/password-history.js';
 import { asUser, get, list } from './adapters/ninjaone-api.js';
-import { customFieldList, masked, pathFor, type CustomField } from './adapters/ninjaone-docs.js';
+import { customFieldList, homeOf, masked, pathFor, type CustomField } from './adapters/ninjaone-docs.js';
 import { signedIn, userToken } from './adapters/ninjaone-user.js';
 import { refusal } from './doc-sync.js';
 import { linkOf, pushEdit } from './password-sync.js';
@@ -25,7 +25,7 @@ type Keep = 'atlas' | 'theirs';
 
 const passwordOf = (db: DB, id: string) => one<Password>(db, 'SELECT id, company_id, name, secret, archived_at FROM passwords WHERE id = ?', id);
 const rowOf = (db: DB, id: string) => one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', id)!;
-const save = (db: DB, l: FieldLink) => run(db, 'UPDATE password_fields SET base = ?, clash = ?, problem = ?, checked_at = ? WHERE id = ?', l.base, l.clash, l.problem, l.checked_at, l.id);
+const save = (db: DB, l: FieldLink) => run(db, 'UPDATE password_fields SET source_id = ?, base = ?, clash = ?, problem = ?, checked_at = ? WHERE id = ?', l.source_id, l.base, l.clash, l.problem, l.checked_at, l.id);
 const token = (db: DB, id: string) => (fresh?: boolean) => userToken(db, id, fresh);
 
 async function readField(db: DB, row: IntegrationRow, s: Spot): Promise<string> {
@@ -51,6 +51,8 @@ async function loadFields(db: DB, row: IntegrationRow): Promise<CustomField[]> {
 /* ---------- where a password can go ---------- */
 
 const orgsOf = (db: DB, row: IntegrationRow, companyId: string) => sources(db, row.id).filter((s) => s.kind === 'organization' && (s.client_id ?? row.company_id) === companyId);
+const owns = (db: DB, row: IntegrationRow, companyId: string, source: string) => orgsOf(db, row, companyId).some((s) => s.external_id === source);
+const ELSEWHERE = 'belongs to another client in NinjaOne now', GONE = 'is no longer in NinjaOne';
 const connections = (db: DB, companyId: string) => all<IntegrationRow>(db, "SELECT * FROM integrations WHERE provider = 'ninjaone' AND status <> 'paused' ORDER BY name").filter((r) => orgsOf(db, r, companyId).length);
 export const canHaveFields = (db: DB, companyId: string) => connections(db, companyId).length > 0;
 
@@ -87,6 +89,9 @@ export async function addField(db: DB, passwordId: string, want: { integrationId
   if (one(db, 'SELECT 1 AS x FROM password_fields WHERE integration_id = ? AND entity = ? AND field = ?', target.id, place.id, field.name)) throw new ApiError(409, 'conflict', 'This field already belongs to a password in Atlas');
 
   const row = rowOf(db, target.id), spot: Spot = { entity: place.id, source_id: place.source, field: field.name };
+  const home = await homeOf(contextFor(row), place.id);
+  if (!home || !owns(db, row, p.company_id, home)) throw new ApiError(409, 'conflict', home ? `${place.name} ${ELSEWHERE}` : `${place.name} ${GONE}`);
+  spot.source_id = home;
   const there = await readField(db, row, spot), here = decryptSecret(p.secret), take = want.replace === 'theirs' || !here;
   if (!want.replace && there && here && there !== here) throw new ApiError(409, 'differs', 'NinjaOne has another password in this field');
   if (take ? !there : !here) throw ApiError.badRequest(here ? 'The field in NinjaOne is empty' : 'This password is empty, and so is the field in NinjaOne');
@@ -123,9 +128,15 @@ type Result = 'same' | 'sent' | 'took' | 'clash' | 'refused' | 'skipped';
 async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep): Promise<Result> {
   const p = passwordOf(db, l.password_id); if (!p || p.archived_at) return 'skipped';
   const done = (what: Result, more: Partial<FieldLink> = {}): Result => { save(db, Object.assign(l, { clash: 0, problem: '', checked_at: nowIso() }, more)); return what; };
-  if (!orgsOf(db, row, p.company_id).some((s) => s.external_id === l.source_id)) return done('refused', { problem: 'The organization in NinjaOne belongs to another client now. Take this away and add it anew' });
   try {
-    const there = await readField(db, row, l), now = passwordOf(db, p.id)!, here = decryptSecret(now.secret), agreed = fingerprint(here);
+    // Devices and locations move between organizations, and organizations between clients. A password never goes along.
+    const home = await homeOf(contextFor(row), l.entity);
+    if (!home || !owns(db, row, p.company_id, home)) return done('refused', { problem: `“${l.place}” ${home ? ELSEWHERE : GONE}. Take this away${home ? ', and connect the password with a place of its own client' : ''}` });
+    l.source_id = home;
+    const there = await readField(db, row, l), now = passwordOf(db, p.id);
+    // Taken away, moved or mapped anew while NinjaOne was answering.
+    if (!now || !one(db, 'SELECT 1 AS x FROM password_fields WHERE id = ?', l.id) || !owns(db, row, now.company_id, home)) return 'skipped';
+    const here = decryptSecret(now.secret), agreed = fingerprint(here);
     if (here === there) return done('same', { base: agreed });
     const mineNew = agreed !== l.base, theirsNew = fingerprint(there) !== l.base, link = linkOf(db, p.id);
     // With Bitwarden in charge of this password nothing else may change it, so what NinjaOne has is put right.
