@@ -256,7 +256,7 @@ it('Azure: subscriptions and machines with their addresses', async () => {
     [`${sub}/providers/Microsoft.Network/publicIPAddresses`]: { value: [{ id: ip, properties: { ipAddress: '203.0.113.5' } }] },
   });
   const { assets } = await run('azure', { tenantId: 'ten', clientId: 'a', clientSecret: 'b' });
-  expect(assets).toMatchObject([{ layout: 'cloud-accounts', name: 'Prod', Provider: 'Microsoft Azure', 'Account / Tenant ID': 's-1' }, { layout: 'virtual-machines', name: 'web1', 'Operating System': 'WindowsServer 2022-datacenter', 'IP Address': '10.1.0.4', 'Public IP': '203.0.113.5', 'Azure size': 'Standard_D2s_v5', 'Resource group': 'RG1' }]);
+  expect(assets).toMatchObject([{ layout: 'cloud-accounts', name: 'Prod', Provider: 'Microsoft Azure', 'Account / Tenant ID': 's-1' }, { layout: 'virtual-machines', name: 'web1', 'Operating System': 'Windows, made from WindowsServer 2022-datacenter', 'IP Address': '10.1.0.4', 'Public IP': '203.0.113.5', 'Azure size': 'Standard_D2s_v5', 'Resource group': 'RG1' }]);
 });
 
 describe('backup verdicts', () => {

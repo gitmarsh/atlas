@@ -20,6 +20,8 @@ export const LAYOUTS = {
   vm: layout('virtual-machines', 'Virtual Machines', 'Track virtual machines and their hosts', ['Host Server', 'Operating System', 'vCPUs']),
   sensor: layout('environment-sensors', 'Sensors', 'Document temperature and humidity sensors, their limits and calibration', ['State', 'Temperature', 'Humidity', 'Battery']),
   cloud: layout('cloud-accounts', 'Cloud Accounts', 'Document cloud tenants, subscriptions and hosting accounts', ['Provider', 'Account / Tenant ID', 'Account Name']),
+  email: layout('email', 'Email', 'Document email accounts, domains, and mail servers', ['Webmail URL', 'Admin Portal URL']),
+  secret: layout('api-secrets', 'API Secrets', 'Track API keys and app registrations. Keep the secret itself in Passwords', ['Service Name', 'Environment', 'Expiration Date']),
 };
 
 export type Row = Record<string, any>;

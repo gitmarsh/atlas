@@ -307,7 +307,7 @@ section), and `meraki-api.ts` asks the questions. It only reads.
 - **Secrets** come along in the answers (Wi-Fi passwords also masked, VPN secrets, license keys). `meraki-config.ts` reads named fields only.
 - **Redirects**: Meraki may send clients to another of its hosts and expects the key there. `proxy.ts` allows that between Meraki's own hosts over https only.
 
-### Networks from a connection (Meraki)
+### Networks from a connection (Meraki, Azure)
 
 `network-sync.ts` turns subnets into networks, VLANs and addresses, `adapters/meraki-networks.ts` reads them: the VLANs of each security appliance, the
 single LAN of a site without VLANs, and static routes of /16 and smaller. It is the sync `networks` of the connection.
@@ -414,12 +414,32 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
   The token comes from Entra with the scope `api://<application id>/.default`.
 - **Where data comes from**: `ListDBCache`, what CIPP collects every night. One call tells what is there and how old it is. A
   collection that is missing or older than three days is asked live (`ListUsers`, `ListLicenses`, `ListDevices`, `ListMFAUsers`,
-  `ListDomains`, `ListTenantDetails`). Four tenants at a time. A `Retry-After` of more than a minute (the daily limit) fails the run.
+  `ListDomains`, `ListTenantDetails`, `ListMailboxes`, `ListSecureScore`). The others (roles, apps, Conditional Access, connectors, rules) come from
+  the collection only; when CIPP has not collected them the run says so. Four tenants at a time. A `Retry-After` of more than a minute (the daily limit) fails the run.
+- **Read once a night**: `cipp-data.ts` keeps in memory what it read, by `LastRefresh` and count, and reads a collection again only when CIPP has collected it
+  anew. A run in between is four calls for all tenants together. After a restart everything is read once more. Of a secret only its name and end date are kept, not
+  the hint or the key.
+- **Role**: `CIPP.Core.Read` covers the whole collection. `ListDomainAnalyser` (`Tenant.DomainAnalyser.Read`) and `ListGDAPRelationships`
+  (`Tenant.Relationship.Read`) are one call each and optional.
 - **What it becomes**: licensed people (*People*, with licenses, manager, multi-factor state and whether they administer), paid
   licenses (*Licenses*, with seats and the next renewal), Intune devices (*Computer Assets*, *Mobile Devices*), and the tenant itself
-  (*Cloud Accounts*: domains, administrators, shared mailboxes, Secure Score, links to the admin centers). Private phones, guests,
-  free products and devices silent for 90 days are not imported.
+  (*Cloud Accounts*: domains, administrators with their roles, Conditional Access, security defaults, contacts, shared mailboxes, Secure Score, links to
+  the admin centers, and `Partner access ends` when a relationship does not renew itself). Private phones, guests, free products and devices silent for 90 days are not imported.
+- **Email** (`cipp-mail.ts`): one record per tenant with mailboxes in the layout *Email*: host, addresses, domains, shared mailboxes, forwarding to outside, archive,
+  litigation hold, connectors, transport rules and what the Domains Analyser says. `Anti-Spam Solution` is filled only when a connector or the MX names a filter. The only
+  Email record the client has is used, unless its host is somebody else.
+- **App secrets** (`cipp-security.ts`): one record per app in *API Secrets*, with the date the next secret or certificate ends, and one per app that signs people in with
+  a SAML certificate. A renewed secret stays the same record. Apps whose last one ended more than 90 days ago are not imported.
 - **Trouble with one tenant** stays there: its assets are left as they are and the run names it.
+
+### Microsoft 365 and Azure
+
+- **`microsoft-365.ts`**: one tenant with the labels CIPP uses (`tenantRecord`, `orgFacts`), its people and licenses, renewal dates from `/directory/subscriptions`. Permissions:
+  `User.Read.All`, `Organization.Read.All`. `microsoft-products.ts` is Microsoft's own list of product names (MIT); to renew it, take the table of its page again.
+- **`azure.ts`**: subscriptions, machines, VPN gateways with both ends of each connection (*Network Devices*), and Recovery Services vaults (*Backup*). The role Reader is
+  enough. What one subscription refuses is named in the run, and its records stay as they are. Machine sizes are read once a day per region. Shared keys are never asked for.
+- **`azure-networks.ts`** is the sync `networks`: every IPv4 subnet, with the virtual network as its site, and the machines in it.
+- **Government and China clouds**: `config.baseUrl` names the cloud, and `microsoftToken` signs in where that cloud does. Checked against the documentation, not against a live account.
 
 ### Temp Stick
 
