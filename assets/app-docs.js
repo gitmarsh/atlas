@@ -47,38 +47,49 @@
   };
   /* What a NinjaOne connection syncs besides devices and software. `done(connection, docs changed, fields changed)`. */
   D.setup = function (i, done) {
-    var c = i.config || {}, fieldsWay = c.fields || (c.customFields ? 'in' : ''), chosen = (c.customFields || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean), list = null, back = location.origin + '/api/admin/integrations/signin';
-    var way = function (name, value, of) { return '<label class="field"><span>Direction</span><select name="' + name + '" aria-label="Direction of the ' + of + '">' + D.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === value ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></label>'; };
+    var c = i.config || {}, fieldsWay = c.fields || (c.customFields ? 'in' : ''), chosen = (c.customFields || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean), list = null, templates = null, writes = true, back = location.origin + '/api/admin/integrations/signin';
+    var way = function (name, value, of) { return '<label class="field"><span>Direction</span><select name="' + name + '" aria-label="Direction of the ' + of + '">' + D.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === value ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></label><div id="write-' + name + '" class="banner banner--warn" role="status" hidden>' + icon('alert') + '<div class="grow"><strong>' + THEM + ' does not let this connection write yet</strong><p class="small muted">There, open Administration › Apps › API, edit the app of this connection and add the scope “Management”. Until then, changes made in Atlas cannot get there.</p></div></div>'; };
     A.modal({ title: 'What to sync · ' + i.name, submit: 'Save', guard: true, body:
-      '<section class="card setup"><h3>Documentation</h3><p class="small muted">Knowledge base articles, and documents, which become assets.</p>' + way('docs', c.docs || '', 'documentation') + '</section>' +
+      '<section class="card setup"><h3>Documentation</h3><p class="small muted">Knowledge base articles, and documents, which become assets.</p>' + way('docs', c.docs || '', 'documentation') + '<div id="docs-templates"' + (c.docs ? '' : ' hidden') + '><p class="muted" role="status">Asking ' + THEM + ' which templates there are…</p></div></section>' +
       '<section class="card setup"><h3>Custom fields</h3><p class="small muted">Those of devices are fields of their asset. Organizations and locations get an asset of their own.</p>' + way('fields', fieldsWay, 'custom fields') + '<div id="docs-fields"' + (fieldsWay ? '' : ' hidden') + '><p class="muted" role="status">Asking ' + THEM + ' which fields there are…</p></div></section>' +
       '<section class="card setup"><h3>Passwords</h3><label class="check"><input type="checkbox" name="secrets"' + (c.secrets ? ' checked' : '') + '> Sync passwords and one-time password keys too</label><p class="small muted">' + W('Those inside documents and custom fields. Atlas encrypts them and shows them only to people who may see the client’s passwords.') + '</p><div id="docs-signin"' + (c.secrets ? '' : ' hidden') + '>' +
         (i.signedIn ? '<p>' + icon('check', 'icon--sm') + ' Signed in to ' + THEM + '. ' + btn('End the sign-in', 'docs-signout', 'data-id="' + esc(i.id) + '"') + '</p>' :
         '<p>' + THEM + ' shows passwords only to a person, so you sign in there once.' + (i.webApp ? '' : ' In ' + THEM + ', under Administration › Apps › API, add an app for this:') + '</p>' + (i.webApp ? '' : '<ul class="setup__steps"><li>Platform <strong>Web</strong></li><li>Scopes <strong>Monitoring</strong> and <strong>Management</strong></li><li>Grant types <strong>Authorization Code</strong> and <strong>Refresh Token</strong></li><li>Redirect address <span class="copyable"><span class="mono">' + esc(back) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(back) + '" aria-label="Copy redirect address">' + icon('copy', 'icon--sm') + '</button></span></li></ul>') +
         '<div class="setup__two">' + '<label class="field"><span>Client ID of that app</span><input type="text" name="webId" autocomplete="off"' + (i.webApp ? ' placeholder="Saved"' : '') + '></label><label class="field"><span>Client secret</span><input type="password" name="webSecret" autocomplete="off"' + (i.webApp ? ' placeholder="Saved"' : '') + '></label></div>') + '</div></section>' +
-      '<p class="note">To write to ' + THEM + ', the API app of this connection needs the “Management” scope as well. Nothing is ever deleted there, only archived.</p>',
+      '<p class="note">Nothing is ever deleted in ' + THEM + ', only archived.</p>',
       onSubmit: function (v) {
         var names = list ? list.filter(function (f, n) { return v['cf' + n]; }).map(function (f) { return f.name; }).join(', ') : c.customFields || '';
         if (v.fields && !names) { A.toast(list ? 'Choose at least one custom field, or turn them off' : 'The custom fields could not be read, so none can be chosen yet', true); return false; }
-        var conf = Object.assign({}, c, { docs: v.docs, fields: v.fields, customFields: v.fields ? names : '', secrets: !!v.secrets });
+        var conf = Object.assign({}, c, { docs: v.docs, fields: v.fields, customFields: v.fields ? names : '', secrets: !!v.secrets }), skipped = (c.docsSkip || []).join();
+        if (templates) conf.docsSkip = templates.filter(function (t, n) { return !v['dt' + n]; }).map(function (t) { return t.id; });
+        if (!(conf.docsSkip || []).length) delete conf.docsSkip;
         ['docs', 'fields', 'customFields', 'secrets'].forEach(function (k) { if (!conf[k]) delete conf[k]; }); if (!conf.docs || conf.docs === 'in') delete conf.docsNew;
         var sign = conf.secrets && !i.signedIn, id = (v.webId || '').trim(), key = (v.webSecret || '').trim(), U = '/api/admin/integrations/' + encodeURIComponent(i.id);
         if (sign && !i.webApp && (!id || !key)) { A.toast('Enter the client ID and secret of the Web app, or leave passwords out', true); return false; }
         Api.try(Api.put(U, { config: conf }), sign ? null : 'Saved ' + i.name).then(function (r) {
           if (!r) return;
           if (sign) return Api.try(Api.put(U + '/signin', { address: location.origin, clientId: id || undefined, clientSecret: key || undefined }), null).then(function (s) { if (s) { A.closeModal(); location.href = s.url; } });
-          A.closeModal(); done(r, !!conf.docs && conf.docs !== (c.docs || ''), !!conf.fields && (conf.fields !== c.fields || conf.customFields !== c.customFields || !!conf.secrets !== !!c.secrets));
+          A.closeModal(); done(r, !!conf.docs && (conf.docs !== (c.docs || '') || (conf.docsSkip || []).join() !== skipped), !!conf.fields && (conf.fields !== c.fields || conf.customFields !== c.customFields || !!conf.secrets !== !!c.secrets));
         });
         return false;
       } });
-    var box = document.getElementById('docs-fields'), form = document.getElementById('modal-form'), WHERE = { node: 'Devices', organization: 'Organizations', location: 'Locations' };
+    var box = document.getElementById('docs-fields'), tbox = document.getElementById('docs-templates'), form = document.getElementById('modal-form'), WHERE = { node: 'Devices', organization: 'Organizations', location: 'Locations' };
     form.addEventListener('change', function () {
-      box.hidden = !form.elements.fields.value; document.getElementById('docs-signin').hidden = !form.elements.secrets.checked;
+      ['docs', 'fields'].forEach(function (n) { document.getElementById('write-' + n).hidden = writes || !/^(out|both)$/.test(form.elements[n].value); });
+      box.hidden = !form.elements.fields.value; tbox.hidden = !form.elements.docs.value; document.getElementById('docs-signin').hidden = !form.elements.secrets.checked;
       form.querySelector('[type=submit]').textContent = form.elements.secrets.checked && !i.signedIn ? 'Save and sign in' : 'Save'; locked();
     });
     /* A password field counts only when passwords come along. */
     function locked() { if (list) list.forEach(function (f, n) { if (f.secret) form.elements['cf' + n].disabled = !form.elements.secrets.checked; }); }
     form.dispatchEvent(new Event('change'));
+    Api.get('/api/admin/integrations/' + encodeURIComponent(i.id) + '/templates').then(function (r) {
+      if (!document.body.contains(tbox)) return;
+      templates = r.items; writes = r.writes;
+      tbox.innerHTML = '<p class="small muted" style="margin-bottom:8px">' + (templates.length ? 'Articles always come along. Choose which documents do, by their template. A template you leave out keeps what is already in Atlas, as ordinary records.' : THEM + ' has no document templates, so only articles come along.') + '</p>' + (templates.length ? '<div class="picks">' + templates.map(function (t, n) {
+        return '<label class="pick"><input type="checkbox" name="dt' + n + '"' + ((c.docsSkip || []).indexOf(t.id) < 0 ? ' checked' : '') + '><span class="grow">' + esc(t.name) + '<span class="sub">' + (t.documents ? t.documents.toLocaleString() + (t.documents === 1 ? ' document' : ' documents') : 'No documents') + '</span></span></label>';
+      }).join('') + '</div>' : '');
+      form.dispatchEvent(new Event('change'));
+    }, function (e) { if (document.body.contains(tbox)) tbox.innerHTML = '<p class="muted">' + esc(Api.words(e)) + '</p>'; });
     Api.get('/api/admin/integrations/' + encodeURIComponent(i.id) + '/custom-fields').then(function (r) {
       if (!document.body.contains(box)) return;
       list = r.items;
@@ -107,7 +118,7 @@
       var part = function (title, rows, text) {
         return !rows.length ? '' : '<details class="card peek"><summary><strong>' + rows.length + '</strong> ' + title + '</summary>' + (text ? '<p class="small muted">' + text + '</p>' : '') + '<ul class="small">' + rows.slice(0, 200).map(function (x) { return '<li>' + esc(x.name) + ' <span class="muted">' + esc(x.client) + '</span></li>'; }).join('') + (rows.length > 200 ? '<li class="muted">and ' + (rows.length - 200) + ' more</li>' : '') + '</ul></details>';
       };
-      var fresh = r.there.added, here = part('new in Atlas', r.here.added) + part('changed in Atlas', r.here.changed) + part('archived in Atlas', r.here.archived, 'No longer in ' + THEM + '.');
+      var fresh = r.there.added, here = part('new in Atlas', r.here.added) + part('changed in Atlas', r.here.changed) + part('archived in Atlas', r.here.archived, 'No longer in ' + THEM + '.') + part('no longer synced', r.rested, 'Their template is not chosen any more. They stay in Atlas as ordinary records.');
       var there = (agreed ? part('created in ' + THEM, fresh) : '') + part('changed in ' + THEM, r.there.changed) + part('archived in ' + THEM, r.there.archived, 'They were deleted or archived in Atlas.');
       var only = !agreed && fresh.length ? '<h3>Only in Atlas</h3>' + part(W('from clients that have an organization, and from the Knowledge Base'), fresh, 'They stay in Atlas only, unless you send them. Then new ones follow by themselves too.') : '';
       var other = part(r.clashes.length === 1 ? 'needs a decision' : 'need a decision', r.clashes, 'Different on both sides. Nothing is overwritten; you decide on each.') + part('only in Atlas, without a place', r.noPlace, W('Their client has several organizations in ' + THEM + '.'));

@@ -286,6 +286,10 @@ organization documents are assets of a layout made per template. It is the sync 
 - **Direction** (`config.docs`): `in`: NinjaOne is right, and copies answer 409 to edits. `out`: Atlas is right, and changes made
   there are put back; documents are created only in layouts that came from a template. `both`: a three-way merge per value. With `out`, nothing
   comes in: a field that is empty here and was never compared waits to be filled in, and what NinjaOne has in it stays.
+- **Templates** (`config.docsSkip`, ids): documents of these stay out, both ways; a new template comes along by itself. What came in before stays as an ordinary
+  record (`doc_links.resting`), also when it goes away in NinjaOne, and is picked up again when the template is. `GET …/:id/templates` lists them with
+  how many documents each has, and `writes`: whether the API app has the scope for writing (it only asks for a token).
+- **Long runs** hand the thread back every 20 ms, and a document that is the same on both sides writes nothing.
 - **What both sides agreed on** is kept as two hashes per value, one for each side, because NinjaOne may store a text differently from how it was sent.
   Signatures in the addresses of pictures do not count.
 - **Not told is not unchanged**: a list without the texts, or a password shown as dots, leaves the value out. It is asked for by itself, and if that

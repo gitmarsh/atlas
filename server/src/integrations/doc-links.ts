@@ -13,6 +13,8 @@ const modeOf = (m: unknown): Mode | null => (m === 'in' || m === 'out' || m === 
 export const docsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).docs);
 export const fieldsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).fields);
 export const kindMode = (i: Pick<IntegrationRow, 'config'>, kind: DocKind) => (kind === 'fields' ? fieldsMode(i) : docsMode(i));
+/** Templates whose documents are not synced. A list of what stays out, so that a new template comes along by itself. */
+export const templatesLeftOut = (config: Record<string, unknown>) => new Set(Array.isArray(config.docsSkip) ? config.docsSkip.map(String) : []);
 /** Whether passwords in documents and custom fields come along. */
 export const wantsSecrets = (i: Pick<IntegrationRow, 'config'>) => configOf(i as IntegrationRow).secrets === true;
 export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;

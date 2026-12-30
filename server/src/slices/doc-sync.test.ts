@@ -296,6 +296,67 @@ describe('documentation both ways', () => {
   });
 });
 
+describe('choosing which templates come along', () => {
+  const second = () => { templates[1]!.fields = [field('mail', 'TEXT', { label: 'Mail' })]; docs.push({ documentId: 60, organizationId: 10, documentTemplateId: 8, documentName: 'Ada', documentUpdateTime: 1, fields: [{ name: 'mail', value: 'ada@example.com' }] }, { documentId: 61, organizationId: 20, documentTemplateId: 8, documentName: 'Not mapped', documentUpdateTime: 1, fields: [] }); };
+
+  it('lists the templates with how many documents each has, and whether the API app may write', async () => {
+    second(); mayWrite = false;
+    expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body).toEqual({ writes: false, items: [{ id: '7', name: 'Firewall', documents: 1 }, { id: '8', name: 'Never used', documents: 1 }] });
+    mayWrite = true; expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body.writes).toBe(true);
+    expect(writes).toEqual([]);
+  });
+
+  it('leaves out what was not chosen, and brings it once it is', async () => {
+    second(); await set('in', { docsSkip: ['8'] });
+    expect((await call('POST', `/api/admin/integrations/${id}/preview`, {})).body.here.added.map((e: Rec) => e.name).sort()).toEqual(['HQ firewall', 'Naming rules', 'VPN']);
+    expect((await sync()).note).toMatch(/^3 added/); expect(await asset('Ada')).toBeUndefined();
+    expect((await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Never used')).toBe(false);
+    await set('in'); expect((await sync()).note).toMatch(/^1 added/); expect(value(await asset('Ada'), 'Mail')).toBe('ada@example.com');
+  });
+
+  it('keeps what came in as ordinary records when a template is no longer chosen, and picks them up again', async () => {
+    second(); await set('in'); await sync(); await set('in', { docsSkip: ['8'] });
+    expect((await call('POST', `/api/admin/integrations/${id}/preview`, {})).body).toMatchObject({ here: { archived: [] }, rested: [{ name: 'Ada' }] });
+    expect((await sync()).note).toMatch(/1 no longer synced/); expect((await asset('Ada')).doc).toBeNull();
+    expect((await editAsset(await asset('Ada'), { Mail: 'ours@example.com' })).status).toBe(200);
+    expect((await sync()).note).not.toMatch(/no longer|archived/); expect(value(await asset('Ada'), 'Mail')).toBe('ours@example.com');
+    await set('in'); await sync(); expect(value(await asset('Ada'), 'Mail')).toBe('ada@example.com'); expect((await asset('Ada')).doc).toMatchObject({ mode: 'in' });
+    expect(((await call('GET', '/api/workspace')).body.assets as Rec[]).filter((a) => a.name === 'Ada').length).toBe(1);
+  });
+
+  it('does not archive a record of a template that is not chosen when it goes away in NinjaOne', async () => {
+    second(); await set('in'); await sync(); await set('in', { docsSkip: ['8'] }); await sync();
+    docs = docs.filter((d) => d.documentId !== 60); await sync();
+    expect(await asset('Ada')).toBeTruthy();
+  });
+
+  it('sends nothing of a template that is not chosen, neither edits nor new records', async () => {
+    second(); await set('both', { docsNew: true }); await sync(); await tick(); await set('both', { docsNew: true, docsSkip: ['8'] });
+    const ada = await asset('Ada'); await editAsset(ada, { Mail: 'ours@example.com' }); writes = [];
+    await sendEdited(t.db, docsProvider, new Set()); expect(writes).toEqual([]);
+    await call('POST', '/api/companies/exampleco/assets', { name: 'Grace', layoutId: ada.layout, fields: [] }); await sync();
+    expect(await asset('Grace')).toBeTruthy(); expect(writes).toEqual([]);
+  });
+
+  it('believes an empty list no more than before', async () => {
+    second(); docs.push({ ...docs[0]!, documentId: 51, documentName: 'B' }, { ...docs[0]!, documentId: 52, documentName: 'C' });
+    await set('in'); await sync(); await set('in', { docsSkip: ['7'] }); expect((await sync()).status).toBe('ok');
+    await set('in'); await sync(); docs = []; expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('left alone') });
+  });
+});
+
+describe('many documents', () => {
+  it('lets Atlas answer while they come in, and writes nothing when nothing changed', async () => {
+    for (let n = 0; n < 600; n++) docs.push({ ...docs[0]!, documentId: 1000 + n, documentName: `Site ${n}` });
+    await set('in'); const seen = new Set<number>(), count = () => (t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
+    const look = setInterval(() => seen.add(count()), 1); await sync(); clearInterval(look);
+    expect(count()).toBe(603); expect([...seen].filter((n) => n > 0 && n < 603).length).toBeGreaterThan(1);
+    const written = () => (t.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n, stamps = () => t.db.prepare('SELECT external_id, checked_at FROM doc_links ORDER BY 1').all();
+    const before = stamps(), at = written(); await tick(); expect((await sync()).upserted).toBe(0);
+    expect(stamps()).toEqual(before); expect(written() - at).toBeLessThan(20);
+  });
+});
+
 describe('documentation from Atlas', () => {
   it('sends articles and puts back what was changed there', async () => {
     await call('POST', '/api/companies/exampleco/articles', { name: 'Offboarding', html: '<p>Ours</p>' });

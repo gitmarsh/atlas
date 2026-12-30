@@ -9,12 +9,12 @@ import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { previewPasswords, syncState } from '../integrations/password-sync.js';
-import { get as ninjaGet } from '../integrations/adapters/ninjaone-api.js';
-import { customFieldList } from '../integrations/adapters/ninjaone-docs.js';
+import { get as ninjaGet, mayWrite } from '../integrations/adapters/ninjaone-api.js';
+import { customFieldList, templateList } from '../integrations/adapters/ninjaone-docs.js';
 import { beginSignIn, finishSignIn, signedIn, SignInError, signOut } from '../integrations/adapters/ninjaone-user.js';
 import { docsMode, docState, fieldsMode } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
-import { previewDocs } from '../integrations/doc-sync.js';
+import { previewDocs, wanted } from '../integrations/doc-sync.js';
 import { runSyncs } from '../integrations/sync.js';
 import { asProblem, ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
@@ -168,6 +168,11 @@ const integrations: RoutePlugin = (app, ctx) => {
   app.get('/api/admin/integrations/:id/custom-fields', async (req) => ({
     items: customFieldList(await ninjaGet(contextFor(ninja(req)), '/v2/device-custom-fields', { scopes: 'all' }).catch(asProblem)).filter((f) => f.readable).map(({ values: _, ...f }) => f).sort((a, b) => a.label.localeCompare(b.label)),
   }));
+
+  app.get('/api/admin/integrations/:id/templates', async (req) => {
+    const row = ninja(req), ctx = contextFor(row), [items, writes] = await Promise.all([templateList(ctx, wanted(db, row)), mayWrite(ctx)]).catch(asProblem);
+    return { items, writes };
+  });
 
   /* Passwords are only shown to a person, so an administrator signs in to NinjaOne: off to them, and back here. */
   app.put('/api/admin/integrations/:id/signin', async (req) => {
