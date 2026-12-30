@@ -240,24 +240,30 @@
         .concat(facts.length ? facts.join(' · ') : failed.length || waits || other ? [] : 'Everything is up to date', waits || [], other ? other.charAt(0).toUpperCase() + other.slice(1) : []) };
   }
   function sync(i, syncKey, mapped) {
-    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return (!syncKey || s.key === syncKey) && (!s.needs || (i.config || {})[s.needs]); }), at = -1, first = !i.lastRunAt, over = false, session = A.session;
+    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return (!syncKey || s.key === syncKey) && (!s.needs || (i.config || {})[s.needs]); }), at = -1, first = !i.lastRunAt, session = A.session;
     var say = function (o) { if (A.signedIn() && A.session === session) A.card('sync-' + i.id, Object.assign({ logo: A.providerLogo(i.provider, true) }, o)); };
     var step = function (n) { if (n === at || !steps[n]) return; at = n; say({ state: 'busy', begin: !n, title: 'Syncing ' + i.name, lines: [steps[n].label + (steps.length > 1 ? ' · ' + (n + 1) + ' of ' + steps.length : '')], steps: { done: n, of: steps.length } }); };
-    /* A sync of several parts says in the run history which one it is at. */
-    var look = function () {
-      if (over || !A.signedIn() || A.session !== session) return;
-      Api.get(url + '/runs').then(function (r) { var now = (r.items || []).filter(function (x) { return x.status === 'running'; })[0]; if (!over && now) steps.forEach(function (s, n) { if (s.key === now.sync && n > at) step(n); }); }, function () {}).then(function () { if (!over) setTimeout(look, 2000); });
+    /* The sync goes on in the server; the page asks how it goes. A request held open that long would be cut off by a
+       proxy or a tunnel (504), and so may one of these questions: a few without an answer mean nothing. */
+    var silent = 0;
+    var follow = function () {
+      return new Promise(function (r) { setTimeout(r, 1500); }).then(function () {
+        if (!A.signedIn() || A.session !== session) return { runs: [] };
+        return Api.get(url + '/sync').then(function (r) {
+          silent = 0; if (!r.running) { if (r.error) throw new Error(r.error); return r; }
+          steps.forEach(function (s, n) { if (s.key === r.at && n > at) step(n); }); return follow();
+        }, function (e) { if (e.ended || e.status && e.status < 500 || ++silent > 20) throw e; return follow(); });
+      });
     };
     var again = ['Try again', function () { sync(find(i.id) || i, syncKey, mapped); }], history = ['See runs', function () { runsModal(i); }];
     S.busy[i.id] = 'sync'; A.render(); if (steps.length) step(0); else say({ state: 'busy', begin: true, title: 'Syncing ' + i.name, steps: { done: 0, of: 1 } });
-    if (steps.length > 1) setTimeout(look, 1000);
-    Api.post(url + '/sync', syncKey ? { sync: syncKey } : {}).then(function (r) {
-      over = true; delete S.busy[i.id]; if (A.session !== session) return;
+    Api.post(url + '/sync', syncKey ? { sync: syncKey, wait: false } : { wait: false }).then(function (r) { return r.running ? follow() : r; }).then(function (r) {
+      delete S.busy[i.id]; if (A.session !== session) return;
       var o = outcome(i, r.runs || []), ask = o.waits && first && !mapped && !A.modalDirty();
       o.actions = o.state === 'bad' ? [again, history] : [].concat(o.waits && !ask ? [[W('Map clients'), function () { mapModal(i); }]] : [], o.fresh ? [['Look at them', function () { preview(find(i.id) || i); }]] : [], o.state === 'warn' ? [history] : []);
       say(o); return refreshed().then(function () { if (ask && !A.modalDirty()) mapModal(i); });
     }, function (e) {
-      over = true; delete S.busy[i.id];
+      delete S.busy[i.id];
       if (!e.ended && A.session === session) { say({ state: 'bad', title: i.name + ' could not sync', lines: [Api.words(e)], actions: [again] }); refresh(); }
     });
   }

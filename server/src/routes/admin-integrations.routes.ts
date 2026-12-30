@@ -15,7 +15,7 @@ import { beginSignIn, finishSignIn, signedIn, SignInError, signOut } from '../in
 import { docsMode, docState, fieldsMode } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { previewDocs, wanted } from '../integrations/doc-sync.js';
-import { runSyncs } from '../integrations/sync.js';
+import { runSyncs, startedSync, startSyncs } from '../integrations/sync.js';
 import { asProblem, ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
@@ -145,11 +145,15 @@ const integrations: RoutePlugin = (app, ctx) => {
     return result;
   });
 
-  app.post('/api/admin/integrations/:id/sync', async (req) => {
+  /** With `wait: false` the answer comes at once, and GET on the same address tells how it goes. */
+  app.post('/api/admin/integrations/:id/sync', async (req, reply) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    const body = parse(z.object({ sync: z.string().optional() }), req.body ?? {});
+    const body = parse(z.object({ sync: z.string().optional(), wait: z.boolean().default(true) }), req.body ?? {});
+    if (!body.wait) return reply.code(202).send(startSyncs(db, row, req.user!.id, body.sync));
     return { runs: await runSyncs(db, row, req.user!.id, body.sync) };
   });
+
+  app.get('/api/admin/integrations/:id/sync', async (req) => startedSync(getRow(db, (req.params as { id: string }).id).id));
 
   /* Bitwarden collections and folders or NinjaOne organizations, and the client each belongs to. */
   const listSources = (row: IntegrationRow) => ({ items: sourcesJson(db, row.id, row.provider === 'tempstick') });

@@ -197,7 +197,7 @@ Model (`011_integrations.sql`):
 
 Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/admin/integrations`,
 `GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
-`status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
+`status`), `POST /:id/test`, `POST /:id/sync {sync?, wait?}` (with `wait: false` it answers 202 at once and `GET /:id/sync` tells how it goes, because proxies cut off long requests), `GET /:id/runs`, `GET /:id/objects?kind=`.
 Responses never include credentials (`hasCredentials`, `missingCredentials` instead). `sync.ts` runs
 syncs, by hand or from the scheduler that `server.ts` starts (every minute it runs each connection whose hourly or
 daily time has come). Mapping the other providers' objects onto records is the next step.
