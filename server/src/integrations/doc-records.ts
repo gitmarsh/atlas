@@ -1,6 +1,7 @@
 /* The Atlas side of a synced document: an article, or an asset where its template belongs (doc-mapping.ts). */
 import { all, newId, nowIso, one, run, type DB } from '../db.js';
 import { coerceFieldValue, type FieldType, type LayoutField } from '../lib/asset-fields.js';
+import { changeText, type ArticleText } from '../lib/article-text.js';
 import { keepInlineImages } from '../lib/files.js';
 import { layoutFields } from '../routes/asset-layouts.routes.js';
 import { patchFields, type FieldRow } from '../routes/assets.routes.js';
@@ -250,7 +251,7 @@ export function hasMore(db: DB, layouts: DocLayouts, l: DocLink): boolean {
   return (db.prepare(`SELECT ${[...by, ...at, "EXISTS (SELECT 1 FROM relations WHERE (a_type = 'asset' AND a_id = $id) OR (b_type = 'asset' AND b_id = $id))", 'EXISTS (SELECT 1 FROM asset_fields WHERE value = $id)', "EXISTS (SELECT 1 FROM doc_links WHERE record_type = 'asset' AND record_id = $id AND kind = 'fields')"].join(' OR ')} AS x`).get({ $id: id }) as { x: number }).x === 1;
 }
 
-interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; archived: number; updated_at: string }
+interface ArticleRow extends ArticleText { company_id: string | null; folder: string; archived: number }
 interface AssetRow { id: string; company_id: string | null; layout_id: string; name: string; archived_at: string | null; updated_at: string }
 const article = (r: ArticleRow): LocalDoc => ({ id: r.id, type: 'article', name: r.name, company: r.company_id, archived: r.archived === 1, changedAt: r.updated_at, values: { name: r.name, folder: r.folder, html: r.html } });
 const ROWS = 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position';
@@ -290,6 +291,7 @@ export function writeDoc(db: DB, layouts: DocLayouts, at: At, values: Values, by
   const now = nowIso(), bad = new Map<string, string>(), id = at.record_id;
   if (at.record_type === 'article') {
     const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', id)!;
+    changeText(db, r, { name: values.name || r.name, html: values.html ?? r.html }, by);
     const html = values.html === undefined ? r.html : keepInlineImages(db, values.html, 'article', id, by);
     run(db, 'UPDATE articles SET name = ?, folder = ?, html = ?, updated_at = ? WHERE id = ?', values.name || r.name, values.folder ?? r.folder, html, now, id);
     return bad;

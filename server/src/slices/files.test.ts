@@ -52,7 +52,7 @@ describe('files', () => {
 });
 
 describe('formatted texts', () => {
-  it('turns pasted pictures into files and drops the ones the text no longer shows', async () => {
+  it('turns pasted pictures into files, which go with the article', async () => {
     const before = onDisk();
     const a = (await post(t, '/api/companies/exampleco/articles', { name: 'Guide', html: `<h2>One</h2><img src="${DATA}" alt="x"><img src="data:image/png;base64,PHN2Zz4=">` })).json();
     const url = /src="(\/api\/files\/file_[\w]+)"/.exec(a.html)![1]!;
@@ -61,6 +61,8 @@ describe('formatted texts', () => {
     await put(t, `/api/articles/${a.id}`, { name: 'Guide 2' });
     expect(onDisk()).toBe(before + 1);
     await put(t, `/api/articles/${a.id}`, { html: '<p>Nothing</p>' });
+    expect(onDisk()).toBe(before + 1); // the earlier version still shows it; article-versions.test.ts has the rest
+    await del(t, `/api/articles/${a.id}`);
     expect(onDisk()).toBe(before);
   });
 

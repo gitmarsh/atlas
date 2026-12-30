@@ -22,7 +22,7 @@ export function requireScope(db: DB, req: FastifyRequest): void {
     if (route.startsWith('/api/addresses/:id')) return one<{ c: string }>(db, 'SELECT n.company_id AS c FROM ip_addresses a JOIN networks n ON n.id = a.network_id WHERE a.id = ?', p.id!)?.c === scope;
     if (route.startsWith('/api/files/:id')) { const f = one<{ t: string; i: string }>(db, 'SELECT record_type AS t, record_id AS i FROM files WHERE id = ?', p.id!); return !!f && isRecordType(f.t) && (f.t === 'company' ? f.i : company(RECORD_TABLES[f.t], f.i)) === scope; }
     const m = /^\/api\/([\w-]+)\/:id/.exec(route);
-    return !!m && !route.endsWith('/copy') && !!TABLES[m[1]!] && company(TABLES[m[1]!]!, p.id!) === scope;
+    return !!m && !route.endsWith('/copy') && !route.startsWith('/api/articles/:id/versions') /* may be from its time at another client */ && !!TABLES[m[1]!] && company(TABLES[m[1]!]!, p.id!) === scope;
   };
   if (!fine()) throw ApiError.forbidden('This API key is limited to one client');
 }
