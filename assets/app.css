@@ -557,7 +557,7 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 .toastcard__steps { position: absolute; right: 0; bottom: 0; left: 0; display: flex; gap: 2px; height: 4px; } .toastcard__steps i { position: relative; flex: 1; overflow: hidden; background: var(--border); } .toastcard__steps .is-done { background: var(--accent); }
 .toastcard__steps .is-now::before { content: ""; position: absolute; inset: 0 60% 0 0; background: var(--accent); animation: card-run 1400ms var(--ease-out) infinite; }
 @keyframes card-in { from { opacity: 0; transform: translateY(12px) scale(.98); } } @keyframes card-turn { to { transform: rotate(1turn); } } @keyframes card-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-@media (min-width: 761px) { html[data-aide="docked"] .cards { right: calc(var(--aide-w) + var(--s4)); } html[data-aide="bar"] .cards { bottom: 88px; } }
+@media (min-width: 761px) { html[data-aide="docked"] .cards { right: calc(var(--aide-w) + var(--s4)); width: min(368px, 100vw / var(--ui) - var(--aide-w) - 2 * var(--s4)); } html[data-aide="bar"] .cards { bottom: 88px; } }
 @media (max-width: 760px) { .cards { right: var(--s3); bottom: var(--s3); left: var(--s3); width: auto; } }
 
 /* ---------- responsive ---------- */

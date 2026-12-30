@@ -214,7 +214,7 @@
   /* What a finished sync says: what changed, what waits for a client, and what the provider did not give. */
   function outcome(i, runs) {
     var facts = [], waits = '', rest = [], m = MAPPED[i.provider], failed = runs.filter(function (x) { return x.status !== 'ok'; });
-    if (failed.length && failed[0] === runs[0]) { runs = [runs[0]]; failed = [runs[0]]; } /* the later parts build on the first */
+    if (failed.length === runs.length) runs = failed = runs.slice(0, 1); /* the later parts build on the first, so its reason is the one that counts */
     runs.forEach(function (x) {
       (x.note || '').split(/, (?![^(]*\))/).forEach(function (part) {
         var w = /^(\d+)(?: (\w+))? not mapped to a client$/.exec(part), n = w && +w[1];
@@ -231,25 +231,25 @@
         .concat(facts.length ? facts.join(' · ') : failed.length || waits || other ? [] : 'Everything is up to date', waits || [], other ? other.charAt(0).toUpperCase() + other.slice(1) : []) };
   }
   function sync(i, syncKey, mapped) {
-    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return !syncKey || s.key === syncKey; }), at = -1, first = !i.lastRunAt, began = Date.now(), over = false;
-    var say = function (o) { if (A.signedIn()) A.card('sync-' + i.id, Object.assign({ logo: A.providerLogo(i.provider, true) }, o)); };
-    var step = function (n) { if (n === at || !steps[n]) return; at = n; say({ state: 'busy', title: 'Syncing ' + i.name, lines: [steps[n].label + (steps.length > 1 ? ' · ' + (n + 1) + ' of ' + steps.length : '')], steps: { done: n, of: steps.length } }); };
+    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return !syncKey || s.key === syncKey; }), at = -1, first = !i.lastRunAt, over = false, session = A.session;
+    var say = function (o) { if (A.signedIn() && A.session === session) A.card('sync-' + i.id, Object.assign({ logo: A.providerLogo(i.provider, true) }, o)); };
+    var step = function (n) { if (n === at || !steps[n]) return; at = n; say({ state: 'busy', begin: !n, title: 'Syncing ' + i.name, lines: [steps[n].label + (steps.length > 1 ? ' · ' + (n + 1) + ' of ' + steps.length : '')], steps: { done: n, of: steps.length } }); };
     /* A sync of several parts says in the run history which one it is at. */
     var look = function () {
-      if (over || !A.signedIn()) return;
+      if (over || !A.signedIn() || A.session !== session) return;
       Api.get(url + '/runs').then(function (r) { var now = (r.items || []).filter(function (x) { return x.status === 'running'; })[0]; if (!over && now) steps.forEach(function (s, n) { if (s.key === now.sync && n > at) step(n); }); }, function () {}).then(function () { if (!over) setTimeout(look, 2000); });
     };
     var again = ['Try again', function () { sync(find(i.id) || i, syncKey, mapped); }], history = ['See runs', function () { runsModal(i); }];
-    S.busy[i.id] = 'sync'; A.render(); if (steps.length) step(0); else say({ state: 'busy', title: 'Syncing ' + i.name, steps: { done: 0, of: 1 } });
+    S.busy[i.id] = 'sync'; A.render(); if (steps.length) step(0); else say({ state: 'busy', begin: true, title: 'Syncing ' + i.name, steps: { done: 0, of: 1 } });
     if (steps.length > 1) setTimeout(look, 1000);
     Api.post(url + '/sync', syncKey ? { sync: syncKey } : {}).then(function (r) {
-      over = true; delete S.busy[i.id];
-      var o = outcome(i, r.runs || []), ask = o.waits && first && !mapped;
+      over = true; delete S.busy[i.id]; if (A.session !== session) return;
+      var o = outcome(i, r.runs || []), ask = o.waits && first && !mapped && !A.modalDirty();
       o.actions = o.state === 'bad' ? [again, history] : [].concat(o.waits && !ask ? [[W('Map clients'), function () { mapModal(i); }]] : [], o.state === 'warn' ? [history] : []);
-      say(o); return refreshed().then(function () { if (ask) mapModal(i); });
+      say(o); return refreshed().then(function () { if (ask && !A.modalDirty()) mapModal(i); });
     }, function (e) {
       over = true; delete S.busy[i.id];
-      if (!e.ended) { say({ state: 'bad', title: i.name + ' could not sync', lines: [Api.words(e)], actions: [again] }); refresh(); }
+      if (!e.ended && A.session === session) { say({ state: 'bad', title: i.name + ' could not sync', lines: [Api.words(e)], actions: [again] }); refresh(); }
     });
   }
 
