@@ -629,7 +629,7 @@
 
   V.article = function (id) {
     var db = A.db, a = A.find(db.articles, id); if (!a) return notFound('Article');
-    var c = a.company && A.company(a.company);
+    var c = a.company && A.company(a.company), on = !!A.write && A.write.on(id);
     var words = String(a.html).replace(/<[^>]+>/g, ' ').split(/\s+/).length, mins = Math.max(1, Math.round(words / 220));
     var cr = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Knowledge Base', '#/c/' + c.id + '/kb']].concat(a.folder ? [[a.folder, '#/c/' + c.id + '/kb/' + encodeURIComponent(a.folder)]] : [], [[a.name]]) : [['Knowledge Base', '#/kba'], [a.name]];
     var aside = '<section class="group"><header class="group__head"><strong style="padding:8px">Public Share Link</strong>' + demoBtn('Create Public Share', 'Public sharing') + '</header></section>';
@@ -637,8 +637,10 @@
     aside +=
       group('art-related', 'Related Items', A.relCount('article', id), A.relatedBody('article', id)) + (A.remote ? A.filesGroup('article', id) : '') +
       group('art-activity', 'Activity', null, '<ul class="rows"><li><div>' + A.avatar(a.createdBy || 'Atlas', 'avatar--sm') + '<span class="grow"><span>' + (A.remote && a.createdBy ? esc(a.createdBy) + ' created' : 'Created') + '</span><span class="s">' + A.ago(a.created) + '</span></span></div></li></ul>');
-    var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:knowledge-base') + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('article', id) + asideToggle() + '</div></div>' +
-      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + (A.remote ? A.docs.banner('article', id, a.synced) + A.docs.line(a.synced) : '') + flagBanners('article', id) + '<article class="card" style="padding:24px"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p><div class="rich">' + show(a.html) + '</div></article></div>' +
+    var main = crumbs(cr) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:knowledge-base') + '</span>' + (on ? '<h1 class="write__h"><span id="write-name"></span></h1>' : '<h1>' + esc(a.name) + '</h1>') + '</div><div class="btn-group">' + (A.write ? A.write.buttons(a) : '') + recordButtons('article', id, { edit: !on && (!A.remote || A.write.can(a)) }) + asideToggle() + '</div></div>' +
+      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + (A.remote ? A.docs.banner('article', id, a.synced) + A.docs.line(a.synced) : '') + flagBanners('article', id) + (on
+        ? '<article class="card sheet"><div class="sheet__cols"><nav class="outline" id="outline" aria-label="On this page" hidden></nav><div class="sheet__text"><p class="write__line"><span id="write-state" role="status"></span><span id="write-others" aria-live="polite"></span></p><div id="write-slot"></div></div></div></article></div>'
+        : '<article class="card sheet"><div class="sheet__cols"><nav class="outline" id="outline" aria-label="On this page" hidden></nav><div class="sheet__text"><p class="small muted" style="margin-bottom:16px">' + mins + ' min. read</p>' + (A.write ? A.write.portal(a) : '') + '<div class="rich"' + (A.write && A.write.can(a) ? ' data-write="' + esc(id) + '"' : '') + '>' + (show(a.html) || '<p class="muted">Nothing written yet.</p>') + '</div></div></div></article></div>') +
       '<aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return c ? { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'kb'), main), cur: { type: 'article', id: id } }
       : { nav: 'kba', title: a.name, html: '<div class="page">' + main + '</div>', cur: { type: 'article', id: id } };

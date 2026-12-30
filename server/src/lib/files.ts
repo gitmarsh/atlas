@@ -112,7 +112,13 @@ export function keepInlineImages(db: DB, html: string, type: string, id: string,
   // A client has two texts; a picture in the one not being saved stays.
   if (others?.logo) used.add(others.logo);
   if (others) for (const m of `${others.notes}${others.portal_notes}`.matchAll(FILE_URL)) used.add(m[1]);
-  for (const f of all<{ id: string }>(db, "SELECT id FROM files WHERE record_type = ? AND record_id = ? AND kind = 'inline'", type, id)) if (!used.has(f.id)) deleteFile(db, f.id);
+  // An article has earlier versions, which need their pictures. A new one may be on its way into the text, or come back with undo.
+  let since = '9';
+  if (type === 'article') {
+    since = new Date(Date.now() - 86_400_000).toISOString();
+    for (const v of all<{ html: string }>(db, 'SELECT html FROM article_versions WHERE article_id = ?', id)) for (const m of v.html.matchAll(FILE_URL)) used.add(m[1]);
+  }
+  for (const f of all<{ id: string }>(db, "SELECT id FROM files WHERE record_type = ? AND record_id = ? AND kind = 'inline' AND created_at < ?", type, id, since)) if (!used.has(f.id)) deleteFile(db, f.id);
   return out;
 }
 export const fileJson = (f: FileRow) => ({ id: f.id, kind: f.kind, type: f.record_type, record: f.record_id, folder: f.folder_id, name: f.name, mime: f.type, size: f.size, created: f.created_at, by: f.created_by ?? '', url: `/api/files/${f.id}` });

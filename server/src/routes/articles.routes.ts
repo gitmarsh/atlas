@@ -4,8 +4,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { randomBytes } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { newId, nowIso, tx, all, one, run } from '../db.js';
-import { fileHeaders, keepInlineImages, openFile, type FileRow } from '../lib/files.js';
+import { changeText, presence, type ArticleText } from '../lib/article-text.js';
+import { fileHeaders, keepInlineImages, openFile, storeUpload, type FileRow } from '../lib/files.js';
 import { getSettings } from '../identity/shared.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
@@ -13,19 +15,15 @@ import { docClash, settleDoc } from '../integrations/doc-sync.js';
 import { docJson, refuseCopy } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { asProblem } from '../integrations/types.js';
-import { companyName, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
+import { companyName, conflict, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
 
-interface ArticleRow {
-  id: string;
+interface ArticleRow extends ArticleText {
   company_id: string | null;
-  name: string;
   folder: string;
-  html: string;
   public: number;
   archived: number;
   share_token: string | null;
   created_at: string;
-  updated_at: string;
   created_by: string | null;
 }
 
@@ -35,13 +33,16 @@ export const articleSchema = z.object({
   html: z.string().max(30_000_000, 'The article is too large').default(''),
   public: z.boolean().default(false),
 });
+/** `rev`: the version the sender started from. `auto`: saved by itself while somebody writes. */
+const changeSchema = articleSchema.partial().extend({ rev: z.number().int().optional(), auto: z.boolean().default(false) });
+interface VersionRow { id: string; name: string; html: string; saved_at: string; saved_by: string }
 
 /** Adds an article of a client. Runs inside a transaction of the caller. */
 export function insertArticle(db: RequestContext['db'], req: FastifyRequest, companyId: string, body: z.infer<typeof articleSchema>): ArticleRow {
   const now = nowIso(), id = newId('kb');
-  const row: ArticleRow = { id, company_id: companyId, name: body.name, folder: body.folder, html: keepInlineImages(db, body.html, 'article', id, req.user!.name), public: body.public ? 1 : 0, archived: 0, share_token: null, created_at: now, updated_at: now, created_by: req.user!.id };
-  db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(row.id, row.company_id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
+  const row: ArticleRow = { id, company_id: companyId, name: body.name, folder: body.folder, html: keepInlineImages(db, body.html, 'article', id, req.user!.name), public: body.public ? 1 : 0, archived: 0, share_token: null, created_at: now, updated_at: now, created_by: req.user!.id, rev: 1, text_at: now, text_by: req.user!.name, run_at: now };
+  db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by, text_at, text_by, run_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(row.id, row.company_id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by, row.text_at, row.text_by, row.run_at);
   log(db, req, { action: 'created', title: row.name, record: { type: 'article', id }, companyId });
   return row;
 }
@@ -53,6 +54,8 @@ function present(db: RequestContext['db'], r: ArticleRow, withCompany: boolean) 
     name: r.name,
     folder: r.folder,
     html: r.html,
+    rev: r.rev,
+    textBy: r.text_by,
     public: r.public === 1,
     archived: r.archived === 1,
     share: r.share_token,
@@ -79,6 +82,8 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   const { db } = ctx;
   /** Pictures pasted into the text come along with it. */
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
+  // A picture stays a stream: storeUpload counts it and stops at the limit.
+  app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
 
   app.get('/api/companies/:cid/articles', async (req) => {
     const company = requireCompany(db, params(req).cid);
@@ -123,11 +128,12 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
+      rev: 1, text_at: now, text_by: req.user!.name, run_at: now,
     };
     tx(db, () => {
       row.html = keepInlineImages(db, row.html, 'article', id, req.user!.name);
-      db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
+      db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by, text_at, text_by, run_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by, row.text_at, row.text_by, row.run_at);
       log(db, req, { action: 'created', title: row.name, record: { type: 'article', id } });
     });
     return reply.code(201).send(present(db, row, false));
@@ -143,7 +149,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   app.get('/api/articles/:id', async (req) => present(db, load(db, params(req).id), true));
 
   app.put('/api/articles/:id', LARGE, async (req) => {
-    const body = parse(articleSchema.partial(), req.body);
+    const body = parse(changeSchema, req.body);
     const row = load(db, params(req).id);
     const next: ArticleRow = {
       ...row,
@@ -155,13 +161,41 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
     };
     // Whether the client sees it in the portal stays up to Atlas, also for a copy.
     if (next.name !== row.name || next.folder !== row.folder || next.html !== row.html) refuseCopy(db, 'article', row.id);
+    if (body.rev !== undefined && body.rev !== row.rev && (next.name !== row.name || next.html !== row.html)) throw conflict(`${row.text_by || 'Somebody'} changed this article while you were writing`);
     tx(db, () => {
+      // Before the pictures are sorted out: those of the version this makes have to stay.
+      const began = changeText(db, row, next, req.user!.name, body.auto);
+      Object.assign(next, { rev: row.rev, text_at: row.text_at, text_by: row.text_by, run_at: row.run_at });
       if (body.html !== undefined) next.html = keepInlineImages(db, next.html, 'article', row.id, req.user!.name);
       db.prepare('UPDATE articles SET name = ?, folder = ?, html = ?, "public" = ?, updated_at = ? WHERE id = ?')
         .run(next.name, next.folder, next.html, next.public, next.updated_at, next.id);
-      log(db, req, { action: 'updated', title: next.name, record: { type: 'article', id: next.id }, companyId: next.company_id });
+      if (began || !body.auto) log(db, req, { action: 'updated', title: next.name, record: { type: 'article', id: next.id }, companyId: next.company_id });
     });
     return present(db, next, true);
+  });
+
+  /* ---------- earlier versions ---------- */
+
+  app.get('/api/articles/:id/versions', async (req) => ({ items: all<VersionRow>(db, 'SELECT id, name, saved_at, saved_by FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, rowid DESC', load(db, params(req).id).id).map((v) => ({ id: v.id, name: v.name, at: v.saved_at, by: v.saved_by })) }));
+  app.get('/api/articles/:id/versions/:vid', async (req) => {
+    const v = one<VersionRow>(db, 'SELECT * FROM article_versions WHERE id = ? AND article_id = ?', (req.params as { vid: string }).vid, load(db, params(req).id).id);
+    if (!v) throw ApiError.notFound('Version');
+    return { id: v.id, name: v.name, html: v.html, at: v.saved_at, by: v.saved_by };
+  });
+
+  /* ---------- while somebody writes ---------- */
+
+  const writing = presence();
+  app.post('/api/articles/:id/editing', async (req) => {
+    const b = parse(z.object({ tab: z.string().min(1).max(60), done: z.boolean().default(false) }), req.body), row = load(db, params(req).id);
+    return { rev: row.rev, by: row.text_by, others: writing(row.id, b.tab, req.user!, b.done) };
+  });
+  /** A picture on its way into the text. One that never gets there goes with a later save. */
+  app.post('/api/articles/:id/pictures', async (req, reply) => {
+    const row = load(db, params(req).id); refuseCopy(db, 'article', row.id);
+    if (typeof (req.body as Readable | null)?.pipe !== 'function') throw ApiError.badRequest('Send the picture itself, as application/octet-stream');
+    const f = await storeUpload(db, req.body as Readable, { kind: 'inline', record_type: 'article', record_id: row.id, name: query(req).name || 'picture', created_by: req.user!.name }, true);
+    return reply.code(201).send({ url: `/api/files/${f.id}` });
   });
 
   app.post('/api/articles/:id/archive', async (req) => {
@@ -231,10 +265,10 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
     const html = a.html.replace(/\/api\/files\/(file_[\w-]+)/g, (_m, id: string) => `/api/public/article/file?token=${token}&id=${id}`);
     return reply.header('Cache-Control', 'no-store').send({ name: a.name, html, updated: a.updated_at });
   });
-  /** Only pictures that belong to the shared article. */
+  /** Only pictures the shared article shows now, not those of its earlier versions. */
   app.get('/api/public/article/file', async (req, reply) => {
-    const { token, id } = query(req), f = one<FileRow>(db, "SELECT * FROM files WHERE id = ? AND record_type = 'article' AND record_id = ? AND kind = 'inline'", id ?? '', shared(token).id);
-    if (!f) throw ApiError.notFound('File');
+    const { token, id } = query(req), a = shared(token), f = one<FileRow>(db, "SELECT * FROM files WHERE id = ? AND record_type = 'article' AND record_id = ? AND kind = 'inline'", id ?? '', a.id);
+    if (!f || !a.html.includes(`/api/files/${f.id}`)) throw ApiError.notFound('File');
     return reply.headers({ ...fileHeaders(f), 'Cache-Control': 'private, max-age=300' }).send(openFile(db, f));
   });
 };

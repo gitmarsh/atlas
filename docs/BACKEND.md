@@ -590,6 +590,10 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Formatted texts**: `assets/editor.js` writes them, `assets/clean.js` cleans them when pasted, saved and shown. Pictures arrive as `data:` addresses
   and become files (`keepInlineImages`); pictures a text no longer shows are deleted. Asset fields of type `rich` keep the formatting in `html`
   and the words in `value`.
+- **Writing an article** (migration 150): `assets/app-write.js` is the page, `assets/page-editor.js` the editor on ProseMirror (built from `vendor/prosemirror/`),
+  `assets/page-text.js` what a text is made of. A part of a text that the editor cannot hold without a loss stays as it is, closed. `PUT /api/articles/:id` with `rev`
+  answers 409 with the stored article when somebody else saved in between; `assets/merge.js` then puts both together, part by part. `auto: true` is a save while typing:
+  `article_versions` then keeps one version for a stretch of writing, not one for each save. `POST /api/articles/:id/editing` says who else has it open.
 - **Public articles**: `POST/DELETE /api/articles/:id/share`, read at `/article.html#<token>`. The switch *Sharing outside Atlas* turns them off, too.
 - **Branding**: `PUT/DELETE /api/admin/branding/{header,signin,favicon,css}`, served without a session. `/?safe` opens Atlas without the stylesheet.
 
