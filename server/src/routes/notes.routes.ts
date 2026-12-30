@@ -51,7 +51,7 @@ const routes = (app: FastifyInstance, ctx: RequestContext) => {
     const n = open(parse(tokenSchema, req.body).token), text = decryptSecret(n.body);
     run(db, "UPDATE secure_notes SET opened_at = COALESCE(opened_at, ?), body = CASE WHEN once = 1 THEN '' ELSE body END WHERE id = ?", nowIso(), n.id);
     logActivity(db, { actorName: 'Someone with the link', action: 'opened a secure note', title: n.title });
-    return { name: n.title, text };
+    return { text }; // the name is only for the sender
   }));
 };
 

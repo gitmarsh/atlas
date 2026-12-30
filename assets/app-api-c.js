@@ -70,9 +70,9 @@
     var goes = (A.db.passwordsGoTo || {})[cid], targets = n ? (A.db.passwordTargets || []).filter(function (t) { return t.company === cid; }) : [], key = function (t) { return JSON.stringify([t.integrationId, t.kind, t.id]); };
     A.modal({ again: n && !done, title: n ? 'New Password' : 'Edit ' + p.name, submit: n ? 'Create' : 'Save',
       body: (targets.length ? A.field('Save in', 'target', key(targets[0]), { type: 'select', options: targets.map(function (t) { return [key(t), t.label]; }).concat([['', 'Atlas only']]) }) : '') + A.field('Name', 'name', p.name, { required: true }) + A.field('Username', 'username', sent.username || p.username) +
-        A.pw.generator(p.hasPassword ? 'Leave blank to keep the current one' : 'Not set yet', sent.password) + A.pw.otpField(p, sent.otp) +
+        A.pw.generator(p.hasPassword ? 'Unchanged if left blank' : 'Not set yet', sent.password) + A.pw.otpField(p, sent.otp) +
         A.field('URL', 'url', sent.url || p.url) +
-        folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' + (p.synced.clients > 1 ? W(' <strong>It is one login for ' + p.synced.clients + ' clients, and changes for all of them.</strong>') : '') : 'The password is encrypted on the server and only shown through the eye icon on the record.') + '</p>' + (!n && !p.synced && goes ? '<label class="check"><input type="checkbox" name="atlasOnly"' + (p.atlasOnly ? ' checked' : '') + '> Keep it only in Atlas, do not send it to Bitwarden</label>' : ''),
+        folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' + (p.synced.clients > 1 ? W(' <strong>It is one login for ' + p.synced.clients + ' clients, and changes for all of them.</strong>') : '') : 'The password is encrypted on the server. On the record it stays hidden until somebody shows or copies it.') + '</p>' + (!n && !p.synced && goes ? '<label class="check"><input type="checkbox" name="atlasOnly"' + (p.atlasOnly ? ' checked' : '') + '> Keep it only in Atlas, do not send it to Bitwarden</label>' : ''),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim(), assetId: d.assetId || null };
@@ -114,7 +114,7 @@
     var n = !v; v = v || {};
     A.modal({ title: n ? 'New Vault Entry' : 'Edit ' + v.name, submit: n ? 'Create' : 'Save',
       body: A.field('Name', 'name', v.name, { required: true }) + A.field('Username', 'username', v.username) +
-        '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password"' + (v.hasPassword ? ' placeholder="Leave blank to keep the current one"' : '') + '></label>' +
+        '<label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password"' + (v.hasPassword ? ' placeholder="Unchanged if left blank"' : '') + '></label>' +
         A.field('URL', 'url', v.url) + A.folders.field(A.db.vault, v.folder) + A.field('Notes', 'notes', v.notes, { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
@@ -135,19 +135,13 @@
   }
   function deleteRecord(type, id) { var i = A.info(type, id); if (i) A.askDelete(type, [id], parentHash(type, i.rec)); }
   function archiveArticles(ids, archived) {
-    Api.try(Promise.all(ids.map(function (id) { return Api.post('/api/articles/' + encodeURIComponent(id) + '/archive', { archived: archived }); })), ids.length + (archived ? ' archived' : ' restored'))
-      .then(function (rows) {
-        if (!rows) return;
-        rows.forEach(function (r) { upsert('articles', articleRow(r)); });
-        Object.keys(A.tableState).forEach(function (k) { var st = A.tableState[k]; ids.forEach(function (id) { delete st.sel[id]; }); });
-        A.render();
-      });
+    Api.many(ids, function (id) { return Api.post('/api/articles/' + encodeURIComponent(id) + '/archive', { archived: archived }).then(function (r) { upsert('articles', articleRow(r)); }); },
+      archived ? 'archived' : 'restored', { undo: archived ? function (done) { archiveArticles(done, false); } : null }).then(function (ok) { A.untick(ok); A.render(); });
   }
   function deleteVault(ids) {
-    Api.try(Promise.all(ids.map(function (id) { return Api.del('/api/vault/' + encodeURIComponent(id)); })), ids.length + ' deleted').then(function (ok) {
-      if (!ok) return;
-      ids.forEach(function (id) { drop('vault', id); });
-      A.tstate('vault').sel = {}; A.render();
+    Api.many(ids, function (id) { return Api.del('/api/vault/' + encodeURIComponent(id)); }, 'deleted').then(function (ok) {
+      ok.forEach(function (id) { drop('vault', id); });
+      A.untick(ok); A.render();
     });
   }
 

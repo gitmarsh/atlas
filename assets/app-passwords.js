@@ -48,7 +48,7 @@
   ['input', 'change'].forEach(function (t) { document.addEventListener(t, function (e) { if (e.target.closest && e.target.closest('#pw-gen')) regenerate(); }); });
 
   P.otpField = function (p, value) {
-    return '<label class="field"><span>One-time password key</span><input type="text" name="otp" class="mono" autocomplete="off" spellcheck="false" placeholder="' + (p.hasOtp ? 'Leave blank to keep the current one' : 'The setup key or otpauth:// address, optional') + '" value="' + esc(value || '') + '"></label>' +
+    return '<label class="field"><span>One-time password key</span><input type="text" name="otp" class="mono" autocomplete="off" spellcheck="false" placeholder="' + (p.hasOtp ? 'Unchanged if left blank' : 'The setup key or otpauth:// address, optional') + '" value="' + esc(value || '') + '"></label>' +
       (p.hasOtp ? '<label class="check"><input type="checkbox" name="otpRemove">Remove the one-time password</label>' : '');
   };
 

@@ -40,7 +40,7 @@
     if (f.type === 'phone') return input('tel');
     if (f.type === 'asset') return wrap(f.label, select('name="' + name + '"', A.assetOptions(cid), v));
     if (f.type === 'secret' && !A.canUsePasswords(cid)) return wrap(f.label, '<input type="text" disabled value="' + (row && row.has ? '••••••••' : '') + '">') + '<p class="small muted" style="margin:-8px 0 16px">Only people with access to this client’s passwords can see or change it.</p>';
-    if (f.type === 'secret') return wrap(f.label, '<input type="password" name="' + name + '" autocomplete="new-password" placeholder="' + (row && row.has ? 'Leave blank to keep the current one' : '') + '">') + (row && row.has ? '<label class="check" style="margin-top:-8px"><input type="checkbox" name="' + name + 'x">Remove ' + esc(f.label) + '</label>' : '');
+    if (f.type === 'secret') return wrap(f.label, '<input type="password" name="' + name + '" autocomplete="new-password" placeholder="' + (row && row.has ? 'Unchanged if left blank' : '') + '">') + (row && row.has ? '<label class="check" style="margin-top:-8px"><input type="checkbox" name="' + name + 'x">Remove ' + esc(f.label) + '</label>' : '');
     return A.field(f.label, name, v);
   };
   /* What to send for it. A secret that was left blank is not sent, so it stays. */

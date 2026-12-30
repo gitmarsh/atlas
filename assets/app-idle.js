@@ -21,12 +21,13 @@
   /* The session is over, here or because it was ended elsewhere. Nothing of the workspace stays on the screen or in
      memory; only a form somebody was filling in waits behind a cover until they are back. */
   A.sessionEnded = function (why) {
+    calm();
     if (!A.signedIn() || document.getElementById('again')) return;
     var keep = (A.modalDirty() || A.unsaved && A.unsaved()) && A.db.user && A.db.user.email, email = keep; warning = false;
     if (!keep) { A.closeModal(); A.setSignedIn(false, true); forget(); A.render(); A.toast(why, true); return; }
     forget(); document.getElementById('app').innerHTML = '';
     var d = document.createElement('dialog'); d.id = 'again'; d.className = 'again';
-    d.innerHTML = '<form class="card"><h2>Sign in again</h2><p class="muted">' + A.esc(why) + ' What you entered is kept.</p><p class="form-alert" role="alert" hidden></p><label class="field"><span>Email</span><input type="email" value="' + A.esc(email) + '" readonly autocomplete="username"></label><label class="field"><span>Password</span><input type="password" name="p" autocomplete="current-password" required autofocus></label><label class="field" hidden><span>Code from your authenticator app</span><input type="text" name="c" inputmode="numeric" autocomplete="one-time-code"></label><div class="btn-group"><button type="submit" class="btn btn--primary">Sign In</button><button type="button" class="btn">Discard and leave</button></div></form>';
+    d.innerHTML = '<form class="card"><h2>Sign in again</h2><p class="muted">' + A.esc(why.replace(/\.?$/, '.')) + ' What you entered is kept.</p><p class="form-alert" role="alert" hidden></p><label class="field"><span>Email</span><input type="email" value="' + A.esc(email) + '" readonly autocomplete="username"></label><label class="field"><span>Password</span><input type="password" name="p" autocomplete="current-password" required autofocus></label><label class="field" hidden><span>Code from your authenticator app</span><input type="text" name="c" inputmode="numeric" autocomplete="one-time-code"></label><div class="btn-group"><button type="submit" class="btn btn--primary">Sign In</button><button type="button" class="btn">Discard and leave</button></div></form>';
     document.body.appendChild(d); d.showModal();
     var f = d.querySelector('form'), say = d.querySelector('.form-alert'), code = f.elements.c.closest('.field');
     d.addEventListener('cancel', function (e) { e.preventDefault(); });
@@ -39,18 +40,25 @@
       }).catch(function (x) { if (x.code === 'otp_required') { code.hidden = false; f.elements.c.focus(); return; } say.textContent = x.message; say.hidden = false; });
     });
   };
-  function end() { A.closeModal(); A.sessionEnded('You were signed out because Atlas was not used for a while'); }
+  /* The question stands in a dialog of its own: a form that is open under it stays as it is. */
+  function ask() {
+    var d = document.createElement('dialog'); d.id = 'idle'; d.className = 'again again--over'; d.setAttribute('aria-labelledby', 'idle-title');
+    d.innerHTML = '<div class="card"><h2 id="idle-title">Still there?</h2><p>You will be signed out in <strong id="idle-left"></strong> seconds.</p><button type="button" class="btn btn--primary">Stay signed in</button></div>';
+    d.querySelector('button').addEventListener('click', stay);
+    d.addEventListener('close', stay); /* Escape is a yes, too */
+    document.body.appendChild(d); d.showModal();
+  }
+  function stay() { if (!warning) return; calm(); last = 0; active(); }
+  function calm() { var d = document.getElementById('idle'); warning = false; if (d) d.remove(); }
+  function end() { A.sessionEnded('You were signed out because Atlas was not used for a while'); }
   A.onIdleStart = function () { last = told = Date.now(); warning = false; try { localStorage.setItem(KEY, String(last)); } catch (e) {} };
   setInterval(function () {
     if (!A.remote || !A.signedIn() || !A.db.settings) return;
     var limit = (A.db.settings.idleMinutes || 10080) * 60000, left = limit - (Date.now() - Math.max(last, read()));
     if (left <= 0) return end();
-    if (left > WARN) { if (warning) { warning = false; A.closeModal(); } return; } /* someone went on in another tab */
-    if (!warning) {
-      warning = true;
-      A.modal({ title: 'Still there?', cancel: 'Stay signed in', body: '<p>You will be signed out in <strong id="idle-left"></strong> seconds.</p>' });
-    }
+    if (left > WARN) { if (warning) calm(); return; } /* someone went on in another tab */
+    if (document.getElementById('again')) return;
+    if (!warning) { warning = true; ask(); }
     var out = document.getElementById('idle-left'); if (out) out.textContent = Math.ceil(left / 1000);
-    else { warning = false; last = 0; active(); } /* the dialog was closed: that is a yes */
   }, 1000);
 })();

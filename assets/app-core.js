@@ -166,7 +166,7 @@
     pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
     play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
-    dockside: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16h10"/>', pip: '<path d="M21 10V6a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h4"/><rect x="12" y="13" width="10" height="7" rx="1.5"/>', grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
+    grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
     logout: '<path d="M10 4H5v16h5"/><path d="M15 8l4 4-4 4M19 12H9"/>',
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
@@ -208,13 +208,13 @@
     var o = { type: type, id: id, rec: r, name: r.name, company: c, companyName: c && type !== 'company' ? c.name : '' };
     if (type === 'company') { o.icon = 'store'; o.href = '#/c/' + id; }
     else if (type === 'asset') { var l = App.layout(r.layout); o.icon = l ? l.icon : 'circle'; o.href = '#/a/' + id; o.kind = l ? l.name : 'Asset'; }
-    else if (type === 'password') { o.icon = 'key'; o.href = '#/passwords/' + id; }
-    else if (type === 'article') { o.icon = 'book'; o.href = '#/kba/' + id; }
-    else if (type === 'process') { o.icon = 'check'; o.href = '#/processes/' + id; }
-    else if (type === 'website') { o.icon = 'globe'; o.href = '#/websites/' + id; }
-    else if (type === 'network') { o.icon = 'network'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
-    else if (type === 'rack') { o.icon = 'rack'; o.href = '#/racks/' + id; }
-    else if (type === 'script') { o.icon = 'code'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
+    else if (type === 'password') { o.icon = 'c:passwords'; o.href = '#/passwords/' + id; }
+    else if (type === 'article') { o.icon = 'c:knowledge-base'; o.href = '#/kba/' + id; }
+    else if (type === 'process') { o.icon = 'c:processes'; o.href = '#/processes/' + id; }
+    else if (type === 'website') { o.icon = 'c:websites'; o.href = '#/websites/' + id; }
+    else if (type === 'network') { o.icon = 'c:networks'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
+    else if (type === 'rack') { o.icon = 'c:racks'; o.href = '#/racks/' + id; }
+    else if (type === 'script') { o.icon = 'c:scripts'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
     else if (type === 'ai') { o.icon = App.aiIcon(r); o.kind = App.aiKind(r); o.href = '#/ai/' + id; if (!c) o.companyName = 'AI library'; }
     return o;
   };
@@ -290,7 +290,7 @@
   };
   /* Above the bar with the bulk actions, wherever that is, above the assistant's question, and beside the cards, or above them on a phone. */
   App.placeToast = function () {
-    var el = document.getElementById('toast'), ask = document.querySelector('.aide:not([hidden]) .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
+    var el = document.getElementById('toast'), ask = document.querySelector('.aide[data-open] .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
     var bar = document.querySelector('.bulkbar') || (under ? ask : null), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
     el.style.left = '';
@@ -446,6 +446,8 @@
      State (query, sort, selection, filters) is kept per table id for the session; hidden columns are saved. */
   var TS = App.tableState = {};
   App.tstate = function (id) { return TS[id] || (TS[id] = { q: '', sort: null, dir: 1, sel: {}, filters: {}, alpha: '', open: false }); };
+  /* What is gone or was dealt with is no longer ticked, in any table. */
+  App.untick = function (ids) { Object.keys(TS).forEach(function (t) { ids.forEach(function (id) { delete TS[t].sel[id]; }); }); };
   App.pager = function (page, pages, T, size, sizes) {
     var go = function (to, text, label, off) { return '<button type="button" data-act="t-goto"' + T + ' data-key="' + to + '"' + (label ? ' aria-label="' + label + '"' : '') + (off ? ' disabled' : '') + (to === page && !label ? ' aria-current="page"' : '') + '>' + text + '</button>'; };
     var first = Math.max(0, Math.min(page - 2, pages - 5)), h = '';
@@ -545,7 +547,7 @@
   App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
 
   /* ---------- search ---------- */
-  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack'], ['script', 'Scripts', 'code'], ['ai', 'AI library', 'sparkle']];
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'c:asset-layouts'], ['password', 'Passwords', 'c:passwords'], ['article', 'Articles', 'c:knowledge-base'], ['process', 'Processes', 'c:processes'], ['website', 'Websites', 'c:websites'], ['network', 'Networks', 'c:networks'], ['rack', 'Racks', 'c:racks'], ['script', 'Scripts', 'c:scripts'], ['ai', 'AI library', 'c:ai']];
   /* Finds a text in the names first, then in everything a record says: fields, notes, addresses, serial numbers. What
      was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
   var plain = {}; /* the words of an article, kept until it changes */

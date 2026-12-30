@@ -13,10 +13,28 @@ describe('static files', () => {
   it('serves the page and its assets', async () => {
     for (const url of ['/', '/index.html', '/share.html', '/article.html', '/portal.html', '/assets/share.js', '/assets/api.js', '/assets/app.css']) expect([url, await status(url)]).toEqual([url, 200]);
   });
-  it('loads every script there is', async () => {
-    const pages = (await app.inject({ url: '/' })).body + (await app.inject({ url: '/share.html' })).body + (await app.inject({ url: '/article.html' })).body + (await app.inject({ url: '/portal.html' })).body;
-    const scripts = readdirSync(new URL('../../assets', import.meta.url)).filter((f) => f.endsWith('.js'));
+  it('loads every script there is', () => {
+    const root = new URL('../../', import.meta.url), pages = ['index', 'share', 'article', 'portal'].map((n) => readFileSync(new URL(`${n}.html`, root), 'utf8')).join('');
+    const scripts = readdirSync(new URL('assets', root)).filter((f) => f.endsWith('.js'));
     expect(scripts.filter((f) => !pages.includes(`src="assets/${f}"`))).toEqual(['data-more.js', 'data.js']); // sample data, only without a server
+  });
+  it('sends the scripts of the app as one file, in their order, under an address that changes with them', async () => {
+    const page = await app.inject({ url: '/' }), source = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    const srcs = [...page.body.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]!), own = [...source.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]!).filter((f) => f !== 'theme.js');
+    expect(srcs.map((s) => s.split('?')[0])).toEqual(['assets/theme.js', 'assets/atlas.js']);
+    const all = await app.inject({ url: `/${srcs[1]}` });
+    expect(all.body).toBe(own.map((f) => readFileSync(new URL(`../../assets/${f}`, import.meta.url), 'utf8')).join('\n;\n'));
+    expect(() => new Function(all.body)).not.toThrow();
+    expect(all.headers['cache-control']).toContain('immutable');
+    expect((await app.inject({ url: '/assets/atlas.js?v=000000000000' })).headers['cache-control']).toBe('no-cache');
+  });
+  it('lets a browser keep what cannot change, and ask about the rest', async () => {
+    const cache = async (url: string) => String((await app.inject({ url })).headers['cache-control']);
+    for (const url of ['/', '/article.html', '/portal.html', '/assets/app.css']) expect([url, await cache(url)]).toEqual([url, 'no-cache']);
+    expect(await cache('/share.html')).toBe('no-store');
+    expect(await cache('/assets/brand/favicon.svg')).toContain('max-age=86400');
+    for (const page of ['/', '/share.html', '/article.html', '/portal.html']) for (const [, url] of (await app.inject({ url: page })).body.matchAll(/(?:src|href)="(assets\/[^"]+\.(?:js|css)[^"]*)"/g)) expect([url, await cache(`/${url}`)]).toEqual([url, 'public, max-age=31536000, immutable']);
+    expect(String((await app.inject({ url: '/assets/none.js' })).headers['cache-control'])).not.toContain('immutable');
   });
   it('has a file for every colour icon, and none too many', () => {
     const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
@@ -36,7 +54,7 @@ describe('static files', () => {
 
   it('has every picture and font its styles ask for', () => {
     const dir = new URL('../../assets/', import.meta.url);
-    for (const f of ['app.css', 'login.css']) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/url\("(brand\/[^"]+)"\)/g)) expect([m[1], existsSync(new URL(m[1]!, dir))]).toEqual([m[1], true]);
+    for (const f of ['app.css', 'login.css', 'share.css']) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/url\("(brand\/[^"]+)"\)/g)) expect([m[1], existsSync(new URL(m[1]!, dir))]).toEqual([m[1], true]);
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);

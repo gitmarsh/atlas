@@ -56,4 +56,18 @@
       function (e) { if (!e.ended && !App.showErrors(e)) App.toast(Api.words(e), true); return null; });
   };
 
+  /* The same request for many records, one after another. One that fails does not stop the rest, and the message says how many
+     were done and why the others were not. Gives back the ids that were done. `o.all`: what to say when all were; `o.undo` gets those ids. */
+  Api.many = function (ids, call, done, o) {
+    var ok = [], bad = null; o = o || {};
+    return ids.reduce(function (before, id) {
+      return before.then(function () { return bad && bad.ended ? null : call(id).then(function () { ok.push(id); }, function (e) { if (!bad || e.ended) bad = e; }); });
+    }, Promise.resolve()).then(function () {
+      var back = o.undo && ok.length ? { undo: function () { o.undo(ok); } } : null;
+      if (!bad) App.toast(o.all || ids.length + ' ' + done, back);
+      else if (!bad.ended && (ok.length || !App.showErrors(bad))) App.toast((ids.length > 1 ? ok.length + ' of ' + ids.length + ' ' + done + '. ' : '') + Api.words(bad), true);
+      return ok;
+    });
+  };
+
 })();

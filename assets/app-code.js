@@ -123,7 +123,7 @@
   function w(s) { return work[s.id] || (work[s.id] = { body: s.body, saved: s.body, was: s.updated, chat: [], busy: false, current: false }); }
   function dirty(id) { return !!work[id] && work[id].body !== work[id].saved; }
   A.unsaved = function () { return Object.keys(work).some(dirty); };
-  window.addEventListener('beforeunload', function (e) { if (A.signedIn() && A.unsaved()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (A.signedIn() && (A.unsaved() || A.modalDirty())) { e.preventDefault(); e.returnValue = ''; } });
   var signed0 = A.setSignedIn;
   A.setSignedIn = function (yes) { if (!yes) { work = {}; texts = {}; coming = {}; node = on = null; } return signed0.apply(this, arguments); };
 

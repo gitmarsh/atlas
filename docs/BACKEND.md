@@ -599,12 +599,17 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   encrypted and the scheduler sends it, six tries over about nine hours. Links need *Address people open Atlas with* (`general.publicUrl`).
 - **Invitations and resets** (`identity/tokens.ts`): single-use links, seven days or one hour, kept as hashes. `/api/auth/forgot` always answers the
   same, at once. A new password ends every session and does not skip two-factor.
+  The invitation has a look of its own (`mail/invitation.ts`). Its pictures (`mail/img/`) travel inside the mail, because a mailbox often cannot reach
+  Atlas. Those with their own sign-in logo get the name of the instance instead of the Atlas logo.
 - **Rules** (`automation/rules.ts`, `/api/admin/rules`): alerts (email, webhook) and workflows (also flag, label, start a process). Every ten seconds
   they read on in the activity log from a stored position, so whatever is logged can set one off; dates, failed connections and leaked passwords are
   looked up each round and remembered in `rule_seen`. What a workflow does itself sets off no other rule.
 - **Monitoring** (`automation/monitor.ts`): sites with `monitor` are asked every five minutes, certificate and DNS every six hours, the domain's expiry
   (RDAP through rdap.org) once a day. Down means two misses in a row. Existing sites are not watched until somebody turns it on.
 - **Secure notes** (`/api/notes`, `/share.html#n.<token>`): encrypted, read once or until a time, then emptied.
+  The name of a note is only for its sender: the link does not give it away.
+- **The page behind a link** (`share.html`, `assets/share.js`, `assets/share.css`): before the arch (who sent it, nothing is used up), through it (what
+  was sent), and cold (used, expired). “Done” takes the secret off the screen.
 
 ## Everyday work (migration 125)
 
@@ -689,7 +694,7 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
-- **Assistant panel** (`app-assistant.js`, moved by `app-dock.js`): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
+- **Assistant** (`app-assistant.js`, with the orb of `app-orb.js` as its face; `orb/` draws it in WebGL and is loaded when the assistant is on): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
   record) with a question; the server adds its name to that question only if the person may see it. The conversation is in memory, and in `sessionStorage` across a reload.
 - **Assistant and mapping** (`assistant/mapping.ts`): administrators' questions also get the tools `mapping` and `propose_mapping`. A proposal is checked like the real thing, returned as
   `proposals`, and applied by the page with a click through the mapping route, so text inside records can never change anything. Not offered through MCP.

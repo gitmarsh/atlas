@@ -34,13 +34,18 @@
       columns: [{ key: 'name', label: 'Name' }, { key: 'kind', label: 'Kind', get: function (m) { var l = m.layout && A.layout(m.layout); return l ? l.name : KIND[m.type]; } }, { key: 'at', label: 'Archived', html: function (m) { return A.date(m.at, true); } },
         { key: 'act', label: '', sort: false, hide: false, html: function (m) { return btn('Restore', 'museum-one', 'data-type="' + m.type + '" data-id="' + esc(m.id) + '"', 'redo'); } }], filters: [{ key: 'kind', label: 'Kind', get: function (m) { return KIND[m.type]; } }] });
   };
-  function archive(items, on, text) { return Api.try(Api.post('/api/records/archive', { items: items, archived: on }), text).then(function (r) { return r && reload(); }); }
+  function archive(items, on, text) {
+    return Api.try(Api.post('/api/records/archive', { items: items, archived: on }), null).then(function (r) {
+      if (!r) return;
+      A.toast(text, on ? { undo: function () { archive(items, false, items.length === 1 ? 'Restored' : items.length + ' restored'); } } : null); return reload();
+    });
+  }
   function refOf(k) { var i = k.indexOf('|'); return { type: k.slice(0, i), id: k.slice(i + 1) }; }
   var bulk0 = A.extraBulk;
   A.extraBulk = function (act, ids) {
     if (!A.remote) return bulk0 && bulk0(act, ids);
     if (act === 'museum-back') { archive(ids.map(refOf), false, ids.length + ' restored'); return; }
-    if (act === 'museum-gone') { A.confirm('Delete for good', 'Delete ' + ids.length + ' archived records? This cannot be undone.', 'Delete', function () { var DEL = { process: 'processes' }; Api.try(ids.reduce(function (p, k) { var r = refOf(k); return p.then(function () { return Api.del('/api/' + (DEL[r.type] || r.type + 's') + '/' + enc(r.id)); }); }, Promise.resolve()), 'Deleted').then(reload); }); return; }
+    if (act === 'museum-gone') { A.confirm('Delete for good', 'Delete ' + ids.length + ' archived records? This cannot be undone.', 'Delete', function () { var DEL = { process: 'processes' }; Api.many(ids, function (k) { var r = refOf(k); return Api.del('/api/' + (DEL[r.type] || r.type + 's') + '/' + enc(r.id)); }, 'deleted').then(function (ok) { A.untick(ok); return reload(); }); }); return; }
     var m = /^archive:(\w+)$/.exec(act); if (m) { archive(ids.map(function (i) { return { type: m[1], id: i }; }), true, ids.length + ' archived'); return; }
     return bulk0 && bulk0(act, ids);
   };
@@ -149,7 +154,7 @@
       columns: [{ key: 'name', label: 'Process', get: function (r) { return progress(r).p.name; }, html: function (r) { return H.link('#/processes/' + r.process + '?run:' + r.id, progress(r).p.name); } }, { key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }, { key: 'who', label: 'Assigned to', get: function (r) { var p = A.find(A.db.people, r.assignee); return p ? p.name : ''; } },
         { key: 'due', label: 'Due', html: function (r) { return r.due ? '<span' + (late(r) ? ' style="color:var(--danger);font-weight:650"' : '') + '>' + A.date(r.due) + '</span>' : '<span class="muted">—</span>'; } }, { key: 'done', label: 'Progress', get: function (r) { var s = progress(r); return s.all ? Math.round(s.done / s.all * 100) : 0; }, html: function (r) { var s = progress(r); return s.done + ' of ' + s.all; } }],
       filters: [{ key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }] });
-    return { nav: '', title: 'My Tasks', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + (all ? 'Open Tasks' : 'My Tasks') + '</h1></div><div class="seg" role="group" aria-label="Whose"><button type="button" data-act="tasks-who" data-key="" aria-pressed="' + !all + '">Mine</button><button type="button" data-act="tasks-who" data-key="1" aria-pressed="' + !!all + '">Everybody’s</button></div></div>' + body + '</div>' };
+    return { nav: '', title: 'My Tasks', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:processes') + '</span><h1>' + (all ? 'Open Tasks' : 'My Tasks') + '</h1></div><div class="seg" role="group" aria-label="Whose"><button type="button" data-act="tasks-who" data-key="" aria-pressed="' + !all + '">Mine</button><button type="button" data-act="tasks-who" data-key="1" aria-pressed="' + !!all + '">Everybody’s</button></div></div>' + body + '</div>' };
   };
   function runForm(p, run) {
     A.modal({ title: run ? 'Plan this run' : 'Start ' + p.name, submit: run ? 'Save' : 'Start', body: select('Assigned to', 'assigneeId', run ? run.assignee || '' : A.db.user.id, people('Nobody')) + '<label class="field"><span>Due (optional)</span><input type="date" name="due" value="' + esc(run && run.due || '') + '"></label>',

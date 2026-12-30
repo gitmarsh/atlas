@@ -31,23 +31,26 @@
   };
 
   /* ================= deleting ================= */
-  function gone(type, ids) {
-    var done = 0;
-    return ids.reduce(function (before, id) { return before.then(function () { return Api.del('/api/' + PATH[type] + '/' + enc(id)).then(function () { done++; }); }); }, Promise.resolve()).then(function () { return done; }, function (e) { e.done = done; throw e; });
-  }
-  /* Nothing leaves the page before the server has said so. */
+  /* Nothing leaves the page before the server has said so. What could not be deleted stays ticked. */
   A.deleteRecords = function (type, ids, back) {
-    var names = ids.map(function (id) { var i = A.info(type, id); return i ? i.name : ''; });
-    Api.try(gone(type, ids).then(function () { return A.loadRemote(); }), ids.length === 1 ? 'Deleted ' + names[0] : ids.length + ' deleted').then(function (ok) {
-      if (!ok) { A.loadRemote().then(function () { A.render(); }); return; }
-      Object.keys(A.tableState).forEach(function (t) { ids.forEach(function (id) { delete A.tableState[t].sel[id]; }); });
-      A.closeModal(); if (back) A.go(back); else A.render();
+    var first = A.info(type, ids[0]);
+    Api.many(ids, function (id) { return Api.del('/api/' + PATH[type] + '/' + enc(id)); }, 'deleted', { all: ids.length === 1 ? 'Deleted ' + (first ? first.name : '') : '' }).then(function (ok) {
+      return A.loadRemote().then(function () {
+        A.untick(ok); if (ok.length) A.closeModal();
+        if (back && ok.length === ids.length) A.go(back); else A.render();
+      });
     });
   };
   var CAN_ARCHIVE = { asset: 1, password: 1, article: 1, process: 1, website: 1, network: 1, rack: 1, script: 1, ai: 1, company: 1 };
-  function archive(type, ids, back) {
-    var ask = type === 'company' ? Api.post('/api/companies/bulk', { ids: ids, archived: true }) : type === 'article' ? Promise.all(ids.map(function (id) { return Api.post('/api/articles/' + enc(id) + '/archive', { archived: true }); })) : Api.post('/api/records/archive', { items: ids.map(function (id) { return { type: type, id: id }; }), archived: true });
-    Api.try(ask.then(function () { return A.loadRemote(); }), many(ids.length, 'record', 'records') + ' archived').then(function (ok) { if (!ok) return; A.closeModal(); if (back) A.go(back); else A.render(); });
+  function archive(type, ids, back, off) {
+    var said = many(ids.length, 'record', 'records') + (off ? ' restored' : ' archived');
+    var ask = type === 'company' ? Api.post('/api/companies/bulk', { ids: ids, archived: !off }) : type === 'article' ? Promise.all(ids.map(function (id) { return Api.post('/api/articles/' + enc(id) + '/archive', { archived: !off }); })) : Api.post('/api/records/archive', { items: ids.map(function (id) { return { type: type, id: id }; }), archived: !off });
+    Api.try(ask.then(function () { return A.loadRemote(); }), null).then(function (ok) {
+      if (!ok) return;
+      A.toast(said, off ? null : { undo: function () { archive(type, ids, '', true); } });
+      if (off) { A.render(); return; }
+      A.closeModal(); if (back) A.go(back); else A.render();
+    });
   }
   /* One dialog for all of it: what goes, what goes with it, and the way that can be undone. */
   A.askDelete = function (type, ids, back) {

@@ -1,6 +1,7 @@
 /* A knowledge-base article behind a public link. The token is in the #fragment, which browsers do not send along. */
 (function () {
   'use strict';
+  if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.setAttribute('data-theme', 'dark');
   var box = document.getElementById('article');
   function node(tag, text, cls) { var n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; }
   function get(url) { return fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error && d.error.message || 'Something went wrong'); return d; }); }); }

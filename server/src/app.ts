@@ -1,11 +1,11 @@
 /* buildApp(): one Fastify instance over one SQLite file.
    Routes are auto-discovered: every src/routes/*.routes.ts exports `default (app, ctx)`, registered
    in file-name order. Each slice owns its own files; nobody edits this file to add a route. */
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -59,13 +59,32 @@ const WEEK_MINUTES = 7 * 24 * 60;
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'routes');
 
-/** Changes whenever the page or one of its scripts and styles does, so an open tab can tell that it is out of date. */
-let version = '';
-function pageVersion(web: string): string {
-  if (version) return version;
-  const sum = createHash('sha256').update(readFileSync(join(web, 'index.html')));
-  for (const f of readdirSync(join(web, 'assets')).filter((n) => /\.(js|css)$/.test(n)).sort()) sum.update(f).update(readFileSync(join(web, 'assets', f)));
-  return (version = sum.digest('hex').slice(0, 12));
+/** The pages as they are sent. Each names its scripts and styles with the version in the address, so a browser keeps
+ *  them for good and still never runs an old one; the scripts of the app itself travel as a single file. */
+interface Site { version: string; pages: Map<string, { html: string; etag: string }>; bundle: string }
+let site: Site | null = null, stamp = '', looked = 0;
+function readSite(web: string): Site {
+  // Read again when a file has changed, which is looked at once a second at most.
+  if (site && Date.now() - looked < 1000) return site;
+  looked = Date.now();
+  const assets = join(web, 'assets'), names = ['index.html', 'share.html', 'article.html', 'portal.html'];
+  const files = ['', 'orb/'].flatMap((d) => readdirSync(join(assets, d)).filter((n) => /\.(js|css)$/.test(n)).map((n) => d + n)).sort();
+  const now = [...names.map((n) => join(web, n)), ...files.map((f) => join(assets, f))].map((f) => { const { size, mtimeMs } = statSync(f); return `${f} ${size} ${mtimeMs}`; }).join('\n');
+  if (site && now === stamp) return site;
+  const sources = new Map(names.map((n) => [n, readFileSync(join(web, n), 'utf8')]));
+  const sum = createHash('sha256');
+  for (const [n, html] of sources) sum.update(n).update(html);
+  for (const f of files) sum.update(f).update(readFileSync(join(assets, f)));
+  const version = sum.digest('hex').slice(0, 12), script = /[ \t]*<script src="assets\/([^"]+)"><\/script>\n?/g;
+  const own = [...sources.get('index.html')!.matchAll(script)].map((m) => m[1]!).filter((f) => f !== 'theme.js');
+  const bundle = own.map((f) => readFileSync(join(assets, f), 'utf8')).join('\n;\n');
+  const pages = new Map([...sources].map(([n, source]) => {
+    const one = n !== 'index.html' ? source : source.replace(script, (tag, f: string) => (f === 'theme.js' ? tag : f === own[0] ? '  <script src="assets/atlas.js"></script>\n' : ''));
+    const html = one.replace(/(src|href)="(assets\/[^"?]+\.(?:js|css))"/g, `$1="$2?v=${version}"`);
+    return ['/' + n, { html, etag: `"${createHash('sha256').update(html).digest('hex').slice(0, 20)}"` }] as const;
+  }));
+  stamp = now;
+  return (site = { version, pages, bundle });
 }
 
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
@@ -79,13 +98,27 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
   await app.register(cookie);
   if (opts.serveStatic !== false) {
     // Only the page and its assets: the repository root also holds the database and the server's source.
-    const web = WEB;
-    await app.register(fastifyStatic, { root: join(web, 'assets'), prefix: '/assets/', index: false, redirect: false });
-    app.get('/', (_req, reply) => reply.sendFile('index.html', web));
-    app.get('/index.html', (_req, reply) => reply.sendFile('index.html', web));
-    app.get('/article.html', (_req, reply) => reply.header('Referrer-Policy', 'no-referrer').sendFile('article.html', web));
-    app.get('/portal.html', (_req, reply) => reply.sendFile('portal.html', web));
-    app.get('/share.html', (_req, reply) => reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').sendFile('share.html', web));
+    /* An address that names the current version may be kept for good. Pictures and fonts have none: a day, then the old one
+       is shown while the browser looks for a new one. */
+    const forGood = 'public, max-age=31536000, immutable';
+    const keep = (url: string, file: string) => /\.(js|css)$/.test(file) ? (/[?&]v=([0-9a-f]+)/.exec(url)?.[1] === readSite(WEB).version ? forGood : 'no-cache') : 'public, max-age=86400, stale-while-revalidate=604800';
+    await app.register(fastifyStatic, { root: join(WEB, 'assets'), prefix: '/assets/', index: false, redirect: false, cacheControl: false });
+    app.addHook('onSend', async (req, reply) => {
+      const file = req.url.split('?')[0]!;
+      if (file.startsWith('/assets/') && [200, 206, 304].includes(reply.statusCode)) reply.header('Cache-Control', keep(req.url, file));
+    });
+    app.get('/assets/atlas.js', (_req, reply) => reply.type('text/javascript; charset=utf-8').send(readSite(WEB).bundle));
+    const page = (name: string) => (req: FastifyRequest, reply: FastifyReply) => {
+      const { html, etag } = readSite(WEB).pages.get(name)!;
+      // A private link must leave nothing behind in the browser.
+      if (name === '/share.html') return reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').type('text/html; charset=utf-8').send(html);
+      if (name === '/article.html') reply.header('Referrer-Policy', 'no-referrer');
+      reply.header('Cache-Control', 'no-cache').header('ETag', etag);
+      if (String(req.headers['if-none-match'] ?? '').includes(etag)) return reply.code(304).send();
+      return reply.type('text/html; charset=utf-8').send(html);
+    };
+    app.get('/', page('/index.html'));
+    for (const name of ['/index.html', '/article.html', '/portal.html', '/share.html']) app.get(name, page(name));
   }
 
   if (opts.seed !== false) await seedDatabase(db, opts.seed !== 'base');
@@ -97,7 +130,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     reply.header('X-Content-Type-Options', 'nosniff');
     if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'same-origin');
     // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
-    if (opts.serveStatic !== false && (req.url.startsWith('/api/') || PAGES.has(req.url.split('?')[0]!))) reply.header('X-Atlas-Version', pageVersion(WEB));
+    if (opts.serveStatic !== false && (req.url.startsWith('/api/') || PAGES.has(req.url.split('?')[0]!))) reply.header('X-Atlas-Version', readSite(WEB).version);
     if (!PAGES.has(req.url.split('?')[0]!)) return;
     const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);

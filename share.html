@@ -7,13 +7,17 @@
   <title>Secure link - Atlas</title>
   <link rel="icon" type="image/svg+xml" href="assets/brand/favicon.svg">
   <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
+  <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/share.css">
 </head>
 <body>
-  <main class="share"><div class="share__card card">
-    <img src="assets/brand/img/atlas-logo-light.webp" width="188" height="80" alt="Atlas by Ariat Systems">
-    <div id="share" aria-live="polite"><p>Loading…</p></div>
-  </div></main>
+  <div class="gate" id="gate">
+    <div class="gate__arch" aria-hidden="true"></div>
+    <header class="gate__top"><span id="brand"></span><button type="button" class="tool-btn" id="mode"></button></header>
+    <main class="gate__main" id="share"><div class="gate__words"><p>Loading…</p></div></main>
+    <div class="sr-only" id="said" role="status"></div>
+  </div>
   <script src="assets/share.js"></script>
 </body>
 </html>
