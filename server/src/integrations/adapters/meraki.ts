@@ -12,7 +12,7 @@ import { collect } from './paging.js';
 
 const PAGE = 1000;
 const get = (ctx: ConnectContext, path: string, query?: Record<string, number | string | undefined>) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(ctx.credentials.apiKey ?? ''), query }).catch((e: unknown) => {
-  if (e instanceof ConnectError && e.status === 403 && /\bIP\b|subnet/i.test(e.message)) throw new ConnectError(`${e.message} Allow the public address of the server Atlas runs on in Meraki, under Organization › Settings`, 403);
+  if (e instanceof ConnectError && e.status === 403 && /\bIP\b|subnet/i.test(e.message)) throw new ConnectError(`${e.message} Allow the public address of the server Atlas runs on in Meraki, under Organization › Settings, or send Atlas through a proxy that is allowed (ATLAS_PROXY)`, 403);
   throw e;
 });
 /** Lists go on after the last `id` seen. */

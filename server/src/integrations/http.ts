@@ -1,4 +1,5 @@
 /* Small JSON fetch helper: timeout, retries when a provider is busy, clear errors. Adapters never call fetch directly. */
+import { send } from './proxy.js';
 import { ConnectError } from './types.js';
 
 export interface FetchOptions {
@@ -35,7 +36,7 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
   const method = opts.method ?? (body ? 'POST' : 'GET');
   let res: Response;
   for (let attempt = 1; ; attempt++) {
-    const failed = await fetch(target, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) }).then((r) => { res = r; return null; }, (e: Error) => e);
+    const failed = await send(target, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? 15000) }).then((r) => { res = r; return null; }, (e: Error) => e);
     const busy = !failed && RETRY_STATUS.has(res!.status);
     if (!failed && !busy) break;
     // Reads may be repeated; a rate limit was not acted on, so that may be repeated for any method.

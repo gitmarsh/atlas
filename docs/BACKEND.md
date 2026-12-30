@@ -601,7 +601,12 @@ Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) an
 ### Settings from the environment
 
 `PORT`, `ATLAS_HOST` (127.0.0.1), `ATLAS_DB_PATH`, `ATLAS_SECRET` (required), `ATLAS_DEMO`, `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
-`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`.
+`ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`, `ATLAS_PROXY`, `ATLAS_PROXY_HOSTS`.
+
+**A provider that accepts only known addresses** (Meraki can limit an organization to them): let Atlas go out through a server that is
+allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PROXY=socks5://127.0.0.1:1080` uses it, and
+`ATLAS_PROXY_HOSTS=meraki.com` limits it to these hosts and their subdomains (without it: every integration). It covers what goes through
+`integrations/http.ts` (`proxy.ts`). When the proxy is down, the sync fails and says so; Atlas never goes around it.
 
 ## Size of the interface
 

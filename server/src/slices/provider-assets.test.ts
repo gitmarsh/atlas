@@ -59,7 +59,7 @@ it('Meraki: devices land in the layout of their kind, and one organization is ma
 const refused = (status: number, ...errors: string[]) => new Response(JSON.stringify({ errors }), { status });
 it('Meraki: says why it was refused, and where to allow the address of the server', async () => {
   answers({ '/api/v1/organizations': refused(403, 'Your client IP address is not within an approved subnet for organization.') });
-  const { id } = await call('POST', '/api/admin/integrations', { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' }), why = /^Provider answered 403: Your client IP address is not within an approved subnet for organization\. Allow the public address .* in Meraki, under Organization › Settings$/;
+  const { id } = await call('POST', '/api/admin/integrations', { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' }), why = /^Provider answered 403: Your client IP address is not within an approved subnet for organization\. Allow the public address .* in Meraki, under Organization › Settings, or send Atlas through a proxy that is allowed \(ATLAS_PROXY\)$/;
   expect((await call('POST', `/api/admin/integrations/${id}/test`, {})).message).toMatch(why);
   expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).runs[0]).toMatchObject({ status: 'error', error: expect.stringMatching(why) });
 });
