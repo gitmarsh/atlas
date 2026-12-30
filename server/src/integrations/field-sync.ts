@@ -33,7 +33,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
     return v ?? blank(fields);
   };
   const meet = async (id: string, source: string, template: string, recordId: string, values: Values, l?: DocLink, isNew = false) => {
-    const mine = readDoc(db, w.layouts, 'asset', recordId); if (!mine || mine.archived) return;
+    const mine = readDoc(db, w.layouts, { record_type: 'asset', record_id: recordId, kind: 'fields', template_id: '' }); if (!mine || mine.archived) return;
     const r: Remote = { kind: 'fields', id, source, template, name: '', revision: '', archived: false, values }, link = l ?? newLink(row, r, recordId, mine.company);
     const d = judge(w, link, r, mine);
     if (l && !l.problem && !l.clash && !d.take.length && !d.send.length && !d.clash.length && !d.agree.length && !d.unread.length) { if (l.source_id !== source || l.company_id !== mine.company || l.resting) saveLink(db, { ...l, source_id: source, company_id: mine.company, resting: 0 }); return; }
@@ -51,7 +51,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
       const id = `node:${d.external_id}`, l = links.get(id), source = got.devices.get(d.external_id); seen.add(id);
       if (!source) continue; // not listed any more; the device sync decides about the asset
       const client = clientOf(source);
-      if (!client || (l ? l.record_id !== d.asset_id : one(db, "SELECT 1 AS x FROM doc_links WHERE record_type = 'asset' AND record_id = ?", d.asset_id))) { if (l) seen.delete(id); continue; }
+      if (!client || (l ? l.record_id !== d.asset_id : one(db, "SELECT 1 AS x FROM doc_links WHERE record_type = 'asset' AND kind = 'fields' AND record_id = ?", d.asset_id))) { if (l) seen.delete(id); continue; }
       // The device went to another client and its asset did not (yet): the values of one are not for the other.
       if (client !== d.company_id) { n.apart++; if (l) saveLink(db, { ...l, problem: `This device belongs to another client in ${p.name}` }); continue; }
       const values = await valuesOf(id, source, forDevices, l); if (!values) continue;
@@ -70,7 +70,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
     if (l) { move(w, l, client); await meet(id, x.source, x.scope, l.record_id, values, l); continue; }
     if (mode === 'in' && Object.values(values).every((v) => v === '')) continue;
     const home = records.get(id);
-    if (home?.client === client && !one(db, "SELECT 1 AS x FROM doc_links WHERE record_type = 'asset' AND record_id = ?", home.asset)) { tx(db, () => w.layouts.adopt(home.layout, got.fields.location)); await meet(id, x.source, x.scope, home.asset, values); continue; }
+    if (home?.client === client && !one(db, "SELECT 1 AS x FROM doc_links WHERE record_type = 'asset' AND kind = 'fields' AND record_id = ?", home.asset)) { tx(db, () => w.layouts.adopt(home.layout, got.fields.location)); await meet(id, x.source, x.scope, home.asset, values); continue; }
     const made = tx(db, () => {
       w.layouts.ensure({ id: x.scope, ...KINDS[x.scope], fields: got.fields[x.scope] });
       return createDoc(db, w.layouts, 'document', client, x.name || KINDS[x.scope].name, x.scope, row.name);

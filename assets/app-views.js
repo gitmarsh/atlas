@@ -236,7 +236,7 @@
       { key: 'ai', name: 'AI', icon: 'glo:ai', href: base + '/ai', count: n(db.ai || []) },
       { key: 'expirations', name: 'Expirations', icon: 'glo:expirations', href: base + '/expirations' }
     ].filter(function (x) { return !off(x.key) && (A.remote || (x.key !== 'scripts' && x.key !== 'ai')); });
-    var used = {}, hidden = 0; db.assets.forEach(function (a) { if (a.company === cid) used[a.layout] = (used[a.layout] || 0) + 1; });
+    var used = {}, hidden = 0; db.assets.forEach(function (a) { if (a.company === cid) used[a.layout] = (used[a.layout] || 0) + 1; }); used['network-devices'] = assetsIn('network-devices', cid).length;
     var item = function (o) { o.current = o.key === cur; return sideItem(o); };
     var groups = A.layoutGroups().map(function (gr) {
       var list = gr[1].filter(function (l) { var on = all || used[l.id] || cur === 'l:' + l.id; if (!on) hidden++; return on; });
@@ -259,7 +259,7 @@
     var db = A.db, cnt = { passwords: db.passwords.length, networks: db.networks.length, racks: db.racks.length, websites: db.websites.length, scripts: (db.scripts || []).length };
     var none = A.remote && db.passwordAccess !== 'all' && !db.passwordAccess.length, mk = function (x) { var shut = none && x[0] === 'passwords'; return sideItem({ name: x[1], icon: x[2], href: '#/global/' + x[0], locked: shut, count: shut ? null : cnt[x[0]], current: cur === x[0] }); };
     return '<aside class="sidebar" aria-label="Global navigation"><nav>' + sideGroup('g-core', 'Core', said(GLOBAL_CORE).map(mk)) + sideGroup('g-tools', 'Documentation Tools', said(built(GLOBAL_TOOLS)).map(mk)) +
-      A.layoutGroups().map(function (gr) { return sideGroup('g-' + slug(gr[0]), gr[0], gr[1].map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: db.assets.filter(function (a) { return a.layout === l.id; }).length, current: cur === 'l:' + l.id }); })); }).join('') + '</nav></aside>';
+      A.layoutGroups().map(function (gr) { return sideGroup('g-' + slug(gr[0]), gr[0], gr[1].map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: assetsIn(l.id).length, current: cur === 'l:' + l.id }); })); }).join('') + '</nav></aside>';
   }
   /* Pages without anything behind them on the server. */
   var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
@@ -397,15 +397,21 @@
         A.remote ? { key: 'actions', label: '', sort: false, hide: false, html: function (p) { return A.copyButtons(p); } } : null
       ].filter(Boolean), global) });
   }
+  /* “Network Devices” shows all network equipment in one list; each record stays in the list of its kind too. */
+  var GEAR = ['network-devices', 'firewalls', 'switches', 'wireless', 'cellular-backup'], ALSO = { 'IP address': ['IP Address', 'Management IP Address/URL', 'Management IP Address', 'Management IP'], Model: ['Make/Model'], Location: ['Meraki network'] };
+  function assetsIn(id, cid) { return A.db.assets.filter(function (a) { return (cid === undefined || a.company === cid) && (a.layout === id || id === 'network-devices' && GEAR.indexOf(a.layout) >= 0); }); }
   function assetsTable(id, layout, rows, global, cid) {
-    var fv = function (a, label) { for (var i = 0; i < a.fields.length; i++) if (a.fields[i].l === label) return a.fields[i]; return null; }, text = function (a, label, sort) { var r = fv(a, label); return r ? (A.remote ? A.fieldText(r, sort) : r.v) : ''; };
+    var all = layout.id === 'network-devices', kind = function (a) { return (A.layout(a.layout) || { name: '' }).name; };
+    if (all) layout = Object.assign({}, layout, { cols: ['Model', 'IP address', 'Location'] });
+    var fv = function (a, label) { var r = field1(a, label); if (all && !(r && r.v)) (ALSO[label] || []).some(function (x) { var y = field1(a, x); if (y && y.v) r = y; return y && y.v; }); return r; }, field1 = function (a, label) { for (var i = 0; i < a.fields.length; i++) if (a.fields[i].l === label) return a.fields[i]; return null; }, text = function (a, label, sort) { var r = fv(a, label); return r ? (A.remote ? A.fieldText(r, sort) : r.v) : ''; };
     var cols = [{ key: 'name', label: 'Name', html: function (a) { return link('#/a/' + a.id, a.name); } }];
+    if (all) cols.push({ key: 'kind', label: 'Kind', get: kind });
     (layout.cols || []).forEach(function (label, i) { cols.push({ key: 'f' + i, label: label, clip: true, get: function (a) { return text(a, label, true); }, html: function (a) { return esc(text(a, label)) || '<span class="muted">—</span>'; } }); });
     cols.push(flagCol('asset'),
       { key: 'created', label: 'Created', low: 1, get: function (a) { return a.created; }, html: function (a) { return A.date(a.created, true); } },
       { key: 'updated', label: 'Last Updated', low: 2, get: function (a) { return a.updated; }, html: function (a) { return A.date(a.updated, true); } });
     return A.table({ id: id, rows: rows, empty: layout.desc ? layout.desc + '.' : 'Nothing here yet', add: cid ? btn('New ' + (A.singular ? A.singular(layout) : layout.name), 'new-asset', 'data-company="' + cid + '" data-layout="' + layout.id + '"', 'plus') : '', rowId: function (a) { return a.id; }, columns: withClient(cols, global), bulk: (A.remote ? [{ label: 'QR labels', act: 'labels' }, { label: 'Archive', act: 'archive:asset' }] : []).concat([{ label: 'Delete', act: 'del:asset' }]),
-      filters: clientFilter(global).concat((layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return text(a, label); } }; }), labelFilter('asset')) });
+      filters: clientFilter(global).concat(all ? [{ key: 'kind', label: 'Kind', get: kind }] : [], (layout.cols || []).map(function (label, i) { return { key: 'f' + i, label: label, get: function (a) { return text(a, label); } }; }), labelFilter('asset')) });
   }
   function articlesTable(id, rows, global, cid) {
     return A.table({ id: id, rows: rows, empty: 'How-tos, checklists and decisions that are not about a single device.', add: cid == null ? '' : btn('New Article', 'new-article', 'data-company="' + cid + '"', 'plus'), rowId: function (a) { return a.id; }, filters: clientFilter(global).concat(labelFilter('article')), bulk: [{ label: 'Archive', act: 'archive-articles' }, { label: 'Delete', act: 'del:article' }],
@@ -510,8 +516,8 @@
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
       title = l.name; cur = 'l:' + l.id;
-      main = listHead(base.concat([[title]]), l.icon, title, l.desc, demoBtn('Export', 'Exporting a list', 'file') + serverBtn('Export', 'exp-list', C + ' data-layout="' + l.id + '"', 'download') + (A.isAdmin() ? '<a class="btn" href="#/admin/asset-layouts">' + icon('gear', 'icon--sm') + 'Manage Asset Layout</a>' : '') + btn('New', 'new-asset', C + ' data-layout="' + l.id + '"', 'plus', 'btn--primary')) +
-        assetsTable('as-' + cid + '-' + l.id, l, db.assets.filter(function (a) { return a.company === cid && a.layout === l.id; }));
+      main = listHead(base.concat([[title]]), l.icon, title, l.desc, (l.id === 'network-devices' ? '' : demoBtn('Export', 'Exporting a list', 'file') + serverBtn('Export', 'exp-list', C + ' data-layout="' + l.id + '"', 'download')) + (A.isAdmin() ? '<a class="btn" href="#/admin/asset-layouts">' + icon('gear', 'icon--sm') + 'Manage Asset Layout</a>' : '') + btn('New', 'new-asset', C + ' data-layout="' + l.id + '"', 'plus', 'btn--primary')) +
+        assetsTable('as-' + cid + '-' + l.id, l, assetsIn(l.id, cid));
     } else return notFound('Page');
     return { nav: 'c', title: title + ' · ' + c.name, html: shell(clientSidebar(c, cur), main) };
   };
@@ -626,7 +632,7 @@
         A.layoutGroups().map(function (gr) { return '<h2 class="section-title">' + esc(gr[0]) + '</h2>' + linkCards('#/global/l/', gr[1].map(function (l) { return [l.id, l.name, l.icon, l.desc]; })); }).join('');
     } else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
-      title = l.name; cur = 'l:' + l.id; main = listHead(base.concat([[title]]), l.icon, title, l.desc) + assetsTable('g-as-' + l.id, l, db.assets.filter(function (a) { return a.layout === l.id; }), true);
+      title = l.name; cur = 'l:' + l.id; main = listHead(base.concat([[title]]), l.icon, title, l.desc) + assetsTable('g-as-' + l.id, l, assetsIn(l.id), true);
     } else {
       var m = find(said(GLOBAL_CORE)) || find(said(built(GLOBAL_TOOLS))); if (!m) return notFound('Page');
       title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3], key === 'websites' ? serverBtn('Find websites', 'web-find', '', 'search') : '');

@@ -1,95 +1,280 @@
-/* The Atlas side of a synced document: an article, or an asset of the layout made for a template. */
+/* The Atlas side of a synced document: an article, or an asset where its template belongs (doc-mapping.ts). */
 import { all, newId, nowIso, one, run, type DB } from '../db.js';
 import { coerceFieldValue, type FieldType, type LayoutField } from '../lib/asset-fields.js';
 import { keepInlineImages } from '../lib/files.js';
 import { layoutFields } from '../routes/asset-layouts.routes.js';
 import { patchFields, type FieldRow } from '../routes/assets.routes.js';
-import type { DocKind, DocRecord } from './doc-links.js';
+import { logActivity, removeRecordMeta } from '../records.js';
 import { decryptSecret } from '../slices/crypto.js';
-import { isSecret, type Values } from './doc-merge.js';
+import type { DocKind, DocLink, DocRecord } from './doc-links.js';
+import { looksSecret, pairFields, suggest, wishFor, type Wish } from './doc-mapping.js';
+import { hash, isSecret, type Base, type Values } from './doc-merge.js';
 
 export interface TemplateField { key: string; label: string; section: string | null; type: FieldType; /** The provider does not let us write it. */ fixed: boolean }
 export interface Template { id: string; name: string; description: string; fields: TemplateField[] }
-export interface LocalDoc { id: string; type: DocRecord; name: string; company: string | null; archived: boolean; changedAt: string; values: Values; templateId?: string }
+export interface LocalDoc { id: string; type: DocRecord; name: string; company: string | null; archived: boolean; changedAt: string; values: Values; templateId?: string; /** Name of a value -> field here. */ fields?: Record<string, string> }
 
 /** The section custom fields of devices stand in. */
 export const CUSTOM = 'NinjaOne custom fields';
 const EXPIRES = /expir|renew|\bend(s|ing)?\b|valid until/i;
 
-/** The layouts made for templates. New fields of a template are added; one an admin removed stays removed. */
+/** Which layout the documents of each template go to, and which field is which. New fields of a template are added; one an
+    admin removed stays removed. When the place changes, the records go along with everything on them. */
+interface Placed { layoutId: string; /** "p:…" is ordinary text there and encrypted here; '' stays there. */ fields: Record<string, string>; own: boolean; device: boolean; chosen: string; made: string[]; plain: string[] }
+const isTemplate = (id: string) => /^\d+$/.test(id);
+const SECTION = 'NinjaOne documentation';
+const parsedFields = (db: DB, layoutId: string) => JSON.parse(one<{ fields: string }>(db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId)?.fields ?? '[]') as LayoutField[];
+const saveFields = (db: DB, layoutId: string, fields: LayoutField[]) => run(db, 'UPDATE asset_layouts SET fields = ?, updated_at = ? WHERE id = ?', JSON.stringify(fields), nowIso(), layoutId);
+const raw = (key: string) => key.replace(/^p:/, 'f:');
+
 export class DocLayouts {
-  private byTemplate = new Map<string, { layoutId: string; fields: Record<string, string> }>();
+  private byTemplate = new Map<string, Placed>();
+  /** Templates as this run knows them, passwords marked. */
+  private seen = new Map<string, Template>();
   /** `secrets`: whether passwords are part of what is compared and copied. */
   constructor(private db: DB, private integrationId: string, readonly secrets = false) {
-    for (const r of all<{ template_id: string; layout_id: string; fields: string }>(db, 'SELECT template_id, layout_id, fields FROM doc_layouts WHERE integration_id = ?', integrationId)) this.byTemplate.set(r.template_id, { layoutId: r.layout_id, fields: JSON.parse(r.fields) as Record<string, string> });
+    for (const r of all<{ template_id: string; layout_id: string; fields: string; own: number; device: number; chosen: string; made: string; plain: string }>(db, 'SELECT * FROM doc_layouts WHERE integration_id = ?', integrationId))
+      this.byTemplate.set(r.template_id, { layoutId: r.layout_id, fields: JSON.parse(r.fields) as Record<string, string>, own: r.own === 1, device: r.device === 1, chosen: r.chosen, made: JSON.parse(r.made) as string[], plain: JSON.parse(r.plain) as string[] });
   }
   of(templateId: string) { return this.byTemplate.get(templateId); }
-  forLayout(layoutId: string) { for (const [templateId, l] of this.byTemplate) if (l.layoutId === layoutId) return { templateId, ...l }; return undefined; }
-
-  ensure(t: Template): void {
-    const { db } = this, now = nowIso(), known = this.byTemplate.get(t.id);
-    const layoutId = known?.layoutId ?? newId('lay'), map = { ...(known?.fields ?? {}) };
-    if (!known) {
-      const taken = one(db, 'SELECT id FROM asset_layouts WHERE LOWER(name) = LOWER(?)', t.name), position = one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts')!.p;
-      run(db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, 'file', ?, ?, '[]', '[]', 'NinjaOne', ?, ?)", layoutId, taken ? `${t.name} (NinjaOne)` : t.name, t.description, position, now, now);
-    }
-    this.add(t.id, layoutId, map, t.fields, false, !known);
+  /** How a record of this layout is read: as the document of a template, or as the custom fields of something. */
+  for(layoutId: string, kind: DocKind, templateId = ''): { templateId: string; fields: Record<string, string>; plain: string[] } | undefined {
+    const ids = kind === 'fields' ? [`node:${layoutId}`, 'organization', 'location'] : [templateId, `${templateId}@${layoutId}`];
+    for (const id of ids) { const l = this.byTemplate.get(id); if (l?.layoutId === layoutId) return { templateId: kind === 'fields' ? id : templateId, ...l }; }
+    return undefined;
   }
+  /** Layouts whose records can become documents, and of which template: its own, or a shared one that only one template goes to. */
+  sendable(): { layoutId: string; templateId: string; own: boolean }[] {
+    const base = [...this.byTemplate].filter(([id]) => isTemplate(id));
+    return base.filter(([, l]) => l.own || (!l.device && base.filter(([, x]) => x.layoutId === l.layoutId).length === 1)).map(([templateId, l]) => ({ layoutId: l.layoutId, templateId, own: l.own }));
+  }
+  /** Names of values that are ordinary text there and encrypted here. */
+  hidden(templateId: string): ReadonlySet<string> { return new Set(Object.keys(this.byTemplate.get(templateId)?.fields ?? {}).filter((k) => k.startsWith('p:')).map(raw)); }
+
+  /** Returns whether documents that were there already moved to a layout others use too. */
+  ensure(t: Template): boolean {
+    const known = this.byTemplate.get(t.id), wish: Wish = isTemplate(t.id) ? wishFor(this.db, this.integrationId, t) : { ...suggest(t.name, []), layoutId: null, fields: null, secret: new Set(), chosen: 'auto' };
+    const fields = t.fields.map((f) => (this.isHidden(t.id, f, wish, known) ? { ...f, key: `p:${f.key.slice(2)}`, type: 'secret' as const } : f));
+    this.seen.set(t.id, { ...t, fields });
+    if (known && known.chosen === wish.chosen) { this.extend(t.id, known, fields); return false; }
+    return this.settle(t, fields, wish, known);
+  }
+  private isHidden(templateId: string, f: TemplateField, wish: Wish, known?: Placed): boolean {
+    if (f.type === 'secret' || !isTemplate(templateId)) return false;
+    if (wish.fields && f.key in wish.fields) return wish.secret.has(f.key);
+    if (known && known.chosen === wish.chosen) { if (`p:${f.key.slice(2)}` in known.fields) return true; if (f.key in known.fields) return false; }
+    return looksSecret(f.label, f.type);
+  }
+  /** Fields a template got later. */
+  private extend(id: string, at: Placed, fields: TemplateField[]): void {
+    const added = fields.filter((f) => !(f.key in at.fields)); if (!added.length) return;
+    this.append(at, added); this.save(id, at);
+  }
+  /** Adds fields to the layout. In one that others use too they stand together, and no label is taken twice. */
+  private append(at: Placed, added: TemplateField[]): void {
+    if (!added.length) return;
+    const fields = parsedFields(this.db, at.layoutId), used = new Set(fields.map((f) => f.label.toLowerCase()));
+    for (const f of added) {
+      let label = f.label; if (!at.own && used.has(label.toLowerCase())) label = `${f.label} (documented)`;
+      for (let n = 2; used.has(label.toLowerCase()); n++) label = `${f.label} ${n}`;
+      used.add(label.toLowerCase());
+      const section = at.own ? f.section : SECTION, field: LayoutField = { id: newId('fld'), label, section, type: f.type, wide: f.type === 'rich' || f.type === 'textarea', expiry: f.type === 'date' && EXPIRES.test(label) };
+      const last = fields.map((x) => x.section).lastIndexOf(section);
+      fields.splice(last < 0 ? fields.length : last + 1, 0, field); at.fields[f.key] = field.id; at.made.push(field.id);
+    }
+    saveFields(this.db, at.layoutId, fields);
+  }
+  private save(id: string, at: Placed): void {
+    run(this.db, `INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields, own, device, chosen, made, plain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (integration_id, template_id) DO UPDATE SET layout_id = excluded.layout_id, fields = excluded.fields, own = excluded.own, device = excluded.device, chosen = excluded.chosen, made = excluded.made, plain = excluded.plain`,
+      this.integrationId, id, at.layoutId, JSON.stringify(at.fields), at.own ? 1 : 0, at.device ? 1 : 0, at.chosen, JSON.stringify(at.made), JSON.stringify(at.plain));
+    this.byTemplate.set(id, at);
+  }
+  /** Removes fields that were only there for a template, unless somebody wrote into them. */
+  private tidy(layoutId: string, ids: string[]): void {
+    const used = new Set([...this.byTemplate.values()].flatMap((l) => Object.values(l.fields)));
+    const gone = new Set(ids.filter((id) => !used.has(id) && !one(this.db, "SELECT 1 AS x FROM asset_fields WHERE field_id = ? AND value <> '' LIMIT 1", id)));
+    if (gone.size) saveFields(this.db, layoutId, parsedFields(this.db, layoutId).filter((f) => !gone.has(f.id)));
+  }
+
+  /** Gives a template its place, or another one. */
+  private settle(t: Template, fields: TemplateField[], wish: Wish, known?: Placed): boolean {
+    const { db } = this, stays = !!known && (wish.layoutId ? known.layoutId === wish.layoutId : known.own), own = !wish.layoutId;
+    if (known?.device) this.unfold(t.id);
+    const layoutId = wish.layoutId ?? (known?.own ? known.layoutId : this.create(t, wish)), records = known ? this.lift(t.id, known) : [];
+    const at: Placed = { layoutId, fields: {}, own, device: wish.device && !own, chosen: wish.chosen, made: stays ? [...known.made] : [], plain: [] };
+    if (stays && own && !at.made.length) at.made = Object.values(known.fields).filter(Boolean); // before 148 nobody wrote that down
+    /* what a person said, what it has already, what has the same name, and new ones for the rest */
+    const here = parsedFields(db, layoutId), has = new Set(here.map((f) => f.id)), rest: TemplateField[] = [];
+    for (const f of fields) {
+      const said = wish.fields?.[raw(f.key)], had = stays ? known.fields[f.key] : undefined;
+      if (said === 'no' || (had !== undefined && !has.has(had) && said === undefined)) at.fields[f.key] = '';
+      else if (said && said !== 'new' && has.has(said)) at.fields[f.key] = said;
+      else if (had && has.has(had) && (said !== 'new' || at.made.includes(had))) at.fields[f.key] = had;
+      else rest.push(f);
+    }
+    // Not on a machine: what stands there was typed by somebody or comes from another sync.
+    const taken = new Set(Object.values(at.fields)), open = rest.filter((f) => wish.fields?.[raw(f.key)] !== 'new');
+    if (!own && !at.device) Object.assign(at.fields, pairFields(open, here.filter((f) => !taken.has(f.id))));
+    if (known) { this.byTemplate.delete(t.id); this.byTemplate.set(t.id, at); this.tidy(known.layoutId, known.own && !stays ? [] : known.made.length ? known.made : stays ? at.made : []); }
+    this.append(at, rest.filter((f) => !(f.key in at.fields)));
+    const types = new Map(parsedFields(db, layoutId).map((f) => [f.id, f.type]));
+    at.plain = fields.filter((f) => f.type !== 'rich' && types.get(at.fields[f.key]!) === 'rich').map((f) => f.key);
+    const left = new Set(parsedFields(db, layoutId).map((f) => f.id)); at.made = at.made.filter((id) => left.has(id));
+    this.save(t.id, at);
+    if (!known) { if (own) this.columns(layoutId); return false; }
+    for (const r of records) this.put(r, t.id, at);
+    if (own) this.rename(t, layoutId, wish);
+    else if (known.own && !one(db, 'SELECT 1 AS x FROM assets WHERE layout_id = ?', known.layoutId)) run(db, 'DELETE FROM asset_layouts WHERE id = ?', known.layoutId);
+    if (!stays && records.length) logActivity(db, { actorName: 'Atlas', action: `moved ${records.length} NinjaOne ${records.length === 1 ? 'document' : 'documents'} to`, title: one<{ name: string }>(db, 'SELECT name FROM asset_layouts WHERE id = ?', layoutId)!.name });
+    return !stays && !own;
+  }
+  private create(t: Template, wish: Wish): string {
+    const { db } = this, now = nowIso(), id = newId('lay'), free = (n: string) => !one(db, 'SELECT id FROM asset_layouts WHERE LOWER(name) = LOWER(?)', n), position = one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts')!.p;
+    run(db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?)", id, free(wish.name) ? wish.name : `${wish.name} (NinjaOne)`, wish.icon, t.description, position, wish.category, now, now);
+    return id;
+  }
+  private columns(layoutId: string): void { run(this.db, 'UPDATE asset_layouts SET list_columns = ? WHERE id = ?', JSON.stringify(parsedFields(this.db, layoutId).filter((f) => !f.wide && f.type !== 'secret').slice(0, 3).map((f) => f.label)), layoutId); }
+  /** A layout of the version before, which stood under “NinjaOne”: a better place, unless an admin gave it one. */
+  private rename(t: Template, layoutId: string, wish: Wish): void {
+    const { db } = this, l = one<{ name: string; category: string; icon: string }>(db, 'SELECT name, category, icon FROM asset_layouts WHERE id = ?', layoutId)!; if (l.category !== 'NinjaOne') return;
+    const free = !one(db, 'SELECT id FROM asset_layouts WHERE LOWER(name) = LOWER(?) AND id <> ?', wish.name, layoutId), first = l.name === t.name || l.name === `${t.name} (NinjaOne)`;
+    run(db, 'UPDATE asset_layouts SET name = ?, category = ?, icon = ?, updated_at = ? WHERE id = ?', first && free ? wish.name : l.name, wish.category, l.icon === 'file' ? wish.icon : l.icon, nowIso(), layoutId);
+  }
+
+  /** Takes the records of a template out of their layout: all of its own, or in a shared one those that came from it. */
+  private lift(templateId: string, from: Placed): Lifted[] {
+    const { db } = this, defs = parsedFields(db, from.layoutId), keyOf = new Map(Object.entries(from.fields).filter(([, id]) => id).map(([k, id]) => [id, k]));
+    const rows = all<{ id: string }>(db, from.own ? 'SELECT id FROM assets WHERE layout_id = ?' : "SELECT a.id FROM assets a JOIN doc_links l ON l.record_type = 'asset' AND l.record_id = a.id WHERE a.layout_id = ? AND l.integration_id = ? AND l.kind = 'document' AND l.guest = 0 AND l.template_id = ?", ...(from.own ? [from.layoutId] : [from.layoutId, this.integrationId, templateId]));
+    return rows.map(({ id }) => {
+      const values = new Map<string, string>(), before: Values = {}, extra: Lifted['extra'] = [];
+      for (const f of all<FieldRow>(db, ROWS, id)) {
+        const def = defs.find((d) => d.id === f.field_id); if (!def || !f.value) continue;
+        const key = keyOf.get(def.id), v = def.type === 'secret' ? decryptSecret(f.value) : key && from.plain.includes(key) ? f.value : f.html ?? f.value;
+        if (key) { values.set(raw(key), v); before[key] = v; } else extra.push({ def, value: v });
+      }
+      run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', id);
+      return { id, values, before, extra };
+    });
+  }
+  /** Puts a record into its new place. What both sides agreed on stays agreed on. */
+  private put(r: Lifted, templateId: string, at: Placed): void {
+    const { db } = this, next = new Map<string, string>();
+    for (const x of r.extra) {
+      const here = parsedFields(db, at.layoutId); let to = here.find((f) => f.id === x.def.id) ?? here.find((f) => f.label.toLowerCase() === x.def.label.toLowerCase() && f.type === x.def.type && !Object.values(at.fields).includes(f.id));
+      if (!to) { to = { ...x.def, id: newId('fld'), label: here.some((f) => f.label.toLowerCase() === x.def.label.toLowerCase()) ? `${x.def.label} (before)` : x.def.label }; saveFields(db, at.layoutId, [...here, to]); }
+      next.set(to.id, x.value);
+    }
+    const layout = layoutFields(db, at.layoutId);
+    for (const [k, id] of Object.entries(at.fields)) {
+      const v = r.values.get(raw(k)), def = v ? layout.fields.find((f) => f.id === id) : undefined; if (!def) continue;
+      try { next.set(id, def.type === 'secret' ? v! : coerceFieldValue(def, v)); } catch { /* it comes again with the document */ }
+    }
+    run(db, 'UPDATE assets SET layout_id = ? WHERE id = ?', at.layoutId, r.id);
+    patchFields(db, r.id, layout, next);
+    const l = one<{ rowid: number; base: string }>(db, "SELECT rowid, base FROM doc_links WHERE integration_id = ? AND record_type = 'asset' AND record_id = ? AND kind = 'document'", this.integrationId, r.id); if (!l) return;
+    const old = JSON.parse(l.base) as Base, now = readDoc(db, this, { record_type: 'asset', record_id: r.id, kind: 'document', template_id: templateId })!, base: Base = {};
+    for (const [k, b] of Object.entries(old)) {
+      const to = k in now.values ? k : [`p:${k.slice(2)}`, raw(k)].find((x) => x in now.values); if (k === 'archived') base[k] = b; if (!to || k === 'archived') continue;
+      base[to] = k !== 'name' && b[0] === hash(r.before[k] ?? '') ? [hash(now.values[to]!), b[1]] : b;
+    }
+    run(db, 'UPDATE doc_links SET base = ? WHERE rowid = ?', JSON.stringify(base), l.rowid);
+  }
+
+  /* ---------- on a machine ---------- */
+
+  /** The fields of a template on a machine, whose layout is another one. They are always fields of their own. */
+  onto(templateId: string, layoutId: string): void {
+    const base = this.byTemplate.get(templateId)!, t = this.seen.get(templateId); if (base.layoutId === layoutId || !t) return;
+    const id = `${templateId}@${layoutId}`, at = this.byTemplate.get(id) ?? { layoutId, fields: {}, own: false, device: true, chosen: base.chosen, made: [], plain: [] };
+    for (const f of t.fields) if (!(f.key in at.fields) && base.fields[f.key] === '') at.fields[f.key] = '';
+    this.extend(id, at, t.fields); if (!this.byTemplate.has(id)) this.save(id, at);
+  }
+  /** Moves a document from its own record to the machine. The copy goes, for nobody added anything to it. */
+  fold(l: DocLink, assetId: string, by: string): void {
+    const { db } = this, mine = readDoc(db, this, l)!, layoutId = one<{ l: string }>(db, 'SELECT layout_id AS l FROM assets WHERE id = ?', assetId)!.l, copy = l.record_id, base = JSON.parse(l.base) as Base;
+    this.onto(l.template_id, layoutId); delete base.name;
+    run(db, "UPDATE doc_links SET record_id = ?, guest = 1, base = ? WHERE integration_id = ? AND kind = 'document' AND external_id = ?", assetId, JSON.stringify(base), l.integration_id, l.external_id);
+    Object.assign(l, { record_id: assetId, guest: 1, base: JSON.stringify(base) });
+    const { name: _, ...values } = mine.values; writeDoc(db, this, l, values, by);
+    removeRecordMeta(db, 'asset', copy);
+    for (const table of ['asset_fields', 'asset_comments']) run(db, `DELETE FROM ${table} WHERE asset_id = ?`, copy);
+    run(db, 'DELETE FROM assets WHERE id = ?', copy);
+  }
+  /** The place of a template changed: its documents leave the machines and are records again. */
+  private unfold(templateId: string): void {
+    const { db } = this, base = this.byTemplate.get(templateId)!;
+    for (const l of all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind = 'document' AND template_id = ? AND guest = 1", this.integrationId, templateId)) {
+      const mine = readDoc(db, this, l); if (!mine) continue;
+      const made = createDoc(db, this, 'document', mine.company, l.name || mine.name, templateId, 'NinjaOne'), { name: _, ...values } = mine.values, to = { ...l, record_id: made.id };
+      writeDoc(db, this, to, values, 'NinjaOne'); writeDoc(db, this, l, Object.fromEntries(Object.keys(values).map((k) => [k, ''])), 'NinjaOne');
+      const b = JSON.parse(l.base) as Base; b.name = [hash(l.name || mine.name), hash(l.name || mine.name)];
+      run(db, "UPDATE doc_links SET record_id = ?, guest = 0, base = ? WHERE integration_id = ? AND kind = 'document' AND external_id = ?", made.id, JSON.stringify(b), l.integration_id, l.external_id);
+    }
+    for (const [id, l] of [...this.byTemplate]) if (id.startsWith(`${templateId}@`)) { this.byTemplate.delete(id); run(db, 'DELETE FROM doc_layouts WHERE integration_id = ? AND template_id = ?', this.integrationId, id); this.tidy(l.layoutId, l.made); }
+    base.device = false;
+  }
+
+  /* ---------- custom fields ---------- */
+
   /** Puts custom fields into a layout that is there already. A field with the same name is used, not doubled. */
   adopt(layoutId: string, fields: TemplateField[]): string {
-    const id = `node:${layoutId}`;
-    this.add(id, layoutId, { ...(this.byTemplate.get(id)?.fields ?? {}) }, fields, true, false);
+    const id = `node:${layoutId}`, known = this.byTemplate.get(id), map = { ...(known?.fields ?? {}) }, added = fields.filter((f) => !(f.key in map));
+    const at: Placed = known ? { ...known, fields: map } : { layoutId, fields: map, own: false, device: false, chosen: 'auto', made: [], plain: [] };
+    if (!added.length) { this.byTemplate.set(id, at); return id; }
+    const here = parsedFields(this.db, layoutId), used = new Set(here.map((f) => f.label.toLowerCase())), theirs = new Set([...this.byTemplate].filter(([k]) => k !== id).flatMap(([, l]) => Object.values(l.fields)));
+    for (const f of added) {
+      const same = !this.isFact(layoutId, f.label) && here.find((x) => x.label.toLowerCase() === f.label.toLowerCase() && (x.type === 'secret') === (f.type === 'secret') && x.type !== 'asset' && !Object.values(map).includes(x.id) && !theirs.has(x.id));
+      if (same) { map[f.key] = same.id; continue; }
+      let label = f.label; for (let n = 2; used.has(label.toLowerCase()); n++) label = `${f.label} ${n}`;
+      used.add(label.toLowerCase());
+      const field: LayoutField = { id: newId('fld'), label, section: f.section, type: f.type, wide: f.type === 'rich' || f.type === 'textarea', expiry: f.type === 'date' && EXPIRES.test(label) }, last = here.map((x) => x.section).lastIndexOf(f.section);
+      here.splice(last < 0 ? here.length : last + 1, 0, field); map[f.key] = field.id;
+    }
+    saveFields(this.db, layoutId, here); this.save(id, at);
     return id;
   }
   /** Whether the device sync itself fills this label. Two that write one field would never agree. */
   private isFact(layoutId: string, label: string): boolean {
-    const own = one<{ fields: string }>(this.db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId)!, at = (JSON.parse(own.fields) as LayoutField[]).find((f) => f.label.toLowerCase() === label.toLowerCase());
+    const at = parsedFields(this.db, layoutId).find((f) => f.label.toLowerCase() === label.toLowerCase());
     return at?.section !== CUSTOM && !!one(this.db, 'SELECT 1 AS x FROM asset_links l, json_each(l.synced) j WHERE l.integration_id = ? AND j.key = ? LIMIT 1', this.integrationId, label.trim().toLowerCase());
   }
-  private add(templateId: string, layoutId: string, map: Record<string, string>, wanted: TemplateField[], adopt: boolean, isNew: boolean): void {
-    const { db } = this, now = nowIso(), added = wanted.filter((f) => !(f.key in map));
-    if (added.length || isNew) {
-      const fields = JSON.parse(one<{ fields: string }>(db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId)!.fields) as LayoutField[], used = new Set(fields.map((f) => f.label.toLowerCase()));
-      for (const f of added) {
-        const same = adopt && !this.isFact(layoutId, f.label) && fields.find((x) => x.label.toLowerCase() === f.label.toLowerCase() && (x.type === 'secret') === (f.type === 'secret') && x.type !== 'asset' && !Object.values(map).includes(x.id));
-        if (same) { map[f.key] = same.id; continue; }
-        let label = f.label; for (let n = 2; used.has(label.toLowerCase()); n++) label = `${f.label} ${n}`;
-        used.add(label.toLowerCase());
-        const field: LayoutField = { id: newId('fld'), label, section: f.section, type: f.type, wide: f.type === 'rich' || f.type === 'textarea', expiry: f.type === 'date' && EXPIRES.test(label) };
-        const at = fields.map((x) => x.section).lastIndexOf(f.section);
-        fields.splice(at < 0 ? fields.length : at + 1, 0, field); map[f.key] = field.id;
-      }
-      const columns = !isNew ? null : JSON.stringify(fields.filter((f) => !f.wide && f.type !== 'secret').slice(0, 3).map((f) => f.label));
-      run(db, 'UPDATE asset_layouts SET fields = ?, list_columns = COALESCE(?, list_columns), updated_at = ? WHERE id = ?', JSON.stringify(fields), columns, now, layoutId);
-      run(db, 'INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields) VALUES (?, ?, ?, ?) ON CONFLICT (integration_id, template_id) DO UPDATE SET fields = excluded.fields', this.integrationId, templateId, layoutId, JSON.stringify(map));
-    }
-    this.byTemplate.set(templateId, { layoutId, fields: map });
-  }
+}
+interface Lifted { id: string; /** By field name there. */ values: Map<string, string>; /** By the key it was compared with. */ before: Values; /** What is Atlas's own. */ extra: { def: LayoutField; value: string }[] }
+
+/** Whether somebody added something to a record that the document does not have. */
+export function hasMore(db: DB, layouts: DocLayouts, l: DocLink): boolean {
+  const id = l.record_id, r = one<{ layout_id: string }>(db, 'SELECT layout_id FROM assets WHERE id = ?', id)!, map = new Set(Object.values(layouts.for(r.layout_id, l.kind, l.template_id)?.fields ?? {}));
+  if (all<{ f: string }>(db, "SELECT field_id AS f FROM asset_fields WHERE asset_id = ? AND value <> '' AND heading IS NULL", id).some((x) => !map.has(x.f))) return true;
+  const by = ['files', 'flags', 'record_labels', 'portal_records', 'gold_standards'].map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE record_type = 'asset' AND record_id = $id)`), at = ['asset_comments', 'passwords', 'ip_addresses', 'rack_units', 'asset_links'].map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE asset_id = $id)`);
+  return (db.prepare(`SELECT ${[...by, ...at, "EXISTS (SELECT 1 FROM relations WHERE (a_type = 'asset' AND a_id = $id) OR (b_type = 'asset' AND b_id = $id))", 'EXISTS (SELECT 1 FROM asset_fields WHERE value = $id)', "EXISTS (SELECT 1 FROM doc_links WHERE record_type = 'asset' AND record_id = $id AND kind = 'fields')"].join(' OR ')} AS x`).get({ $id: id }) as { x: number }).x === 1;
 }
 
 interface ArticleRow { id: string; company_id: string | null; name: string; folder: string; html: string; archived: number; updated_at: string }
 interface AssetRow { id: string; company_id: string | null; layout_id: string; name: string; archived_at: string | null; updated_at: string }
 const article = (r: ArticleRow): LocalDoc => ({ id: r.id, type: 'article', name: r.name, company: r.company_id, archived: r.archived === 1, changedAt: r.updated_at, values: { name: r.name, folder: r.folder, html: r.html } });
 const ROWS = 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position';
-function asset(db: DB, layouts: DocLayouts, r: AssetRow): LocalDoc | null {
-  const l = layouts.forLayout(r.layout_id); if (!l) return null;
-  const rows = new Map(all<FieldRow>(db, ROWS, r.id).map((x) => [x.field_id, x.html ?? x.value])), types = new Map(layoutFields(db, r.layout_id).fields.map((f) => [f.id, f.type]));
+function asset(db: DB, layouts: DocLayouts, r: AssetRow, kind: DocKind, templateId?: string): LocalDoc | null {
+  const l = layouts.for(r.layout_id, kind, templateId); if (!l) return null;
+  const plain = new Set(l.plain.map((k) => l.fields[k])), rows = new Map(all<FieldRow>(db, ROWS, r.id).map((x) => [x.field_id, plain.has(x.field_id ?? '') ? x.value : x.html ?? x.value])), types = new Map(layoutFields(db, r.layout_id).fields.map((f) => [f.id, f.type]));
   // A secret goes only where values are encrypted, whatever an admin made of the field since.
-  const fits = (k: string, id: string) => types.has(id) && (types.get(id) === 'secret') === isSecret(k) && (!isSecret(k) || layouts.secrets);
-  return { id: r.id, type: 'asset', name: r.name, company: r.company_id, archived: r.archived_at !== null, changedAt: r.updated_at, templateId: l.templateId,
+  const fits = (k: string, id: string) => types.has(id) && (types.get(id) === 'secret') === isSecret(k) && (!k.startsWith('s:') || layouts.secrets);
+  return { id: r.id, type: 'asset', name: r.name, company: r.company_id, archived: r.archived_at !== null, changedAt: r.updated_at, templateId: l.templateId, fields: l.fields,
     values: { name: r.name, ...Object.fromEntries(Object.entries(l.fields).filter(([k, id]) => fits(k, id)).map(([k, id]) => [k, isSecret(k) ? decryptSecret(rows.get(id) ?? '') : rows.get(id) ?? ''])) } };
 }
 
-export function readDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string): LocalDoc | null {
-  if (type === 'article') { const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', id); return r ? article(r) : null; }
-  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id);
-  return r ? asset(db, layouts, r) : null;
+/** Where a document stands in Atlas. */
+export type At = Pick<DocLink, 'record_type' | 'record_id' | 'kind' | 'template_id'>;
+export function readDoc(db: DB, layouts: DocLayouts, at: At): LocalDoc | null {
+  if (at.record_type === 'article') { const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', at.record_id); return r ? article(r) : null; }
+  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', at.record_id);
+  return r ? asset(db, layouts, r, at.kind, at.template_id) : null;
 }
-/** What has no twin yet and is not archived. */
+/** What has no twin yet and is not archived. In a layout others use too, nothing that another sync looks after. */
 export function looseDocs(db: DB, layouts: DocLayouts): LocalDoc[] {
   const free = (type: string) => `NOT EXISTS (SELECT 1 FROM doc_links l WHERE l.record_type = '${type}' AND l.record_id = t.id)`;
   return [...all<ArticleRow>(db, `SELECT t.* FROM articles t WHERE t.archived = 0 AND ${free('article')} ORDER BY t.name`).map(article),
-    ...all<AssetRow>(db, `SELECT t.* FROM assets t WHERE t.archived_at IS NULL AND t.layout_id IN (SELECT layout_id FROM doc_layouts WHERE template_id GLOB '[0-9]*') AND ${free('asset')} ORDER BY t.name`).map((r) => asset(db, layouts, r)).filter((d): d is LocalDoc => !!d)];
+    ...layouts.sendable().flatMap((s) => all<AssetRow>(db, `SELECT t.* FROM assets t WHERE t.archived_at IS NULL AND t.layout_id = ? AND ${free('asset')} ${s.own ? '' : 'AND NOT EXISTS (SELECT 1 FROM asset_links k WHERE k.asset_id = t.id)'} ORDER BY t.name`, s.layoutId).map((r) => asset(db, layouts, r, 'document', s.templateId))).filter((d): d is LocalDoc => !!d)];
 }
 
 /** Creates the record for a document of the provider; its values follow with writeDoc. */
@@ -101,15 +286,15 @@ export function createDoc(db: DB, layouts: DocLayouts, kind: DocKind, company: s
   return { type: 'asset', id };
 }
 /** Writes some values. Returns those that do not fit the type an admin gave the field, by key and name. */
-export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string, values: Values, by: string): Map<string, string> {
-  const now = nowIso(), bad = new Map<string, string>();
-  if (type === 'article') {
+export function writeDoc(db: DB, layouts: DocLayouts, at: At, values: Values, by: string): Map<string, string> {
+  const now = nowIso(), bad = new Map<string, string>(), id = at.record_id;
+  if (at.record_type === 'article') {
     const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', id)!;
     const html = values.html === undefined ? r.html : keepInlineImages(db, values.html, 'article', id, by);
     run(db, 'UPDATE articles SET name = ?, folder = ?, html = ?, updated_at = ? WHERE id = ?', values.name || r.name, values.folder ?? r.folder, html, now, id);
     return bad;
   }
-  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.forLayout(r.layout_id)!.fields, next = new Map<string, string>();
+  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.for(r.layout_id, at.kind, at.template_id)!.fields, next = new Map<string, string>();
   for (const [k, v] of Object.entries(values)) {
     const field = layout.fields.find((f) => f.id === map[k]); if (!field || (field.type === 'secret') !== isSecret(k)) continue;
     try { next.set(field.id, isSecret(k) ? v : coerceFieldValue(field, v)); } catch { bad.set(k, field.label); }

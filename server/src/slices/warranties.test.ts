@@ -66,6 +66,6 @@ it('leaves a read-only copy of a provider alone, like the form of the asset does
   await more([{ id: 'end', label: 'Warranty End', type: 'date', expiry: true }]); const id = await make([{ fieldId: 'end', value: '2027-01-01' }]);
   const i = (await post(t, '/api/admin/integrations', { provider: 'ninjaone', name: 'Ninja', credentials: { clientId: 'c', clientSecret: 's' }, schedule: 'manual', config: { docs: 'in' } })).json().id as string;
   t.db.prepare("INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields) VALUES (?, '7', 'computer-assets', ?)").run(i, JSON.stringify({ 'f:ends': 'end' }));
-  t.db.prepare("INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, checked_at) VALUES (?, 'document', '50', '10', ?, 'asset', ?, '2026-01-01')").run(i, C, id);
+  t.db.prepare("INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, checked_at, template_id) VALUES (?, 'document', '50', '10', ?, 'asset', ?, '2026-01-01', '7')").run(i, C, id);
   const r = await set({ ids: [ids[1], id] }); expect([r.status, JSON.stringify(r.body)]).toEqual([409, expect.stringContaining('W-5')]); expect((await cells(id))['Warranty End']).toBe('2027-01-01');
 });

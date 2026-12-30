@@ -567,6 +567,7 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 @media (max-width: 760px) { .statrow:has(.wtile) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wtile .n { font-size: 24px; } }
 /* The parts of a longer dialog. */
 .setup { padding: var(--s4); } .setup + .setup { margin-top: var(--s3); } .setup h3 + p { margin: 2px 0 var(--s3); } .setup .field:last-child { margin-bottom: 0; } .setup .check + p { margin-top: var(--s1); } #docs-fields { margin-top: var(--s3); } #docs-signin { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.maps { margin-top: var(--s3); } .maps__to { display: block; margin: 2px 0 0 1em; color: var(--text-muted); } .maps .field { margin: var(--s3) 0; } .maps .table-wrap { margin-top: var(--s3); } .maps td .input { width: 100%; } .proposal { margin-top: var(--s3); padding: var(--s3); } .proposal ul { margin: var(--s2) 0; padding-left: 18px; list-style: disc; }
 .setup__steps { margin: var(--s2) 0 var(--s3); padding-left: 20px; list-style: disc; } .setup__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--s4); margin-top: var(--s3); }
 /* Two versions of a text next to each other. */
 .versus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin-bottom: var(--s4); } .versus h3 { grid-column: 1 / -1; } .versus h4 { margin-bottom: var(--s1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; }

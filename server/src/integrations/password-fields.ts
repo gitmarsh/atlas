@@ -185,7 +185,7 @@ interface Hit { entity: string; name: string; place: string; label: string | nul
     a script never gets the plain password instead. */
 function assetHit(db: DB, assetId: string, label?: string): Hit[] {
   const l = one<{ integration_id: string; entity: string; place: string; map: string; layout: string; base: string; clash: string; problem: string }>(db, `SELECT l.integration_id, l.base, l.clash, l.problem, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
-    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && rowOf(db, l.integration_id);
+    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id AND d.template_id NOT GLOB '[0-9]*' JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && rowOf(db, l.integration_id);
   const id = l && (JSON.parse(l.layout) as { id: string; label: string }[]).find((f) => f.label === label)?.id, key = l && Object.entries(JSON.parse(l.map) as Record<string, string>).find(([k, v]) => k.startsWith('s:') && v === id)?.[0];
   if (!l || !key || !fieldsMode(row!) || !wantsSecrets(row!)) return [];
   const here = decryptSecret(one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', assetId, id!)?.value ?? '');

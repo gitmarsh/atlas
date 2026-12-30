@@ -70,7 +70,7 @@
           var busy = S.busy[i.id];
           var one = function (ic, text, what, off) { return '<button type="button" class="menu__item' + (what === 'int-del' ? ' menu__item--danger' : '') + '" data-act="' + what + '" ' + ref(i.id) + (off ? ' disabled' : '') + '>' + icon(ic, 'icon--sm') + esc(text) + '</button>'; };
           return '<span class="btn-group">' + act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') + A.menu('int-' + i.id, icon('more', 'icon--sm'), 'class="btn btn--ghost btn--icon" aria-label="More for ' + esc(i.name) + '"',
-            one('edit', 'Edit', 'int-edit') + (i.provider === 'ninjaone' ? one('sync', 'What to sync', 'docs-setup') : '') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
+            one('edit', 'Edit', 'int-edit') + (i.provider === 'ninjaone' ? one('sync', 'What to sync', 'docs-setup') + ((i.config || {}).docs ? one('back', 'Mapping', 'docs-map') : '') : '') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
         } }
       ] });
     var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
@@ -268,8 +268,11 @@
     });
   }
 
+  /* For the assistant, on any page. */
+  A.syncDocs = function (id) { return Api.get(I + '/' + encodeURIComponent(id)).then(function (i) { sync(i, 'docs'); }); };
+
   /* ---------- actions ---------- */
-  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'docs-setup': 1, 'docs-signout': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'docs-setup': 1, 'docs-map': 1, 'docs-signout': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
   function handles(act, el) {
     if (!remote()) return false;
     if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
@@ -297,6 +300,7 @@
       case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;
       case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields, scripts) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields) sync(x); else if (scripts) sync(x, 'scripts'); }); }); break;
       case 'docs-signout': Api.try(Api.del(I + '/' + encodeURIComponent(d('id')) + '/signin'), 'Atlas no longer reads passwords from NinjaOne').then(function (r) { if (r) { A.closeModal(); refreshed(); } }); break;
+      case 'docs-map': i = find(d('id')); if (i) A.docs.mapping(i, function () { sync(i, 'docs'); }); break;
       case 'docs-list': i = find(d('id')); if (i) A.docs.open(i); break;
       case 'int-map-create':
         Array.prototype.forEach.call(document.querySelectorAll('#modal-form select'), function (s) { if (!s.value && s.querySelector('option[value="+"]')) s.value = '+'; });
