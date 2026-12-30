@@ -35,6 +35,8 @@ async function get(ctx: ConnectContext, endpoint: string, query: Record<string, 
     const status = e instanceof ConnectError ? e.status : undefined;
     if (status === 401) throw new ConnectError('CIPP did not accept this API client. Check in CIPP that it is enabled, and that “Save to Azure” was pressed afterwards', status);
     if (status === 403) throw new ConnectError(`The role of this API client in CIPP does not allow ${endpoint}`, status);
+    // Microsoft's own refusal, handed through as a 500 with the answer as text inside of text.
+    if (status === 500 && /forbidden|access.?denied|insufficient privileges/i.test((e as Error).message)) throw new ConnectError(endpoint === 'ListDevices' ? 'Microsoft refused: this tenant has no Intune license, or CIPP lacks the Intune rights there' : `Microsoft refused CIPP the rights for ${endpoint}`, status);
     if (status === 429) throw new ConnectError('CIPP is limiting this API client: too many requests, or its daily amount of data is used up', status);
     throw e;
   }

@@ -2,11 +2,12 @@
    `monitoring` scope. config.baseUrl picks the region.
 
    devices   organizations become mappable sources, devices become assets (ninjaone-devices.ts, ../asset-sync.ts)
-   software  the software inventory, kept as raw objects */
-import type { DB } from '../../db.js';
+   software  what is installed on the devices that are assets here. NinjaOne lists it for every device of the MSP, easily
+             a hundred times as much, so the rest is not kept */
+import { all, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
 import { fetchJson, joinUrl, rows } from '../http.js';
-import { contextFor, type IntegrationRow } from '../runner.js';
+import { contextFor, storeObjects, type IntegrationRow } from '../runner.js';
 import { ConnectError, type Adapter, type ConnectContext } from '../types.js';
 import { isAsset, STATUS, toDevice, day, nameOf, type Antivirus, type Context, type NinjaDevice } from './ninjaone-devices.js';
 import { bearer, clientCredentialsToken, forgetToken } from './oauth.js';
@@ -121,6 +122,13 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }
 
+async function syncSoftware(db: DB, row: IntegrationRow) {
+  const mine = new Map(all<{ id: string; company: string }>(db, 'SELECT l.external_id AS id, a.company_id AS company FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL', row.id).map((l) => [l.id, l.company]));
+  const found = mine.size ? await ninja.pull(contextFor(row), 'software') : [];
+  const kept = found.filter((o) => mine.has(String(o.data.deviceId))).map((o) => ({ ...o, companyId: mine.get(String(o.data.deviceId))! }));
+  return { fetched: found.length, upserted: storeObjects(db, row.id, 'software', kept), note: mine.size ? null : 'no device belongs to a client yet' };
+}
+
 const ninja: Adapter = {
   async test(ctx) {
     await get(ctx, '/v2/organizations', { pageSize: 1 });
@@ -129,6 +137,6 @@ const ninja: Adapter = {
   async pull(ctx) {
     return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
   },
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : null),
 };
 export default ninja;

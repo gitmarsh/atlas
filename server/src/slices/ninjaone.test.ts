@@ -21,7 +21,7 @@ const phone = (): Rec => ({ id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', d
 const wap = (): Rec => ({ id: 4, organizationId: 10, nodeClass: 'NMS_WAP', displayName: 'AP-Lobby', ipAddresses: ['10.0.0.20'], macAddresses: ['AA:BB:CC:00:00:04'] });
 
 describe('ninjaone devices', () => {
-  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number };
+  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[] };
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
   const sync = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'devices' })).body.runs[0];
   const map = (o: object = { companyId: 'exampleco' }) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: null, ...o }] });
@@ -56,6 +56,7 @@ describe('ninjaone devices', () => {
         case '/v2/queries/antivirus-status': return json({ results: [{ deviceId: 1, productName: 'SentinelOne', version: '23.4', productState: 'ON', definitionStatus: 'UP_TO_DATE' }] });
         case '/v2/device-custom-fields': return json([{ name: 'assetTag', label: 'Asset tag', type: 'TEXT' }, { name: 'tier', label: 'Tier', type: 'DROPDOWN', content: { values: [{ id: 'guid-1', name: 'Gold' }] } }, { name: 'localAdmin', label: 'Local admin', type: 'TEXT_ENCRYPTED' }]);
         case '/v2/queries/custom-fields': return json({ results: [{ deviceId: 1, fields: { assetTag: 'A-0042', tier: 'guid-1', localAdmin: 'SECRET' } }] });
+        case '/v2/queries/software': return json({ results: api.software });
         default: return json({ message: 'nope' }, 404);
       }
     });
@@ -209,6 +210,20 @@ describe('ninjaone devices', () => {
     expect(api.tokens).toBe(2);
     api.fail = { '/v2/devices-detailed': [503, 503, 503, 503] };
     expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('503') });
+  });
+
+  it('keeps the software of devices that are assets, and nothing of the others', async () => {
+    const run = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'software' })).body.runs[0], stored = () => t.db.prepare('SELECT external_id AS e, company_id AS c FROM integration_objects ORDER BY external_id').all().map((r) => Object.values(r as Rec).join(' '));
+    api.software = [{ deviceId: 1, name: 'Zoom', version: '6' }, { deviceId: 1, name: 'Chrome', version: '1' }, { deviceId: 7, name: 'Zoom', version: '6' }, { deviceId: 999, name: 'Zoom' }];
+    await sync(); api.calls = [];
+    expect(await run()).toMatchObject({ status: 'ok', fetched: 0, upserted: 0, note: 'no device belongs to a client yet' });
+    expect(api.calls.some((u) => u.pathname === '/v2/queries/software')).toBe(false);
+    await map(); await sync();
+    expect(await run()).toMatchObject({ status: 'ok', fetched: 4, upserted: 2, note: null });
+    expect(stored()).toEqual(['1:Chrome:1 exampleco', '1:Zoom:6 exampleco']);
+    api.software = [{ deviceId: 1, name: 'Chrome', version: '2' }];
+    await run();
+    expect(stored()).toEqual(['1:Chrome:2 exampleco']);
   });
 
   it('pages through large tenants', async () => {

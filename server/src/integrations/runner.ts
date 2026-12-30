@@ -1,8 +1,8 @@
 /* Connects a stored integration to its adapter and stores what it pulls. */
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { PROVIDERS, providerByCode } from './providers.js';
-import { ConnectError, type ConnectContext } from './types.js';
-import type { DB } from '../db.js';
+import { ConnectError, type ConnectContext, type PulledObject } from './types.js';
+import { newId, nowIso, run, tx, type DB } from '../db.js';
 
 export interface IntegrationRow {
   id: string;
@@ -94,6 +94,23 @@ export function integrationJson(db: DB, row: IntegrationRow): Record<string, unk
     objects,
     createdAt: row.created_at,
   };
+}
+
+/** Keeps what one sync brought, and drops what the provider no longer has. */
+export function storeObjects(db: DB, integrationId: string, kind: string, objects: (PulledObject & { companyId?: string | null })[]): number {
+  const seen = nowIso();
+  return tx(db, () => {
+    run(db, 'DELETE FROM integration_objects WHERE integration_id = ? AND kind = ? AND external_id NOT IN (SELECT value FROM json_each(?))', integrationId, kind, JSON.stringify(objects.map((o) => o.externalId)));
+    let n = 0;
+    for (const o of objects) {
+      n += run(db,
+        `INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`,
+        newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen);
+    }
+    return n;
+  });
 }
 
 export function runJson(r: Record<string, unknown>): Record<string, unknown> {

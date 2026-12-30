@@ -103,6 +103,15 @@ it('asks live when the collection is missing or old', async () => {
   expect(seen.filter((s) => s.path === 'ListDBCache')).toHaveLength(1);
 });
 
+it('says in plain words that Microsoft refused the devices', async () => {
+  const { id } = await ready(); delete cipp.db['example.com'].ManagedDevices;
+  refuse = (path) => (path === 'ListDevices' ? new Response(JSON.stringify('{"ErrorCode":"Forbidden","Message":"{\\r\\n  \\"_version\\": 3}"}'), { status: 500 }) : undefined);
+  const run = await sync(id);
+  expect(run).toMatchObject({ status: 'ok', note: expect.stringContaining('devices unavailable for ExampleCo (Microsoft refused: this tenant has no Intune license, or CIPP lacks the Intune rights there)') });
+  expect(run.note).not.toContain('_version');
+  expect(await named('Ada Lovelace')).toBeTruthy();
+});
+
 it('follows changes, marks what is gone, and leaves a tenant alone that does not answer', async () => {
   const { id } = await ready(); await map(id, { [T2]: 'exampleco' }); await sync(id);
   expect(await named('Bob')).toBeTruthy();
