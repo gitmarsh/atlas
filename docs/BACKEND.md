@@ -227,7 +227,13 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   import nothing. A connection scoped to one client imports everything into it.
 - **One way** (the default): Bitwarden is right. A sync adds, updates and removes copies, and synced records answer 409 to
   everything but a new parent asset or folder. An empty answer from Bitwarden fails the run instead of removing copies.
-  Items with master password re-prompt are skipped, as are non-login items. Custom fields and attachments are not copied.
+  Items with master password re-prompt are skipped, as are non-login items. Custom fields, SSH keys and attachments are not copied;
+  the run counts the first two.
+- **What the account cannot read stays**: the CLI answers `null` for a hidden password, the same as for none, so `null` never blanks
+  anything and the run names those logins. An edit made in Atlas is still sent; CLI 2026.4 to 2026.7 would empty the hidden password then
+  and is refused. Archived logins have a list of their own (`--archived`). A login missing from the lists is asked for by its id before its
+  copy goes. A place (`password_links.places`, migration 147) with five logins or more that loses over half of them at once keeps their
+  copies (`held`) until they come back or somebody takes the client away from it: an access rule looks just like a delete.
 - **Both ways** (`config.push`): `password-merge.ts` compares both sides with what they last agreed on (`password_links.base`,
   encrypted), field by field: name, username, password, address, notes and the one-time key. Changed on one side: the other
   follows. Changed on both: the record says so and `POST /api/passwords/:id/clash {keep: 'atlas' | 'bitwarden'}` settles it. A
@@ -241,6 +247,7 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   sides already have are joined by name and username; where they differ, somebody decides.
 - **Preview**: `POST /api/admin/integrations/:id/preview` works out the next sync for real and takes it back. It answers with names
   only. The page shows it before a connection starts to work both ways.
+- **CLI version**: "Test the connection" tells it, and warns from four months on; Bitwarden supports the current version and the two before.
 - **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
 
@@ -379,15 +386,28 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
 
 `adapters/tempstick.ts` documents temperature and humidity sensors in the layout *Sensors*. It only reads.
 
-- **Setup**: an API key (Account, Developers), read only, with the areas Sensors, Alerts and Account. Without the last two the
+- **Setup**: an API key (Account, Developers), read only, with the areas Sensors, Alerts, Contacts and Account. Without the last three the
   sensors still arrive; the run says what is missing, and temperatures show in both units.
 - **Mapping**: an account is a list of sensors, so each sensor is mapped to a client. One whose name contains the name of a client is
   suggested for it. A connection scoped to one client takes all of them.
 - **State** compares the last reading with the account's alert rules. An offline sensor only says since when. Readings, battery and
   signal change without touching "last updated".
+- **Alerts**: "Alerts when" gives the hours and ways of each rule, and the limits that a first generation sensor keeps itself. "Who is alerted"
+  needs the area Contacts and marks who never accepted the invitation. Weekdays are counted from Sunday = 0, which their documentation
+  does not say. The week's alerts are read page by page, 2,000 at most.
 - Their errors come with HTTP 200, temperatures are Celsius (shown in the unit of the account), times UTC (shown in the time zone of
   Atlas, else of the account). One request per mapped sensor and run for the last 24 hours; a key may ask each address 60 times in
   six minutes.
+
+### Pax8
+
+`adapters/pax8.ts` makes a license of each subscription. The credentials can also place orders (Pax8 has none that only read); Atlas only reads.
+
+- **Dates**: "Renewal Date" is the end of the commitment, "Ends on" the end date that Pax8 sets for a cancellation or a trial. Cancelled and
+  converted subscriptions have neither and say so in "Pax8 status". New ones are not imported when they are on their way out.
+- **Vendor, SKU and commitment rules** (change window, renews automatically, cancellation terms) take up to two requests per product of a
+  mapped client, asked anew in each run. Without an answer the rest still arrives.
+- "Client price" is what the client pays. What the partner pays is dropped when it is read, because the client portal can show licenses.
 
 ### Assets several connections know
 
