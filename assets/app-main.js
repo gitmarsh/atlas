@@ -67,7 +67,7 @@
       UI.mobileNav = false; UI.search.q = ''; UI.search.idx = -1;
     }
     A.openSky(p[0] === 'login');
-    var view = dispatch(p);
+    var view = A.framed(dispatch(p), p);
     if (A.beforeRender) A.beforeRender();
     var ae = document.activeElement; if (ae && ae.closest && ae.closest('#aide')) ae = null; /* the assistant is not drawn anew */
     var fid = ae && ae.id, pos = null, key = A.focusKey(ae);
@@ -168,7 +168,6 @@
     t.innerHTML = String(html || '').replace(/<\/(p|li|h[1-6]|tr|div)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, '');
     return t.value.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
-  function toHtml(text) { return String(text || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>'; }).join(''); }
   var HINT = '<p class="note">Saved in this browser only. Use “Reset demo data” in the account menu to start over.</p>';
 
   /* ---------- create / edit forms ---------- */
@@ -226,20 +225,7 @@
         A.log(n ? 'created' : 'updated', p.name, { type: 'password', id: p.id, company: p.company }); A.save();
       } });
   }
-  function articleForm(a, cid) {
-    var n = !a, before = n ? '' : toText(a.html); a = a || { folder: '' };
-    A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Title', 'name', a.name, { required: true }) + A.field('Folder', 'folder', a.folder) + A.field('Content', 'body', before, { type: 'textarea' }) +
-        '<p class="note">Plain text only here; blank lines start a new paragraph. Editing the content replaces the original formatting.</p>',
-      onSubmit: function (d) {
-        if (!d.name.trim()) return false;
-        if (n) { a = { id: A.uid('kb'), company: cid || '', created: A.now(), public: false, archived: false, html: '' }; A.db.articles.push(a); }
-        a.name = d.name.trim(); a.folder = d.folder.trim(); a.updated = A.now();
-        if (n || d.body.trim() !== before) a.html = toHtml(d.body);
-        A.log(n ? 'created' : 'updated', a.name, { type: 'article', id: a.id, company: a.company }); A.save();
-        if (n) { navigated = true; location.hash = '#/kba/' + a.id; }
-      } });
-  }
+  function articleHint() { A.toast('Articles are written on their own page, which needs the server.'); }
   function websiteForm(cid) {
     if (A.remote && A.apiD) return A.apiD.form('website', null, cid);
     A.modal({ title: 'New Website', submit: 'Create', body: A.field('URL', 'name', 'https://', { required: true }) + A.field('Notes', 'notes', '', { type: 'textarea' }) + HINT,
@@ -286,7 +272,7 @@
   function favorite(type, id) { var on = A.toggleFav(type, id); A.toast(on ? 'Added to favorites' : 'Removed from favorites'); A.render(); }
   function shortcuts() {
     var row = function (k, t) { return '<div class="fields__row fields__row--full" style="grid-template-columns:140px 1fr;padding:8px 0"><dt>' + k + '</dt><dd>' + t + '</dd></div>'; };
-    A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
+    A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search, or the field above the menu where there is one') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
       row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + (A.remote ? row('<span class="kbd">SHIFT</span> <span class="kbd">C</span>', 'Copy the password of the open record') : '') + (A.db.assistant ? row('<span class="kbd">SHIFT</span> <span class="kbd">A</span>', 'Open or close the assistant') : '') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
   }
   function bulk(tableId, act) {
@@ -329,7 +315,7 @@
       case 'modal-back': if (e.target === el) A.leaveModal(); break;
       case 'modal-close': A.leaveModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
-      case 'theme': db.prefs.theme = A.dark() ? 'light' : 'dark'; A.save(); A.render(); break;
+      case 'theme': A.spread(el, function () { db.prefs.theme = A.dark() ? 'light' : 'dark'; A.save(); A.render(); }); break;
       case 'compact': db.prefs.compact = !db.prefs.compact; A.save(); A.render(); break;
       case 'signout': remember(''); A.hideToast(); A.setSignedIn(false); if (A.forget) A.forget(); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;
@@ -357,12 +343,12 @@
       case 'rec-del': closeMenus(); deleteRecord(d('type'), d('id')); break;
       case 'rec-edit':
         var i = A.info(d('type'), d('id')); if (!i) break;
-        if (i.type === 'company') clientForm(i.rec); else if (i.type === 'asset') assetForm(i.rec); else if (i.type === 'password') passwordForm(i.rec); else if (i.type === 'article') articleForm(i.rec);
+        if (i.type === 'company') clientForm(i.rec); else if (i.type === 'asset') assetForm(i.rec); else if (i.type === 'password') passwordForm(i.rec); else if (i.type === 'article') articleHint();
         break;
       case 'new-client': clientForm(null); break;
       case 'new-asset': e.preventDefault(); assetForm(null, d('layout'), d('company')); break;
       case 'new-password': e.preventDefault(); passwordForm(null, d('company')); break;
-      case 'new-article': e.preventDefault(); articleForm(null, d('company')); break;
+      case 'new-article': e.preventDefault(); articleHint(); break;
       case 'new-website': e.preventDefault(); websiteForm(d('company')); break;
       case 'new-vault': vaultForm(); break;
       case 'comment-add':
@@ -424,6 +410,7 @@
     var bad = el.getAttribute('aria-invalid') && el.closest('form'); if (bad) A.clearErrors(el.closest('.field') || bad);
     if (act === 'menu-filter') { narrow(el); return; }
     if (act === 'cat-find') { sift(el.value); return; }
+    if (act === 'side-find') { A.sideFind(el.value); return; }
     if (act === 't-search') { A.tstate(el.getAttribute('data-table')).q = el.value; A.render(); }
     else if (act === 'adv-q') { UI.adv.q = el.value; UI.adv.picked = false; A.render(); }
     else if (act && A.extraInput) A.extraInput(act, el);
@@ -463,7 +450,7 @@
     if (modal || !A.signedIn()) return;
     if (e.key === '/' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); shortcuts(); return; }
     if (typing) return;
-    if (e.key === '/') { e.preventDefault(); var q = document.getElementById('hq'); if (q) q.focus(); }
+    if (e.key === '/') { e.preventDefault(); var q = document.getElementById('side-q'); if (!q || !q.offsetParent) q = document.getElementById('hq'); if (q) q.focus(); }
     else if (e.key === 'A' && e.shiftKey && A.aide && A.db.assistant) { e.preventDefault(); A.aide.toggle(); }
     else if (e.key === 'C' && e.shiftKey && CUR && CUR.type === 'password') { var cp = document.querySelector('.titlebar [data-act="copy-secret"]'); if (cp) { e.preventDefault(); cp.click(); } }
     else if (e.key === 'F' && e.shiftKey && CUR) { e.preventDefault(); favorite(CUR.type, CUR.id); }

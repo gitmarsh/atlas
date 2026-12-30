@@ -71,7 +71,7 @@ const shared: Collector = (db, user) => {
     activity: all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, rowid DESC LIMIT 300')
       .filter((e) => visible(e.record_type, e.record_id, e.company_id)).slice(0, 60)
       .map((e) => ({ who: e.actor_name, title: e.title, action: e.action, at: e.created_at, ...(e.record_type && e.record_id ? { type: e.record_type, id: e.record_id, company: e.company_id ?? undefined } : {}) })),
-    integrations: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((i) => ({ name: i.name, provider: i.provider, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),
+    integrations: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((i) => ({ id: i.id, name: i.name, provider: i.provider, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),
   };
 };
 

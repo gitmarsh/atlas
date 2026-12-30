@@ -52,6 +52,13 @@ describe('static files', () => {
     expect(icons.filter((m) => !m[2]!.startsWith('c:')).map((m) => m[1])).toEqual([]);
   });
 
+  it('has an effect for every part of the page that says how it stands', () => {
+    const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js') && f !== 'app-motion.js').map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    const all = code + readFileSync(new URL('app-motion.js', dir), 'utf8'), kinds = [...new Set([...code.matchAll(/data-live="(\w+) /g)].map((m) => m[1]!))];
+    expect(kinds.toSorted()).toEqual(['gauge', 'gear', 'rack', 'step']);
+    expect(kinds.filter((k) => !new RegExp(`live\\.${k} = function`).test(all))).toEqual([]);
+  });
+
   it('titles a record with what it is, not with its name; only clients and articles keep theirs', () => {
     const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => /^app-.*\.js$/.test(f)).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
     const pages = Object.fromEntries(code.split(/\n  (?=V\.\w+ = function|A\.rackPage = function)/).map((p) => [/^[VA]\.(\w+) =/.exec(p)?.[1], p]));

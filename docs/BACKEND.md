@@ -755,9 +755,16 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 `ATLAS_PROXY_HOSTS=meraki.com` limits it to these hosts and their subdomains (without it: every integration). It covers what goes through
 `integrations/http.ts` (`proxy.ts`). When the proxy is down, the sync fails and says so; Atlas never goes around it.
 
+## Admin, Global and AI: menu or cards
+
+`assets/app-sections.js`. Every page passes `A.framed` on its way to the screen. In these three sections it puts a menu beside the page, and the
+section's start page becomes an overview: what needs somebody, a card beside it, what happened last. Each person can go back to the page of cards, per
+section (`prefs.looks`); then the page stays as its own file drew it. The lists come from `adminTodo` (`app-views.js`), `globalTodo` (here) and
+`A.aiSection` (`app-ai.js`). A setting that changes something in the list calls `A.adminAgain`, and `A.sideAgain` draws only the menu anew.
+
 ## The start of Admin
 
-`adminStart` in `assets/app-views.js`. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
+`adminStart` in `assets/app-views.js` is the page of cards. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
 or stuck, people who sign in with only a password, and people without one. Then every connection, and the settings in groups by what they are for
 (`ADMIN`), with how many there are of each (`adminNote`). Most of it comes from `GET /api/workspace`; the page also asks `GET /api/admin/mail`,
 `/api/admin/backup` and `/api/admin/rules` when it opens, at most every 30 seconds, and leaves out what it could not read.
@@ -776,6 +783,12 @@ or stuck, people who sign in with only a password, and people without one. Then 
   its piece, keeps two alike side by side apart. A label without a `kind` is a reservation. Changes are a draft in the page until “Save layout”.
   The parts and the selected piece (`.bench__tools`) stand beside the rack. Where its card is narrower than 600 px, the parts are a strip that
   stays above the rack, and the piece is a sheet at the lower edge.
+- **Motion** (`assets/app-motion.js`): the page is drawn anew after most clicks, so an effect must not hang on a new element. A part says what it is and
+  how it stands (`data-live="gauge run:12" data-is="0.35"`), and `A.live.<kind>` is called only when that differs from the drawing before, never on
+  the first look at a page. A page drawn anew halfway goes on where it was. `A.calm()` is true for people who turned motion off: then things only fade.
+- **The arch as a gauge**: `A.gauge(part, big, small, key, lap)`. With a `key` the ball rolls when the figure changes; `lap` is for what can be finished.
+  `A.arcText(part, text)` is the small one in tables and lists, and stands still. A client's page shows documentation quality with it (`A.qualityPanel`),
+  only when Admin says what is expected.
 - **Title of a record**: `H.recordTitle(icon, type, name)` shows what the record is (“Rack”, “NAS”), never its name, so a long name cannot run into
   the buttons. The name is the last part of the breadcrumb, two lines at most. Articles and clients keep their name as the title.
 - **Settings per person**: theme, columns, dashboard and folded parts are saved with `PUT /api/auth/prefs` and come in the workspace as `prefs`.
