@@ -556,6 +556,10 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
   mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Website fields** (migration 140, `lib/site-facts.ts`): `info` is what people typed (purpose from the list `list-website-purpose`, looked after by, contact, admin page, renewal), `found`
+  what monitoring found: registrar, registration date, transfer lock, DNSSEC, DNS and email provider (by the names of their servers), hosting (whose network the address is in), platform, title,
+  web server, redirect. A typed provider wins over the found one; `PUT` takes one field at a time and an empty one away. The registry (rdap.org) allows ten questions in ten seconds, so
+  `checkDueDomains` asks in a job of its own, once a day per site, and again in an hour when there is no answer. The assistant gets no text that a page wrote itself.
 - **Finding websites** (`automation/find-websites.ts`, migration 139, `POST /api/websites/find`): every minute Atlas looks at the domains it knows of each client: its
   website field, `Default domain` and `Domains` of its Cloud Accounts, or else the domain at least half of its people have. One that answers becomes a website with monitoring
   on. `website_domains` remembers what was tried (again after a week) and what somebody deleted (never again). A domain two clients have an equal claim to is left out.

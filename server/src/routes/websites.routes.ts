@@ -4,7 +4,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { findWebsites } from '../automation/find-websites.js';
-import { checkSite, uptime } from '../automation/monitor.js';
+import { checkSite, uptime, type Details } from '../automation/monitor.js';
+import { foundOf, infoSchema, mergeInfo, type SiteInfo } from '../lib/site-facts.js';
 import { newId, nowIso, tx, all, one, run } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { removeRecordMeta } from '../records.js';
@@ -23,6 +24,7 @@ interface WebsiteRow {
   monitor: number;
   state: string;
   details: string;
+  info: string;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -33,7 +35,7 @@ const notes = z.string().trim().max(5000, 'Keep it under 5000 characters').defau
 const timestamp = z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).nullable();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-08-12').nullable();
 
-const createSchema = z.object({ name: url, notes, monitor: z.boolean().default(false) });
+const createSchema = z.object({ name: url, notes, monitor: z.boolean().default(false), info: infoSchema.optional() });
 const updateSchema = z.object({
   name: url.optional(),
   notes: notes.optional(),
@@ -43,6 +45,7 @@ const updateSchema = z.object({
   checked: timestamp.optional(),
   domainExpires: date.optional(),
   sslExpires: date.optional(),
+  info: infoSchema.optional(),
 });
 
 function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) {
@@ -58,6 +61,8 @@ function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) 
     sslExpires: r.ssl_expires,
     monitor: r.monitor === 1,
     state: r.state,
+    info: JSON.parse(r.info) as SiteInfo,
+    found: foundOf(r.name, JSON.parse(r.details) as Details),
     ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
     ...meta(r, creatorName(db, r.created_by)),
   };
@@ -101,13 +106,14 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       monitor: body.monitor ? 1 : 0,
       state: '',
       details: '{}',
+      info: JSON.stringify(mergeInfo({}, body.info)),
       created_at: now,
       updated_at: now,
       created_by: req.user!.id,
     };
     tx(db, () => {
-      db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, monitor, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.company_id, row.name, row.notes, row.status, row.monitored_at, row.checked_at, row.domain_expires, row.ssl_expires, row.monitor, row.created_at, row.updated_at, row.created_by);
+      db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, monitor, info, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(row.id, row.company_id, row.name, row.notes, row.status, row.monitored_at, row.checked_at, row.domain_expires, row.ssl_expires, row.monitor, row.info, row.created_at, row.updated_at, row.created_by);
       log(db, req, { action: 'created', title: row.name, record: { type: 'website', id }, companyId: company.id });
     });
     return reply.code(201).send(present(db, row, false));
@@ -128,13 +134,15 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       domain_expires: body.domainExpires !== undefined ? body.domainExpires : row.domain_expires,
       ssl_expires: body.sslExpires !== undefined ? body.sslExpires : row.ssl_expires,
       monitor: body.monitor === undefined ? row.monitor : body.monitor ? 1 : 0,
+      info: JSON.stringify(mergeInfo(JSON.parse(row.info) as SiteInfo, body.info)),
+      details: body.name && body.name !== row.name ? '{}' : row.details,
       updated_at: nowIso(),
     };
     tx(db, () => {
       // What was measured belongs to the old address.
       if (next.name !== row.name) { run(db, "UPDATE websites SET state = '', fails = 0, details = '{}', details_at = NULL, domain_at = NULL WHERE id = ?", row.id); run(db, 'DELETE FROM website_checks WHERE website_id = ?', row.id); }
-      db.prepare('UPDATE websites SET monitor = ?, name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
-        .run(next.monitor, next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
+      db.prepare('UPDATE websites SET info = ?, monitor = ?, name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
+        .run(next.info, next.monitor, next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'website', id: next.id }, companyId: next.company_id });
     });
     return present(db, next, true);

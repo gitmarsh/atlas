@@ -423,9 +423,10 @@
       columns: withClient([
         { key: 'name', label: 'Name', html: function (w) { return link('#/websites/' + w.id, w.name); } },
         { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">' + (w.monitor ? 'First check in a moment' : 'Not monitored') + '</span>'; } },
-        { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }, { key: 'notes', label: 'Notes', clip: true },
-        flagCol('website')
-      ], global) });
+        { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }].concat(A.remote ? [
+        ['domainExpires', 'Domain Until'], ['sslExpires', 'Certificate Until', 2]].map(function (x) { return { key: x[0], label: x[1], low: x[2], get: function (w) { return w[x[0]] || ''; }, html: function (w) { return w[x[0]] ? A.date(w[x[0]]) : '<span class="muted">—</span>'; } }; }).concat([['purpose', 'Purpose', 2], ['hosting', 'Hosting', 1], ['registrar', 'Registrar', 1], ['platform', 'Platform', 1]].map(function (x) { return { key: x[0], label: x[1], low: x[2], clip: true, get: function (w) { return A.siteValue(w, x[0]); } }; })) : [], [{ key: 'notes', label: 'Notes', clip: true, low: A.remote ? 1 : 0 },
+        flagCol('website')])
+      , global) });
   }
   function networksTable(id, rows, global, cid) {
     /* Rows come in the order of their addresses, so a subnet follows its parent; it is set in by its depth. */
