@@ -556,6 +556,10 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
   mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Backups** (`datto-bcdr.ts`, `slide-bcdr.ts`): one record in the Backup layout per appliance. "Protected systems" says what needs attention, "System details" how each
+  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, Endpoint Backup and
+  Microsoft 365 tenants are records of their own (`saas:`, `dtc:`, `cc4pc:` in `asset_links`). A list that does not answer is named in the run; its fields and records stay as
+  they are. On a Slide Box shared by clients, each client sees only its own systems. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied.
 - **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
