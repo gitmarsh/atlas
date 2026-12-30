@@ -22,10 +22,11 @@ import { ConnectError } from './types.js';
 /** A document as the provider has it. A value it did not tell (a list without the texts) is missing from `values`. */
 export interface Remote { kind: DocKind; id: string; source: string; template?: string; name: string; revision: string; archived: boolean; values: Values }
 /** `values` by "node:12", "organization:3", "location:4". What has no values at all may be missing. */
-export interface FieldReport { /** All there are, chosen or not. */ known: { name: string; label: string; scopes: string[]; script: boolean }[]; fields: Record<'node' | 'organization' | 'location', TemplateField[]>; values: Map<string, Values>; organizations: { id: string; name: string }[]; locations: { id: string; name: string; source: string }[] }
+export interface FieldReport { /** All there are, chosen or not. */ known: { name: string; label: string; scopes: string[]; script: boolean }[]; fields: Record<'node' | 'organization' | 'location', TemplateField[]>; values: Map<string, Values>; organizations: { id: string; name: string }[]; locations: { id: string; name: string; source: string }[]; /** The organization each device is in now. */ devices: Map<string, string> }
 export interface Provider {
   name: string;
   read(sources: string[], global: boolean): Promise<{ found: Remote[]; templates: Template[]; files: number }>;
+  /** `source` is where it was last seen; the answer has the one it is in now. */
   one(kind: DocKind, id: string, source: string): Promise<Remote | null>;
   /** Names of values that cannot be written there. */
   fixed(r: Pick<Remote, 'kind' | 'template'>): ReadonlySet<string>;
@@ -63,6 +64,16 @@ function markArchived(db: DB, l: DocLink, on: boolean): void {
   const base = baseOf(l); base.archived = on ? ['1', '1'] : ['0', '0'];
   l.base = JSON.stringify(base); l.checked_at = nowIso(); saveLink(db, l);
 }
+
+/** The client an organization of the provider belongs to: null for the knowledge base of everybody, undefined for none. */
+export function clientsBySource(db: DB, row: IntegrationRow): (source: string) => string | null | undefined {
+  const orgs = new Map(sources(db, row.id).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
+  return (source) => (source === GLOBAL ? (row.company_id ? undefined : null) : orgs.get(source) ?? undefined);
+}
+/** The organization was given to another client, and the record here is still with the old one. Until a run moved it,
+    nothing may go either way: it would end up with the wrong client. */
+const strayed = (db: DB, row: IntegrationRow, r: Remote, mine: LocalDoc) => clientsBySource(db, row)(r.source) !== mine.company;
+const STRAYED = (name: string) => `It belongs to another client in ${name} now. The next sync moves it`;
 
 /* ---------- pictures ---------- */
 
@@ -193,8 +204,7 @@ type Todo =
 function plan(w: Work, found: Remote[], files: number): { todo: Todo[]; report: DocReport } {
   const { db, row, mode, layouts } = w, id = row.id, todo: Todo[] = [];
   const report: DocReport = { here: { added: [], changed: [], archived: [] }, there: { added: [], changed: [], archived: [] }, clashes: [], noPlace: [], files, skipped: 0 };
-  const orgs = new Map(sources(db, id).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
-  const clientOf = (source: string): string | null | undefined => (source === GLOBAL ? (row.company_id ? undefined : null) : orgs.get(source) ?? undefined);
+  const clientOf = clientsBySource(db, row);
   const names = new Map(all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => [c.id, c.name]));
   const entry = (name: string, client: string | null): Entry => ({ name, client: client ? names.get(client) ?? '' : 'Knowledge Base' });
   const links = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind <> 'fields'", id).map((l) => [`${l.kind}:${l.external_id}`, l]));
@@ -248,7 +258,7 @@ function plan(w: Work, found: Remote[], files: number): { todo: Todo[]; report: 
 
   /* what only Atlas has */
   if (mode !== 'in') {
-    const places = new Map<string, string[]>(); for (const [o, c] of orgs) if (c) places.set(c, [...(places.get(c) ?? []), o]);
+    const places = new Map<string, string[]>(); for (const o of wanted(db, row)) { const c = clientOf(o); if (c) places.set(c, [...(places.get(c) ?? []), o]); }
     for (const doc of loose) {
       if (met.has(doc.id)) continue;
       const at = doc.company ? places.get(doc.company) ?? [] : row.company_id || doc.type !== 'article' ? [] : [GLOBAL];
@@ -329,7 +339,7 @@ async function bring(w: Work, r: Remote, client: string | null): Promise<void> {
   });
 }
 /** The organization was given to another client, or the document moved to another organization. */
-function move(w: Work, l: DocLink, client: string | null): void {
+export function move(w: Work, l: DocLink, client: string | null): void {
   const { db } = w, table = l.record_type === 'article' ? 'articles' : 'assets', now = one<{ c: string | null }>(db, `SELECT company_id AS c FROM ${table} WHERE id = ?`, l.record_id);
   if (!now || now.c === client || (!client && l.record_type === 'asset')) return;
   tx(db, () => { leaveClient(db, l.record_type, l.record_id); run(db, `UPDATE ${table} SET company_id = ? WHERE id = ?`, client, l.record_id); });
@@ -364,6 +374,7 @@ async function open(db: DB, type: DocRecord, id: string, connect: Connect) {
   const w: Work = { db, row, mode, p: connect(db, row), layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
   const r = await w.p.one(l.kind, l.external_id, l.source_id);
   if (!r || r.archived) throw new ApiError(409, 'conflict', `It is no longer in ${w.p.name}. The next sync takes care of that`);
+  const mine = readDoc(db, w.layouts, type, id); if (!mine || strayed(db, row, r, mine)) throw new ApiError(409, 'conflict', STRAYED(w.p.name));
   return { l, w, r };
 }
 /** What differs, for the person who decides. */
@@ -394,7 +405,8 @@ export async function sendEdited(db: DB, connect: Connect, busy: { has(id: strin
         if (!mode || mode === 'in' || !mine || Object.entries(mine.values).every(([k, v]) => !base[k] || base[k][0] === hash(v))) { saveLink(db, { ...l, checked_at: nowIso() }); continue; }
         const w: Work = { db, row, mode, p, layouts };
         const r = await w.p.one(l.kind, l.external_id, l.source_id);
-        if (r && !r.archived) await settle(w, l, r); else saveLink(db, { ...l, checked_at: nowIso() });
+        if (r && !r.archived && strayed(db, row, r, mine)) saveLink(db, { ...l, problem: STRAYED(p.name), checked_at: nowIso() });
+        else if (r && !r.archived) await settle(w, l, r); else saveLink(db, { ...l, checked_at: nowIso() });
       }
     } catch (e) {
       // Not reachable: said on the record, and tried again with the next run.

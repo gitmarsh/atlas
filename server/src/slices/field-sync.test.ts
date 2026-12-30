@@ -9,6 +9,7 @@ import { makeTestApp, type TestApp } from './test-helpers.js';
 type Rec = Record<string, any>;
 const HOME = 'https://atlas.example.com', DOTS = '**********';
 let t: TestApp, id: string, writes: [string, string, any][], refresh: string, personSees: boolean, reports: boolean;
+let home: Rec; // where each device and location is in NinjaOne
 let docs: Rec[], values: Record<string, Rec>, defs: Rec[];
 const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, headers: r.headers as Rec, body: r.body && r.headers['content-type']?.toString().includes('json') ? r.json() : null }; };
 const def = (name: string, label: string, type: string, definitionScope: string[], more: Rec = {}) => ({ entityType: 'NODE', name, label, type, definitionScope, apiPermission: 'READ_WRITE', ...more });
@@ -16,7 +17,7 @@ const secret = new Set(['bitlocker', 'admin', 'wifi', 'localAdmin', 'orgOnly', '
 
 beforeEach(async () => {
   vi.stubEnv('ATLAS_SECRET', 'a-secret-of-this-test'); resetSecretKey();
-  writes = []; refresh = 'r1'; personSees = true; reports = true;
+  writes = []; refresh = 'r1'; personSees = true; reports = true; home = { 1: 10, 2: 10, 100: 10, 200: 20 };
   defs = [def('assetTag', 'Asset tag', 'TEXT', ['NODE']), def('tier', 'Support tier', 'DROPDOWN', ['ORGANIZATION', 'NODE'], { content: { values: [{ id: 'g1', name: 'Gold' }, { id: 'g2', name: 'Silver' }] } }), def('bitlocker', 'BitLocker key', 'TEXT_ENCRYPTED', ['NODE']),
     def('alarm', 'Alarm company', 'TEXT', ['LOCATION']), def('wifi', 'Wi-Fi password', 'TEXT_ENCRYPTED', ['LOCATION']), def('owner', 'Owner', 'NODE_DROPDOWN', ['NODE']), def('hidden', 'Hidden', 'TEXT', ['NODE'], { apiPermission: 'NONE' }), def('serialNumber', 'Service tag', 'TEXT', ['NODE'], { apiPermission: 'READ_ONLY' })];
   values = { 'NODE:1': { assetTag: 'A-1', tier: 'g1', bitlocker: '111-222', serialNumber: 'custom' }, 'ORGANIZATION:10': { tier: 'g2' }, 'LOCATION:100': { alarm: 'Acme Alarms', wifi: 'guest1234' } };
@@ -35,11 +36,14 @@ beforeEach(async () => {
     const show = (name: string, v: unknown) => (secret.has(name) && !sees ? DOTS : v), shown = (f: Rec) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, show(k, v)]));
     if (method !== 'GET') { writes.push([person ? 'person' : 'app', `${method} ${path}`, body]); const names = path.endsWith('/documents') ? Object.keys(body[0].fields ?? {}) : Object.keys(body); if (!person && names.some((n) => secret.has(n))) return json({ message: 'secure' }, 403); }
     const entity = /^\/v2\/(?:device|organization)\/(\d+)(?:\/location\/(\d+))?\/custom-fields$/.exec(path);
+    if (entity?.[2] && String(home[entity[2]]) !== entity[1]) return json({ message: 'not found' }, 404);
     if (entity) { const key = path.startsWith('/v2/device') ? `NODE:${entity[1]}` : entity[2] ? `LOCATION:${entity[2]}` : `ORGANIZATION:${entity[1]}`; if (method === 'PATCH') { values[key] = Object.fromEntries(Object.entries({ ...values[key], ...body }).filter(([, v]) => v !== null)); return json(null, 204); } return json(shown(values[key] ?? {})); }
     switch (`${method} ${path}`) {
       case 'GET /v2/organizations': return json(url.searchParams.get('after') ? [] : [{ id: 10, name: 'ExampleCo' }, { id: 20, name: 'Globex' }]);
-      case 'GET /v2/locations': return json([{ id: 100, name: 'HQ', organizationId: 10 }, { id: 200, name: 'Elsewhere', organizationId: 20 }]);
-      case 'GET /v2/devices-detailed': return json([{ id: 1, organizationId: 10, nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-1', system: { serialNumber: 'SN-12345' } }, { id: 2, organizationId: 10, nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-2', system: { serialNumber: 'SN-67890' } }]);
+      case 'GET /v2/locations': return json([{ id: 100, name: 'HQ', organizationId: home[100] }, { id: 200, name: 'Elsewhere', organizationId: home[200] }]);
+      case 'GET /v2/devices': return json(url.searchParams.get('after') ? [] : [1, 2].map((n) => ({ id: n, organizationId: home[n] })));
+      case 'GET /v2/device/1': case 'GET /v2/device/2': return json({ id: Number(path.slice(11)), organizationId: home[path.slice(11)] });
+      case 'GET /v2/devices-detailed': return json([{ id: 1, organizationId: home[1], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-1', system: { serialNumber: 'SN-12345' } }, { id: 2, organizationId: home[2], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-2', system: { serialNumber: 'SN-67890' } }]);
       case 'GET /v2/queries/antivirus-status': case 'GET /v2/queries/software': return json({ results: [] });
       case 'GET /v2/device-custom-fields': return json(url.searchParams.get('scopes') === 'all' ? defs : defs.filter((d) => d.definitionScope.includes('NODE')));
       case 'GET /v2/queries/custom-fields': return json({ results: Object.entries(values).filter(([k]) => k.startsWith('NODE:')).map(([k, f]) => ({ deviceId: Number(k.slice(5)), fields: shown(f) })) });
@@ -76,6 +80,9 @@ const layoutOf = async (a: Rec) => ((await call('GET', '/api/asset-layouts')).bo
 /** What the page does: every field, and a secret only when it was typed. */
 const edit = async (name: string, changes: Rec) => { const a = await asset(name), l = await layoutOf(a); return call('PUT', `/api/assets/${a.id}`, { fields: l.fields.filter((f: Rec) => f.type !== 'secret' || f.label in changes).map((f: Rec) => ({ fieldId: f.id, value: changes[f.label] ?? cell(a, f.label)?.v ?? '' })) }); };
 const revealed = async (name: string, label: string) => { const a = await asset(name), f = (await layoutOf(a)).fields.find((x: Rec) => x.label === label); return (await call('GET', `/api/assets/${a.id}/fields/${f.id}/reveal`)).body.value; };
+const map = (organization: string, companyId: string) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: organization, companyId }] });
+const newClient = async (name: string) => { await call('POST', '/api/companies', { name }); return (t.db.prepare('SELECT id FROM companies WHERE name = ?').get(name) as Rec).id as string; };
+const clientOf = (name: string) => (t.db.prepare('SELECT company_id AS c FROM assets WHERE name = ?').get(name) as Rec).c as string;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const ALL = 'assetTag,tier,bitlocker,alarm,wifi,serialNumber';
 
@@ -206,6 +213,41 @@ describe('passwords', () => {
   });
 });
 
+describe('something that goes to another client', () => {
+  beforeEach(async () => { await signIn(); });
+
+  it.each(['in', 'both'])('takes its organization and location details along (%s)', async (mode) => {
+    await set({ customFields: ALL, fields: mode, secrets: true }); await sync('devices'); await sync('fields');
+    const other = await newClient('Other'); await map('10', other); values['LOCATION:100']!.wifi = 'of the other'; await sync('fields');
+    expect([clientOf('ExampleCo'), clientOf('HQ'), await revealed('HQ', 'Wi-Fi password')]).toEqual([other, other, 'of the other']);
+  });
+
+  it('takes a location along that moved to another organization', async () => {
+    await set({ customFields: ALL, fields: 'both', secrets: true }); await sync('fields');
+    const other = await newClient('Other'); await map('20', other); home[100] = 20; await sync('fields'); expect([clientOf('HQ'), clientOf('ExampleCo')]).toEqual([other, 'exampleco']);
+    await tick(); await edit('HQ', { 'Alarm company': 'New Alarms' }); await sendEdited(t.db, docsProvider, new Set()); expect(values['LOCATION:100']!.alarm).toBe('New Alarms');
+  });
+
+  it('sends nothing typed before the next run moved it, and says so', async () => {
+    await set({ docs: 'both', customFields: ALL, fields: 'both', secrets: true }); await sync('devices'); await sync('fields'); await sync('docs'); await tick();
+    const other = await newClient('Other'); await map('10', other); writes = [];
+    await edit('HQ', { 'Wi-Fi password': 'ours' }); await edit('Firewall', { 'Admin password': 'ours' }); await edit('PC-1', { 'BitLocker key': 'ours' });
+    await sendEdited(t.db, docsProvider, new Set()); expect(writes).toEqual([]);
+    for (const n of ['HQ', 'Firewall', 'PC-1']) { const a = await asset(n); expect(a.doc.problem, n).toContain('another client'); expect((await call('GET', `/api/assets/${a.id}/sync`)).status, n).toBe(409); expect((await call('POST', `/api/assets/${a.id}/sync`, { keep: 'atlas' })).status, n).toBe(409); }
+    expect(writes).toEqual([]);
+    await sync('devices'); await sync('fields'); await sync('docs');
+    for (const n of ['HQ', 'Firewall', 'PC-1']) expect([clientOf(n), (await asset(n)).doc.problem], n).toEqual([other, '']);
+  });
+
+  it('leaves a device alone that moved, until its asset did too', async () => {
+    await set({ customFields: ALL, fields: 'both', secrets: true }); await sync('devices'); await sync('fields'); await tick();
+    const other = await newClient('Other'); await map('20', other); home[1] = 20; values['NODE:1']!.bitlocker = 'of the other'; writes = [];
+    expect((await sync('fields')).note).toContain('1 left alone, with another client in NinjaOne'); expect(await revealed('PC-1', 'BitLocker key')).toBe('111-222');
+    await edit('PC-1', { 'BitLocker key': 'ours' }); await sendEdited(t.db, docsProvider, new Set()); expect(writes).toEqual([]);
+    values['NODE:1']!.bitlocker = '111-222'; await sync('devices'); await sync('fields'); expect([clientOf('PC-1'), (await asset('PC-1')).doc.problem]).toEqual([other, '']);
+  });
+});
+
 describe('a password that is a field in NinjaOne too', () => {
   let pw: Rec;
   const add = (entity: string, field: string, more: Rec = {}) => call('POST', `/api/passwords/${pw.id}/fields`, { integrationId: id, entity, field, ...more });
@@ -253,6 +295,22 @@ describe('a password that is a field in NinjaOne too', () => {
     await signIn(); await add('organization:10', 'localAdmin'); await change('newer'); personSees = false; await sendPasswordFields(t.db, new Set());
     expect((await links())[0]!.problem).toContain('only dots'); expect(await now()).toBe('newer'); personSees = true; await sync('passwords'); expect([values['ORGANIZATION:10']!.localAdmin, (await links())[0]!.problem]).toEqual(['newer', '']);
     const kim = t.addUser('kim@example.com'); expect((await t.as(kim, { method: 'POST', url: `/api/passwords/${pw.id}/fields`, payload: { integrationId: id, entity: 'node:1', field: 'localAdmin' } })).statusCode).toBe(403);
+  });
+
+  it.each(['node:1', 'location:100'])('stays with its client when %s moves to another one', async (entity) => {
+    defs.find((d) => d.name === 'localAdmin')!.definitionScope.push('LOCATION'); const key = entity.replace('node', 'NODE').replace('location', 'LOCATION');
+    await signIn(); await add(entity, 'localAdmin'); await add('organization:10', 'localAdmin');
+    const other = await newClient('Other'); await map('20', other); home[entity.split(':')[1]!] = 20; writes = [];
+    await change('second-2'); await sendPasswordFields(t.db, new Set()); expect([values[key]!.localAdmin, values['ORGANIZATION:10']!.localAdmin, writes.length]).toEqual(['first-1', 'second-2', 1]);
+    values[key]!.localAdmin = 'of the other'; expect((await sync('passwords')).note).toContain('belongs to another client'); await sync('devices'); await sync('passwords'); expect(await now()).toBe('second-2');
+    const l = (await links()).find((x) => x.problem)!; expect(l.problem).toContain('belongs to another client');
+    for (const keep of ['atlas', 'theirs']) await call('POST', `/api/passwords/${pw.id}/fields/${l.id}`, { keep }); expect([values[key]!.localAdmin, await now()]).toEqual(['of the other', 'second-2']);
+  });
+
+  it('follows a device that moves within its client, and is not put on one that has just left', async () => {
+    await signIn(); await add('node:1', 'localAdmin'); await map('20', 'exampleco'); home[1] = 20; await change('second-2'); await sendPasswordFields(t.db, new Set());
+    expect([values['NODE:1']!.localAdmin, (await links())[0]!.problem]).toEqual(['second-2', '']);
+    await map('20', await newClient('Other')); home[2] = 20; writes = []; expect((await add('node:2', 'localAdmin')).status).toBe(409); expect(writes).toEqual([]);
   });
 
   it('is read by the script when it runs, and is not in it', async () => {

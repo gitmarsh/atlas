@@ -310,6 +310,9 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
   second API app (platform Web, grants Authorization Code and Refresh Token, redirect `/api/admin/integrations/signin`). Only passwords go this way; lists
   come from the API app, because the person may not see every organization. Without a sign-in the run says so, and the rest still syncs.
 - **Dots are not a password**: a masked answer counts as not read, so it neither overwrites nor is sent back.
+- **Another client** (`clientsBySource`, `homeOf`): an organization can be mapped to another client, and a device or a location can move to another
+  organization. A run moves the record first and syncs then. Whatever is not moved yet (`strayed`) is neither read into Atlas nor sent; the record
+  says so until the next run. The same holds for documents.
 - The fingerprints in `doc_links.base` are keyed with `ATLAS_SECRET`, so a short password cannot be guessed from them.
 
 ### Passwords as NinjaOne fields, and scripts that run there
@@ -320,6 +323,8 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
 - A change in Atlas goes out within a minute. A value a script wrote there comes back with the next run, and the old one goes to the history. With a
   Bitwarden connection that works both ways the new one goes there too; with one that works one way, Bitwarden stays right and NinjaOne is corrected.
 - Changed on both sides, or empty on one: `clash`, and a person decides. A blank is never passed on by itself.
+- Before every read and write NinjaOne is asked which organization the device or location is in now. If that belongs to another client, nothing goes
+  either way and the field says why: a password never follows a device to another client.
 - `provider_fields` remembers which fields scripts may read and whether they reach devices, so a script can be filled in without asking NinjaOne.
 - `POST /api/scripts/:id/fill` with `ninja: true` writes `Ninja-Property-Get name` (PowerShell) or `ninjarmm-cli get name` (Bash) where a secret has such a
   field, also for secret custom fields that are synced into an asset. What NinjaOne does not have is written in as before, and the answer says so.
