@@ -40,6 +40,12 @@ export function fact(section: string, label: string, value: string, more: Partia
   return { spec: { label, section, ...more }, value };
 }
 
+/** A fact the provider gave a full answer to: '' means that there is none now, so what this connection wrote goes away.
+    Only for what was really read; without an answer use `fact`. */
+export function known(section: string, label: string, value: string, more: Partial<FieldSpec> = {}): Device['facts'][number] {
+  return { ...fact(section, label, value, more), known: true };
+}
+
 export const LONG: Partial<FieldSpec> = { type: 'textarea', wide: true, volatile: true };
 /** One protected machine on a backup appliance. */
 export interface Protected { name: string; os: string; lastBackup: number; /** Did the last test boot work? undefined: not tested. */ boots?: boolean; paused: boolean; /** The last backup failed: why, or 'failed'. */ error?: string; /** What else is wrong. */ trouble?: string[]; /** What it is and how it is backed up, for "System details". */ details?: string[] }

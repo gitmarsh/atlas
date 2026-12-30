@@ -5,6 +5,7 @@
      another connection looks after is shared: each fills the fields the other did not, and only that one renames or moves it.
    - The provider fills empty fields and keeps updating what it wrote. A value typed in Atlas is never overwritten;
      clearing it hands the field back to the provider.
+   - A value goes away when the provider says so (`known`), not when it gave no answer.
    - A missing layout field is added once, when a device first has a value for it.
    - Nothing is deleted. A device that is gone from the provider is marked in its status field. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
@@ -40,7 +41,8 @@ export interface Device {
   names: string[];
   /** False for a device that should not be imported anew (for example decommissioned). */
   importable: boolean;
-  facts: { spec: FieldSpec; value: string }[];
+  /** An empty value says nothing, unless it is `known`: then there is none any more. */
+  facts: { spec: FieldSpec; value: string; known?: boolean }[];
 }
 
 interface LinkRow { external_id: string; source_id: string; asset_id: string | null; synced: string }
@@ -127,8 +129,12 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
   const rows = all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
   const current = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r.value]));
   const writes = new Map<string, string>(), stamped = new Set<string>();
-  for (const { spec, value: raw } of facts) {
-    if (!raw) continue; // no answer is not a reason to blank what is there
+  for (const { spec, value: raw, known } of facts) {
+    if (!raw) { // no answer is not a reason to blank what is there
+      const label = known && [spec.label, ...(spec.aliases ?? [])].map(key).find((l) => synced[l] !== undefined); if (!label) continue;
+      if (current.get(label) && current.get(label) === synced[label]) { writes.set(label, ''); if (!spec.volatile) stamped.add(label); }
+      delete synced[label]; continue;
+    }
     const field = layouts.field(asset.layout_id, spec);
     if (!field || field.type === 'secret' || field.type === 'asset') continue;
     let value: string;
