@@ -105,6 +105,35 @@ describe('invitations and forgotten passwords', () => {
     expect((await anon('/api/auth/reset', { token, password: 'other-password' })).statusCode).toBe(404);
     expect((await anon('/api/auth/login', { email: 'dana@example.com', password: 'dana-password' })).statusCode).toBe(200);
   });
+  it('makes the invitation look like Atlas, with its pictures inside the mail', async () => {
+    await mail();
+    await post(t, '/api/admin/users', { name: 'Dana <b>', email: 'dana@example.com' });
+    await until(() => got.length === 1);
+    const raw = got[0]!.data, html = Buffer.from(/text\/html[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(raw)![1]!, 'base64').toString();
+    expect(html).toContain('Accept the invitation');
+    expect(html).toContain(`https://atlas.example/#/login/welcome?token=${tokenIn(got[0]!)}`);
+    expect(html).toContain('Dana &#60;b&#62;');
+    expect(html).not.toMatch(/src="http/); // Atlas may not be reachable from the mailbox
+    const asked = [...html.matchAll(/src="cid:([^"]+)"/g)].map((m) => m[1]), sent = [...raw.matchAll(/^Content-ID: <([^>]+)>/gm)].map((m) => m[1]);
+    expect(asked.length).toBeGreaterThan(3);
+    expect([...sent].sort()).toEqual([...new Set(asked)].sort());
+  });
+  it('leaves the logo of Atlas out for those who use their own', async () => {
+    await mail();
+    t.db.prepare("INSERT INTO branding (key, type, data, updated_at) VALUES ('signin', 'image/png', x'00', '2026-01-01T00:00:00.000Z')").run();
+    await post(t, '/api/admin/users', { name: 'Dana', email: 'dana@example.com' });
+    await until(() => got.length === 1);
+    expect(got[0]!.data).not.toContain('Content-ID: <logo');
+  });
+  it('sends the pictures through Microsoft Graph too', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (u: URL, init: { body: string }) => { calls.push(init.body); return new Response(String(u).includes('/token') ? '{"access_token":"tok"}' : null, { status: String(u).includes('/token') ? 200 : 202 }); });
+    await put(t, '/api/admin/mail', { kind: 'graph', from: 'atlas@example.com', tenant: 'ten', clientId: 'cid', clientSecret: 'sec', publicUrl: 'https://atlas.example' });
+    await post(t, '/api/admin/users', { name: 'Dana', email: 'dana@example.com' });
+    await until(() => calls.length === 2);
+    const files = JSON.parse(calls[1]!).message.attachments;
+    expect(files[0]).toMatchObject({ '@odata.type': '#microsoft.graph.fileAttachment', isInline: true, contentId: expect.any(String), contentBytes: expect.any(String) });
+  });
   it('resets a password without telling who has an account', async () => {
     expect((await t.anon({ url: '/api/meta' })).json().forgot).toBe(false);
     await mail();
@@ -270,7 +299,7 @@ describe('secure notes', () => {
     const n = (await post(t, '/api/notes', { title: 'Wi-Fi', text: 'pass <b>open-sesame</b>', hours: 24 })).json(), token = n.path.split('#')[1];
     expect(JSON.stringify(t.db.prepare('SELECT * FROM secure_notes').all())).not.toContain('sesame');
     expect([(await open('', token)).json().once, (await open('', token)).statusCode]).toEqual([true, 200]);
-    expect((await open('/open', token)).json()).toEqual({ name: 'Wi-Fi', text: 'pass <b>open-sesame</b>' });
+    expect((await open('/open', token)).json()).toEqual({ text: 'pass <b>open-sesame</b>' }); // its name is only for the sender
     expect((await open('/open', token)).statusCode).toBe(404);
     expect(t.db.prepare('SELECT body FROM secure_notes').get()).toEqual({ body: '' });
     expect((await get(t, '/api/notes')).json().items[0]).toMatchObject({ title: 'Wi-Fi', readable: false, opened: expect.any(String) });

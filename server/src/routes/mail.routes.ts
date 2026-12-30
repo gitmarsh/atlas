@@ -23,7 +23,7 @@ const settingsSchema = z.object({
 export function invite(db: DB, userId: string, by: string): { link: string; mailed: boolean } {
   const user = getUser(db, userId), link = `${publicUrl(db)}/#/login/welcome?token=${newToken(db, userId, 'invite')}`, mailed = mailOn(db) && publicUrl(db) !== '';
   const name = getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas';
-  if (mailed) queueMail(db, { to: [user.email], subject: `${by} invited you to ${name}`, text: `Hello ${user.name},\n\n${by} gave you an account in ${name}, where your team keeps its documentation.\n\nChoose your password within seven days. You sign in with ${user.email}.`, action: { label: 'Choose a password', url: link } });
+  if (mailed) queueMail(db, { to: [user.email], subject: `${by} invited you to ${name}`, text: `Hello ${user.name},\n\n${by} gave you an account in ${name}, where your team keeps its documentation.\n\nThe invitation works for 7 days. Your sign-in is ${user.email}.`, action: { label: 'Accept the invitation', url: link }, invite: { name: user.name, by, email: user.email } });
   return { link, mailed };
 }
 

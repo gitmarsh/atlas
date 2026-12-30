@@ -11,7 +11,7 @@
       ['Why can I not see a password?', W('Passwords are open to people through groups. A lock beside “Passwords” means that no group of yours covers this client. Ask an administrator.')],
       ['A changed password turned out to be wrong', 'Open the password. “Earlier passwords” below it keeps the last ten values.'],
       ['Give a login to somebody without an account', 'Open the password and choose “Share”. The link works for the time you choose, once if you want. “Request” works the other way round: somebody sends you a login.'],
-      ['Send a secret that belongs to no record', 'Open the menu with your initials and choose “New secure note”: a link that shows its text once.'],
+      ['Send a secret that belongs to no record', 'Open the menu with your initials and choose “New secure note”: a link that shows its text once. The name you give the note is only for you.'],
       ['Add a kind of asset that is not in the sidebar', W('The sidebar shows the kinds this client has. “Add an asset” at its end lists all of them.')],
       ['Archive or delete?', W('Archived records disappear from lists and searches and can be restored at any time, on the client’s page under “Archived”. Deleting is for good.')],
       ['Work through a checklist', 'Open a process and choose “Start Run”. Each run has its own ticks, and can have somebody it is assigned to and a date. Yours are listed under ' + to('#/tasks', 'My tasks') + '.'],

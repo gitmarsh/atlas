@@ -6,7 +6,9 @@ import { hostname } from 'node:os';
 import { connect as tlsConnect } from 'node:tls';
 
 export interface SmtpOptions { host: string; port: number; security: 'tls' | 'starttls' | 'none'; user: string; password: string; trustCert: boolean; timeoutMs?: number }
-export interface Message { from: string; fromName: string; to: string[]; subject: string; text: string; html: string }
+export interface Message { from: string; fromName: string; to: string[]; subject: string; text: string; html: string; images?: Picture[] }
+/** A picture inside the mail, shown where the HTML says `cid:<cid>`. */
+export interface Picture { cid: string; type: string; data: Buffer }
 
 const oneLine = (s: string) => s.replace(/[\r\n\x00]+/g, ' ').trim();
 /** A header text, encoded when it is not plain ASCII (RFC 2047). */
@@ -15,11 +17,15 @@ const body64 = (s: string) => Buffer.from(s.replace(/\r?\n/g, '\r\n')).toString(
 
 export function buildMessage(m: Message, date = new Date()): string {
   const boundary = `atlas-${randomBytes(12).toString('hex')}`, name = oneLine(m.fromName).replace(/["\\]/g, '');
+  const alternative = `Content-Type: multipart/alternative; boundary="${boundary}"`, outer = `${boundary}-r`;
+  const picture = (p: Picture) => `--${outer}\r\nContent-Type: ${p.type}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${p.cid}>\r\nContent-Disposition: inline; filename="${p.cid}"\r\n\r\n${p.data.toString('base64').replace(/.{76}/g, '$&\r\n')}\r\n`;
   const part = (type: string, content: string) => `--${boundary}\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${body64(content)}\r\n`;
   return [
     `From: ${name ? (/^[\x20-\x7e]*$/.test(name) ? `"${name}"` : word(name)) + ' ' : ''}<${m.from}>`, `To: ${m.to.map((t) => `<${t}>`).join(', ')}`, `Subject: ${word(oneLine(m.subject))}`,
     `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${randomBytes(16).toString('hex')}@${m.from.split('@')[1]}>`, 'MIME-Version: 1.0', 'Auto-Submitted: auto-generated',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`, '', part('text/plain', m.text) + part('text/html', m.html) + `--${boundary}--`, '',
+    ...(m.images?.length ? [`Content-Type: multipart/related; type="multipart/alternative"; boundary="${outer}"`, '', `--${outer}`] : []),
+    alternative, '', part('text/plain', m.text) + part('text/html', m.html) + `--${boundary}--`, '',
+    ...(m.images?.length ? [m.images.map(picture).join('') + `--${outer}--`, ''] : []),
   ].join('\r\n');
 }
 
