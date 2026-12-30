@@ -15,7 +15,7 @@
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   A.passwordRow = passwordRow;
   function passwordRow(r) { return { id: r.id, company: r.company, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder, pwned: r.pwned == null ? null : r.pwned, asset: r.assetId || undefined, hasPassword: !!r.hasPassword, hasOtp: !!r.hasOtp, passwordChanged: r.passwordChanged, synced: r.synced || null, atlasOnly: !!r.atlasOnly, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
-  function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, share: r.share || null, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
+  function articleRow(r) { return { id: r.id, company: r.company || '', name: r.name, folder: r.folder, html: r.html, public: !!r.public, share: r.share || null, synced: r.synced || null, archived: !!r.archived, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function vaultRow(r) { return { id: r.id, name: r.name, username: r.username, url: r.url, notes: r.notes, folder: r.folder || '', hasPassword: !!r.hasPassword, created: r.created, updated: r.updated, createdBy: r.createdBy }; }
   function runRow(r) { return { id: r.id, process: r.process, started: r.started, by: r.by, done: r.done || {}, assignee: r.assignee, due: r.due }; }
   function syncProcess(p) { var runs = A.db.runs.filter(function (r) { return r.process === p.id; }); p.runs = runs.length; return runs; }
@@ -88,6 +88,11 @@
   }
   function articleForm(a, cid) {
     var n = !a, folders = {}; a = a || { folder: '' };
+    if (a.synced && a.synced.mode === 'in') { /* a copy: only who sees it is Atlas's own */
+      A.modal({ title: 'Edit ' + a.name, submit: 'Save', body: '<p class="note">This article is written in NinjaOne. Change it there, and it changes here with the next sync.</p><label class="check"><input type="checkbox" name="public"' + (a.public ? ' checked' : '') + W('>Show it in the client portal</label>'),
+        onSubmit: function (d) { Api.try(Api.put('/api/articles/' + encodeURIComponent(a.id), { public: !!d.public }), 'Article saved').then(function (r) { if (!r) return; A.closeModal(); upsert('articles', articleRow(r)); A.render(); }); return false; } });
+      return;
+    }
     A.db.articles.forEach(function (x) { if ((x.company || '') === (cid || '') && x.folder) folders[x.folder] = 1; });
     A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', wide: true, guard: true,
       body: A.field('Title', 'name', a.name, { required: true }) + '<label class="field"><span>Folder</span><input type="text" name="folder" list="kb-folders" value="' + esc(a.folder) + '"><datalist id="kb-folders">' + Object.keys(folders).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>' +

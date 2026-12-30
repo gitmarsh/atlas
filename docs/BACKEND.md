@@ -267,6 +267,26 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   Device notes are left out for the same reason.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
 
+### Documentation sync (NinjaOne)
+
+`doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,
+`doc-records.ts` the Atlas side, `doc-merge.ts` decides. Knowledge base articles are articles (global ones in the Knowledge Base),
+organization documents are assets of a layout made per template. It is the sync `docs`, which runs only when `config.docs` is set.
+
+- **Direction** (`config.docs`): `in`: NinjaOne is right, and copies answer 409 to edits. `out`: Atlas is right, and changes made
+  there are put back; documents are created only in layouts that came from a template. `both`: a three-way merge per value.
+- **What both sides agreed on** is kept as two hashes per value, one for each side, because NinjaOne may store a text differently from how it was sent.
+  Signatures in the addresses of pictures do not count.
+- **Changed on both sides**: `doc_links.clash` names the values, both sides keep theirs, and `GET/POST /api/articles|assets/:id/sync` shows and decides.
+- **Only in Atlas**: counted, and created there only with `config.docsNew`, which the preview asks for. Same title and client: joined, not doubled.
+- **Nothing is deleted**: gone on one side is archived on the other. A document deleted in Atlas but changed there afterwards comes back.
+- **When**: edits go out within a minute (`sendEdited`), the rest with the run of the connection.
+- **Rights**: reading uses the scope `monitoring`, writing asks for `monitoring management`. Without it the run says so; what came in stays.
+- **Pictures** behind addresses that expire are copied; when a text goes back, they go by their address there, new ones as `data:`. If NinjaOne
+  drops one, the record says so, and its text does not overwrite the one here.
+- **Not synced**: uploaded files in the knowledge base (counted), checklists, encrypted fields, one-time passwords, attachments and
+  fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
+
 ### CIPP
 
 `adapters/cipp.ts` documents every Microsoft 365 tenant an MSP manages in CIPP (CyberDrain Improved Partner Portal) with one connection. It only reads.

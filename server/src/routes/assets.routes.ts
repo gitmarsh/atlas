@@ -12,6 +12,11 @@ import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
+import { docClash, settleDoc } from '../integrations/doc-sync.js';
+import { docJson, ownerOf, refuseCopy } from '../integrations/doc-links.js';
+import { docsProvider } from '../integrations/doc-providers.js';
+import { DocLayouts, readDoc } from '../integrations/doc-records.js';
+import { asProblem } from '../integrations/types.js';
 import { getCompany } from './companies.routes.js';
 import { fieldsOf, getLayout, layoutFields } from './asset-layouts.routes.js';
 
@@ -29,7 +34,7 @@ export interface AssetRow {
   updated_by: string | null;
 }
 
-interface FieldRow {
+export interface FieldRow {
   field_id: string | null;
   heading: string | null;
   label: string | null;
@@ -81,6 +86,8 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
     updatedBy: row.updated_by,
     /* The connection that keeps this asset up to date, if any. */
     synced: syncedBy(db, row.id),
+    /* The document of a provider this asset is. */
+    doc: docJson(db, 'asset', row.id),
     comments: comments.map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
     flags,
     ...(withCompany ? { companyName: row.company_id ? companyName(db, row.company_id) : '' } : {}),
@@ -112,7 +119,7 @@ function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layou
   if (input.some((f) => secret.has(f.fieldId) && !(isNew && String(f.value ?? '') === ''))) requirePasswordAccess(db, user, companyId);
 }
 
-function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
+export function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
   const given = new Map<string, string>();
@@ -207,16 +214,28 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const layout = layoutFields(db, row.layout_id);
     const user = req.user!;
     requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
+    // A read-only copy: only fields that are Atlas's own may change.
+    const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, new DocLayouts(db, one<{ i: string }>(db, "SELECT integration_id AS i FROM doc_links WHERE record_type = 'asset' AND record_id = ?", id)!.i), 'asset', id)?.values) : ''), before = copy();
     tx(db, () => {
       if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
       if (body.fields !== undefined) {
         const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
         storeFields(db, id, layout, body.fields, previous);
       }
+      if (copy() !== before) refuseCopy(db, 'asset', id);
       run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), user.name, id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
     });
     return assetJson(db, getAsset(db, id));
+  });
+
+  /* In step with the documentation of a provider: what differs, and the decision. */
+  app.get('/api/assets/:id/sync', async (req) => docClash(db, 'asset', getAsset(db, (req.params as { id: string }).id).id, docsProvider).catch(asProblem));
+  app.post('/api/assets/:id/sync', async (req) => {
+    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = getAsset(db, (req.params as { id: string }).id);
+    await settleDoc(db, 'asset', row.id, docsProvider, keep).catch(asProblem);
+    if (keep) logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: `kept the ${keep === 'atlas' ? 'Atlas' : 'synced'} version of`, title: row.name, record: { type: 'asset', id: row.id }, companyId: row.company_id });
+    return assetJson(db, getAsset(db, row.id));
   });
 
   /** One secret field, for people who may see this client's passwords. */

@@ -9,6 +9,7 @@ import { ApiError, parse } from '../http.js';
 import { recordFilter, requirePasswordAccess } from '../identity/access.js';
 import { requireRecord, type RecordInfo } from '../lib/record-lookup.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, type RecordType } from '../records.js';
+import { docJson, refuseCopy } from '../integrations/doc-links.js';
 import { requireCompany } from '../slices/shared.js';
 
 /** Kinds with `archived_at`. Articles and clients had their own column before; vault entries are private. */
@@ -33,6 +34,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/records/archive', async (req) => {
     const body = parse(z.object({ items: refs, archived: z.boolean() }), req.body), records = body.items.map((i) => requireRecord(db, req.user!, i.type, i.id));
     if (records.some((r) => r.type === 'vault')) throw ApiError.badRequest('Vault entries cannot be archived');
+    for (const r of records) refuseCopy(db, r.type, r.id);
     tx(db, () => {
       for (const r of records) {
         if (isDated(r.type)) run(db, `UPDATE ${RECORD_TABLES[r.type]} SET archived_at = ? WHERE id = ?`, body.archived ? nowIso() : null, r.id);
@@ -53,6 +55,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     if (companyId === r.companyId) return { ok: true };
     const link = r.type === 'asset' ? one<{ name: string }>(db, 'SELECT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ?', r.id)
       : r.type === 'password' ? one<{ name: string }>(db, 'SELECT i.name FROM password_links l JOIN integrations i ON i.id = l.integration_id WHERE l.password_id = ?', r.id) : null;
+    const doc = r.type === 'article' || r.type === 'asset' ? docJson(db, r.type, r.id) : null;
+    if (doc) throw new ApiError(409, 'conflict', `${doc.name} decides which client this belongs to. Change it there or in the connection`);
     if (link) throw new ApiError(409, 'conflict', `${link.name} decides which client this belongs to. Change it there or in the connection`);
     if (r.type === 'password') requirePasswordAccess(db, req.user!, companyId!);
     // Whoever moves an asset with secret fields could read them at the new client, so both have to be open to them.

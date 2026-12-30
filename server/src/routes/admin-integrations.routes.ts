@@ -9,6 +9,9 @@ import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { previewPasswords, syncState } from '../integrations/password-sync.js';
+import { docsMode, docState } from '../integrations/doc-links.js';
+import { docsProvider } from '../integrations/doc-providers.js';
+import { previewDocs } from '../integrations/doc-sync.js';
 import { runSyncs } from '../integrations/sync.js';
 import { ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
@@ -45,7 +48,7 @@ function getRow(db: DB, id: string): IntegrationRow {
 const integrations: RoutePlugin = (app, ctx) => {
   requireAdmin(app);
   const db = ctx.db;
-  const listed = (r: IntegrationRow) => ({ ...integrationJson(db, r), ...(r.provider === 'bitwarden' ? { passwordSync: syncState(db, r.id) } : {}) });
+  const listed = (r: IntegrationRow) => ({ ...integrationJson(db, r), ...(r.provider === 'bitwarden' ? { passwordSync: syncState(db, r.id) } : {}), ...(docsMode(r) ? { docs: docState(db, r.id) } : {}) });
 
   app.get('/api/admin/integrations/providers', async () => ({ items: PROVIDERS }));
 
@@ -157,13 +160,17 @@ const integrations: RoutePlugin = (app, ctx) => {
     return listSources(row);
   });
 
-  /* What the next sync of a Bitwarden connection would do, with these settings instead of the saved ones. */
+  /* What the next sync of passwords or documentation would do, with these settings instead of the saved ones. */
   app.post('/api/admin/integrations/:id/preview', async (req) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    if (row.provider !== 'bitwarden') throw ApiError.badRequest('Only a Bitwarden connection has a preview');
+    if (row.provider !== 'bitwarden' && row.provider !== 'ninjaone') throw ApiError.badRequest('This connection has no preview');
     const missing = missingCredentials(row.provider, contextFor(row).credentials);
     if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
     const body = parse(z.object({ push: z.boolean().optional(), sendNew: z.boolean().optional() }), req.body ?? {});
+    if (row.provider === 'ninjaone') try { return await previewDocs(db, row, docsProvider(row)); } catch (e) {
+      if (e instanceof ConnectError) throw new ApiError(502, 'provider', e.message);
+      throw e;
+    }
     try { return await previewPasswords(db, { ...row, status: 'active', config: JSON.stringify({ ...contextFor(row).config, ...body }) }); } catch (e) {
       if (e instanceof ConnectError) throw new ApiError(502, 'bitwarden', e.message);
       throw e;

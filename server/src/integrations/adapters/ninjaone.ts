@@ -1,57 +1,22 @@
-/* NinjaOne Public API 2.0 (spec: https://app.ninjarmm.com/apidocs-beta/). Client credentials with the read-only
-   `monitoring` scope. config.baseUrl picks the region.
+/* NinjaOne Public API 2.0 (spec: https://app.ninjarmm.com/apidocs-beta/). Client credentials (ninjaone-api.ts).
+   config.baseUrl picks the region.
 
    devices   organizations become mappable sources, devices become assets (ninjaone-devices.ts, ../asset-sync.ts)
    software  what is installed on the devices that are assets here. NinjaOne lists it for every device of the MSP, easily
-             a hundred times as much, so the rest is not kept */
+             a hundred times as much, so the rest is not kept
+   docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts) */
 import { all, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
-import { fetchJson, joinUrl, rows } from '../http.js';
+import { rows } from '../http.js';
 import { contextFor, storeObjects, type IntegrationRow } from '../runner.js';
-import { ConnectError, type Adapter, type ConnectContext } from '../types.js';
+import type { Adapter, ConnectContext } from '../types.js';
+import { syncDocs } from '../doc-sync.js';
 import { isAsset, STATUS, toDevice, day, nameOf, type Antivirus, type Context, type NinjaDevice } from './ninjaone-devices.js';
-import { bearer, clientCredentialsToken, forgetToken } from './oauth.js';
-import { collect, type Row } from './paging.js';
+import { get, list, report } from './ninjaone-api.js';
+import { docsProvider } from '../doc-providers.js';
+import type { Row } from './paging.js';
 
-const PAGE = 1000;
 const DETAIL_PAGE = 250; // a detailed device is a few KB; 1000 of them time out on large tenants
-const TIMEOUT_MS = 60_000;
-
-async function get(ctx: ConnectContext, path: string, query: Record<string, string | number | undefined>): Promise<unknown> {
-  const url = joinUrl(ctx.baseUrl, '/ws/oauth/token'), params = { scope: 'monitoring' };
-  const call = async () => {
-    const token = await clientCredentialsToken(ctx, url, params).catch((e: ConnectError) => {
-      if (e.status === 404 || /client app not exist/i.test(e.message)) throw new ConnectError(`NinjaOne does not know this client ID at ${new URL(ctx.baseUrl).host}. Check the ID, and that the address is your NinjaOne region`);
-      if (e.status === 400 || e.status === 401) throw new ConnectError(`NinjaOne refused the login (${e.message}). The API app needs the "Client Credentials" grant and the "Monitoring" scope`);
-      throw e;
-    });
-    return fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), query, timeoutMs: TIMEOUT_MS });
-  };
-  return call().catch((e: ConnectError) => {
-    if (e.status !== 401) throw e;
-    forgetToken(ctx, url, params); // revoked before it expired
-    return call();
-  });
-}
-/** Organizations, locations and devices page by the last id seen. */
-function list(ctx: ConnectContext, path: string, size = PAGE) {
-  let after: number | undefined;
-  return collect(async () => {
-    const got = rows(await get(ctx, path, { pageSize: size, after }));
-    after = got.length ? Number(got[got.length - 1]!.id) : undefined;
-    return { rows: got, more: got.length === size };
-  });
-}
-/** Reports page through a named server-side cursor. */
-function report(ctx: ConnectContext, path: string, query: Record<string, string> = {}) {
-  let cursor: string | undefined;
-  return collect(async () => {
-    const res = await get(ctx, path, { ...query, pageSize: PAGE, cursor });
-    cursor = (res as { cursor?: { name?: string } } | null)?.cursor?.name;
-    const got = rows(res, 'results');
-    return { rows: got, more: !!cursor && got.length === PAGE };
-  });
-}
 const byDevice = <T>(list: Row[], pick: (r: Row) => T) => {
   const out = new Map<number, T[]>();
   for (const r of list) out.set(Number(r.deviceId), [...(out.get(Number(r.deviceId)) ?? []), pick(r)]);
@@ -137,6 +102,6 @@ const ninja: Adapter = {
   async pull(ctx) {
     return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
   },
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(row)) : null),
 };
 export default ninja;
