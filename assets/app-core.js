@@ -278,7 +278,7 @@
   };
   /* Above the bar with the bulk actions, wherever that is. */
   App.placeToast = function () {
-    var el = document.getElementById('toast'), bar = document.querySelector('.bulkbar'), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    var el = document.getElementById('toast'), bar = document.querySelector('.bulkbar'), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
   };
   App.leaveToast = function () { var el = document.getElementById('toast'); if (el.classList.contains('toast--bad') && Date.now() - toastAt > 1000) App.hideToast(); };
