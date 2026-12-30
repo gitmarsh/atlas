@@ -1,6 +1,14 @@
 /* Sign-in page: the arch on the left, the form on the right. Follows light and dark like the rest. */
 .auth { --login: url("brand/img/login-light.webp"); --veil: rgba(246, 246, 248, .88); position: relative; min-height: calc(100 * var(--vh)); display: flex; align-items: center; justify-content: flex-end; padding: 40px 8% 40px 24px; background: var(--bg) var(--login) left center / cover no-repeat; }
 [data-theme="dark"] .auth { --login: url("brand/img/login-dark.webp"); --veil: rgba(8, 9, 11, .86); }
+/* Coming in: the ball rolls over the arch to its place while the light goes on (A.arrive in app-views.js). The picture below is
+   whole all along, so without this layer, or once it is gone, nothing is missing. Its boxes are in parts of the picture. */
+.auth__scene { position: absolute; inset: 0; z-index: 0; overflow: hidden; container-type: size; pointer-events: none; } .auth__mode, .auth__card { z-index: 1; } .auth__card { position: relative; }
+.auth__fit { position: absolute; left: 0; top: 50%; width: max(100cqw, 100cqh * 2688 / 1520); aspect-ratio: 2688 / 1520; translate: 0 -50%; }
+.auth__fit i { position: absolute; background: center / 100% 100% no-repeat; } .auth__behind { left: 31.7708%; top: 0; width: 14.881%; height: 23.6842%; background-image: url("brand/img/login-behind-light.webp") !important; }
+.auth__roll { inset: 0; } .auth__roll b { position: absolute; left: 35.4911%; top: 5.6579%; width: 7.4405%; height: 13.1579%; background: url("brand/img/login-ball-light.webp") center / 100% 100% no-repeat; }
+[data-theme="dark"] .auth__behind { background-image: url("brand/img/login-behind-dark.webp") !important; } [data-theme="dark"] .auth__roll b { background-image: url("brand/img/login-ball-dark.webp"); border-radius: 50%; box-shadow: 0 0 70px 8px rgba(20, 120, 230, .34); }
+.auth__shade { position: absolute; inset: 0 auto 0 0; width: 170%; background: linear-gradient(90deg, transparent, var(--bg) 38%); transform: translateX(-38%); }
 .auth__mode { position: absolute; top: 20px; right: 20px; }
 .auth__card { width: 100%; max-width: 380px; }
 .auth__brand { margin: 0 0 32px -4px; } .auth__brand img { display: block; width: 290px; max-width: 100%; height: auto; max-height: 150px; object-fit: contain; object-position: left; }
@@ -12,4 +20,4 @@
 .auth__links { display: flex; justify-content: space-between; margin-top: var(--s4); font-size: var(--fs-sm); }
 .auth__alert { margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-soft); }
 .auth .codes { background: var(--surface); } .auth .note { padding: 0; background: none; } .auth .twofa .qr { background: #fff; }
-@media (max-width: 760px) { .auth { justify-content: center; padding: 72px 24px 40px; background-image: linear-gradient(var(--veil), var(--veil)), var(--login); } }
+@media (max-width: 760px) { .auth__scene { display: none; } .auth { justify-content: center; padding: 72px 24px 40px; background-image: linear-gradient(var(--veil), var(--veil)), var(--login); } }

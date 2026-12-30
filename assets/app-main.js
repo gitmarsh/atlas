@@ -79,6 +79,7 @@
     else if (key && !fid) A.refocus(key);
     else if (fid) { var el = document.getElementById(fid); if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e2) {} } }
     if (A.afterRender) A.afterRender();
+    A.arrive(); A.moveArch();
     navigated = false; widths(); A.placeToast();
   };
   /* What a table does when it does not fit. */

@@ -77,7 +77,6 @@
         A.menu('favs', icon('heart'), 'class="tool-btn tool-btn--opt" aria-label="Favorites" title="Favorites"', '<h3>Favorites</h3>' + recordItems(db.favorites, 'No favorites yet')) +
         A.menu('exp', icon('calendar'), 'class="tool-btn tool-btn--opt" aria-label="Overdue and expiring soon" title="Overdue and expiring soon"', '<h3>Overdue and expiring soon</h3>' + (exp || '<p class="menu__empty">Nothing expires in the next 30 days</p>')) +
         modeButton(dark, true) +
-        (A.remote && db.assistant ? '<button type="button" class="ask-btn" data-act="aide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2q1.800 8.200 10 10-8.200 1.800-10 10-1.800-8.200-10-10 8.200-1.800 10-10z"/></svg><span>Assistant</span></button>' : '') +
         A.menu('account', A.avatar(db.user.name), 'class="tool-btn" aria-label="Your account"',
           '<h3>' + esc(db.user.name || 'Account') + '</h3>' +
           '<button type="button" class="menu__item" data-act="profile">' + icon('edit') + 'Edit profile</button>' + (A.remote ? '<a class="menu__item" href="#/tasks">' + icon('check') + 'My tasks</a>' : '') + (notes ? '<button type="button" class="menu__item" data-act="note-new">' + icon('send') + 'New secure note</button>' : '') +
@@ -124,6 +123,57 @@
   A.authPage = function (title, sub, body) {
     return '<main class="auth"><div class="auth__mode">' + modeButton(A.dark()) + '</div><div class="auth__card"><div class="auth__brand">' + brand('signin', 290, 123) + '</div><h1>' + title + '</h1>' + (sub ? '<p class="auth__sub">' + sub + '</p>' : '') + body + '</div></main>';
   };
+  /* The first sight of the sign-in page: the ball comes rolling over the arch and settles, once per visit. The form can be used
+     all the while. The layer is one element that moves along when the page is drawn anew, so a next step does not start it again. */
+  var scene = null, arrived = false;
+  /* Where the middle of the ball is along the top of the arch, in pixels of the 2688 x 1520 picture. The last is its place. */
+  var ROLL = [[-130, 432], [71, 326], [296, 222], [500, 152], [624, 121], [738, 108], [839, 113], [920, 131], [1000, 157], [1054, 186]];
+  function rolling() {
+    var last = ROLL[ROLL.length - 1], far = [0], out = [], all, n = 40;
+    for (var i = 1; i < ROLL.length; i++) far.push(far[i - 1] + Math.hypot(ROLL[i][0] - ROLL[i - 1][0], ROLL[i][1] - ROLL[i - 1][1]));
+    all = far[far.length - 1];
+    function at(d) { var k = 1; while (k < far.length - 1 && far[k] < d) k++; var t = (d - far[k - 1]) / (far[k] - far[k - 1]), a = ROLL[k - 1], b = ROLL[k]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+    for (var j = 0; j <= n; j++) {
+      /* Slower the higher it gets, over the top, and one small rock back when it meets the arch in front. */
+      var t = j / n, d = t < 0.82 ? 1 - Math.pow(1 - t / 0.82, 2.2) * (1 - 0.12 * t) : 1 - 0.016 * Math.sin(Math.PI * (t - 0.82) / 0.18), p = at(all * d);
+      out.push({ transform: 'translate(' + ((p[0] - last[0]) / 26.88).toFixed(3) + '%,' + ((p[1] - last[1]) / 15.2).toFixed(3) + '%)' });
+    }
+    return out;
+  }
+  A.arrive = function () {
+    var page = document.querySelector('main.auth'); if (!page) { if (scene) scene.remove(); return; }
+    if (scene) { page.insertBefore(scene, page.firstChild); return; }
+    if (arrived) return; arrived = true;
+    if (!Element.prototype.animate || !matchMedia('(min-width: 761px) and (prefers-reduced-motion: no-preference)').matches) return;
+    scene = document.createElement('div'); scene.className = 'auth__scene'; scene.setAttribute('aria-hidden', 'true'); scene.innerHTML = '<div class="auth__fit"><i class="auth__behind"></i><i class="auth__roll"><b></b></i></div><div class="auth__shade"></div>';
+    page.insertBefore(scene, page.firstChild);
+    function gone() { if (scene) { scene.remove(); scene = null; } }
+    var pics = [getComputedStyle(page).backgroundImage, getComputedStyle(scene.querySelector('.auth__behind')).backgroundImage, getComputedStyle(scene.querySelector('b')).backgroundImage].map(function (u) { var i = new Image(); i.src = (/url\("([^"]+)"\)/.exec(u) || [])[1] || ''; return i.decode(); });
+    /* Slow line or a picture missing: the page as it is, without the show. */
+    Promise.race([Promise.all(pics), new Promise(function (_, no) { setTimeout(no, 1200); })]).then(function () {
+      if (!scene) return;
+      scene.querySelector('.auth__shade').animate([{ transform: 'translateX(-38%)' }, { transform: 'translateX(60%)' }], { duration: 1100, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' });
+      scene.querySelector('.auth__roll').animate(rolling(), { duration: 1500, fill: 'both' }).finished.then(function () { return scene && scene.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }).finished; }).then(gone, gone);
+    }, gone);
+  };
+  /* The arch below the name of the section: it swings over from the section somebody comes from. */
+  var arch = null;
+  A.moveArch = function () {
+    var a = document.querySelector('.header__nav a[aria-current="page"]'), old = arch; if (!a || !a.offsetWidth) { arch = null; return; }
+    var now = { key: a.getAttribute('href'), x: a.offsetLeft + 8, w: a.offsetWidth - 16, t: 0 }; arch = now;
+    if (!a.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    /* Drawn anew on the way: it goes on from where it is. */
+    if (old && old.key === now.key) { if (!old.from || performance.now() - old.t > SWING) return; now.from = old.from; now.t = old.t; }
+    else { now.from = old && { x: old.x, w: old.w }; now.t = performance.now(); }
+    var f = now.from, dx = f ? f.x + f.w / 2 - now.x - now.w / 2 : 0, wide = Math.abs(dx) + (f ? (f.w + now.w) / 2 : 0);
+    var run = a.animate(f ? [
+      { transform: 'translateX(' + dx + 'px) scaleX(' + f.w / now.w + ')', easing: 'cubic-bezier(.45, 0, .7, .6)' },
+      { transform: 'translateX(' + dx / 2 + 'px) scale(' + Math.min(wide / now.w, 5) + ', 1.25)', offset: 0.4, easing: 'cubic-bezier(.16, 1, .3, 1)' },
+      { transform: 'none' }
+    ] : [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: SWING, easing: f ? 'linear' : 'cubic-bezier(.16, 1, .3, 1)', pseudoElement: '::after' });
+    run.currentTime = performance.now() - now.t;
+  };
+  var SWING = 460;
   V.login = function () {
     return { bare: true, title: 'Sign in', html: A.authPage('Sign in', '', '<form id="login-pass"><label class="field"><span>Email</span><input type="email" id="login-mail" autocomplete="username" required' + (A.loginEmail ? '' : ' autofocus') + ' value="' + esc(A.loginEmail || '') + '"></label>' +
       '<label class="field"><span>Password</span><input type="password" id="login-password" autocomplete="current-password" required' + (A.loginEmail ? ' autofocus' : '') + '></label>' +
