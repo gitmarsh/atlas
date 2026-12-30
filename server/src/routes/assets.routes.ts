@@ -181,6 +181,13 @@ export function patchFields(db: DB, assetId: string, layout: Layout, changes: Ma
 
 const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };
 
+/** Runs a change of an asset. In a read-only copy of a provider only fields that are Atlas's own may change. */
+export function changeAsset(db: DB, id: string, change: () => void): void {
+  const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
+  change();
+  if (copy() !== before) refuseCopy(db, 'asset', id);
+}
+
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
   const listFor = (where: string, args: string[], withCompany = true) => ({
@@ -228,15 +235,14 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const layout = layoutFields(db, row.layout_id);
     const user = req.user!;
     requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
-    // A read-only copy: only fields that are Atlas's own may change.
-    const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
     tx(db, () => {
-      if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
-      if (body.fields !== undefined) {
-        const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
-        storeFields(db, id, layout, body.fields, previous);
-      }
-      if (copy() !== before) refuseCopy(db, 'asset', id);
+      changeAsset(db, id, () => {
+        if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
+        if (body.fields !== undefined) {
+          const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
+          storeFields(db, id, layout, body.fields, previous);
+        }
+      });
       run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), user.name, id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
     });

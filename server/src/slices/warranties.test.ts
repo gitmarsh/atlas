@@ -36,3 +36,36 @@ it('refuses what makes no sense, and leaves new fields to administrators', async
   const tech = t.addUser('tech@example.com'); expect((await set({}, tech)).status).toBe(403); expect((await cells(ids[0]!))['Warranty End']).toBeUndefined();
   await set({}); expect((await set({ end: '2030-01-01' }, tech)).status).toBe(200);
 });
+
+/** The fields of a layout for this test, added to those it has. */
+const more = async (fields: Rec[], id = 'computer-assets') => { const l = await layout(id); expect((await t.asAdmin({ method: 'PUT', url: `/api/admin/asset-layouts/${id}`, payload: { ...l, fields: [...l.fields, ...fields.map((f) => ({ section: null, wide: false, expiry: false, ...f }))] } })).statusCode).toBe(200); };
+const make = async (fields: Rec[], name = 'W-5') => (await post(t, `/api/companies/${C}/assets`, { layoutId: 'computer-assets', name, fields })).json().id as string;
+const expires = async (id: string) => ((await get(t, '/api/expirations')).json().items as Rec[]).filter((e) => e.asset === id).map((e) => e.date);
+
+it('writes only into a date, never into something else that sounds like it', async () => {
+  await more([{ id: 'pin', label: 'Warranty End PIN', type: 'secret' }, { id: 'yes', label: 'Warranty expired', type: 'checkbox' }, { id: 'who', label: 'Warranty from', type: 'text' }, { id: 'sec', label: 'Warranty End', type: 'secret' }]);
+  const id = await make([{ fieldId: 'pin', value: '4711' }, { fieldId: 'yes', value: 'Yes' }, { fieldId: 'who', value: 'Dell' }, { fieldId: 'sec', value: 'k3y' }]);
+  expect((await set({ ids: [id], start: '2026-01-01' })).status).toBe(200);
+  const reveal = async (f: string) => (await get(t, `/api/assets/${id}/fields/${f}/reveal`)).json().value;
+  expect([await reveal('pin'), await reveal('sec')]).toEqual(['4711', 'k3y']); expect(await cells(id)).toMatchObject({ 'Warranty expired': 'Yes', 'Warranty from': 'Dell', 'Warranty Start': '2026-01-01', 'Warranty End Date': '2028-05-31' }); expect(await expires(id)).toEqual(['2028-05-31']);
+});
+
+it('uses the field that is there, and makes its dates count as expirations', async () => {
+  await more([{ id: 'until', label: 'Warranty Expiration Date', type: 'date' }]); const id = await make([{ fieldId: 'until', value: '2027-01-01' }]), other = await make([{ fieldId: 'until', value: '2027-02-02' }], 'W-6'); expect(await expires(id)).toEqual([]);
+  const tech = t.addUser('tech@example.com'); expect((await set({ ids: [id], start: '2024-01-01' }, tech)).status).toBe(200); // what an administrator set up once is completed for everybody
+  expect([await cells(id), await expires(id), await expires(other)]).toMatchObject([{ 'Warranty Expiration Date': '2028-05-31', 'Warranty Start': '2024-01-01' }, ['2028-05-31'], ['2027-02-02']]); expect((await cells(id))['Warranty End']).toBeUndefined();
+});
+
+it('compares the end with the beginning that is there', async () => {
+  await set({ ids: [ids[0]], start: '2026-01-01' }); const r = await set({ ids: [ids[1], ids[0]], end: '2025-01-01' });
+  expect([r.status, JSON.stringify(r.body)]).toEqual([400, expect.stringContaining('W-1')]); expect([(await cells(ids[0]!))['Warranty End'], (await cells(ids[1]!))['Warranty End']]).toEqual(['2028-05-31', '']);
+  expect((await set({ ids: [ids[0]], end: '' })).status).toBe(200);
+});
+
+it('leaves a read-only copy of a provider alone, like the form of the asset does', async () => {
+  await more([{ id: 'end', label: 'Warranty End', type: 'date', expiry: true }]); const id = await make([{ fieldId: 'end', value: '2027-01-01' }]);
+  const i = (await post(t, '/api/admin/integrations', { provider: 'ninjaone', name: 'Ninja', credentials: { clientId: 'c', clientSecret: 's' }, schedule: 'manual', config: { docs: 'in' } })).json().id as string;
+  t.db.prepare("INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields) VALUES (?, '7', 'computer-assets', ?)").run(i, JSON.stringify({ 'f:ends': 'end' }));
+  t.db.prepare("INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, checked_at) VALUES (?, 'document', '50', '10', ?, 'asset', ?, '2026-01-01')").run(i, C, id);
+  const r = await set({ ids: [ids[1], id] }); expect([r.status, JSON.stringify(r.body)]).toEqual([409, expect.stringContaining('W-5')]); expect((await cells(id))['Warranty End']).toBe('2027-01-01');
+});

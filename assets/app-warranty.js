@@ -10,13 +10,13 @@
   var MAKERS = [['Dell', /\bdell\b/i, 'https://www.dell.com/support/home/en-us/product-support/servicetag/{s}/overview'], ['Lenovo', /lenovo|thinkpad/i, 'https://pcsupport.lenovo.com/us/en/warrantylookup'], ['HP', /\bhp\b|hewlett/i, 'https://support.hp.com/us-en/check-warranty'],
     ['Apple', /apple|macbook|\bimac|iphone|ipad/i, 'https://checkcoverage.apple.com/?sn={s}'], ['Microsoft', /microsoft|surface/i, 'https://mybusinessservice.surface.com/en-US/CheckWarranty/CheckWarranty'], ['Samsung', /samsung/i, 'https://www.samsung.com/us/support/warranty/'], ['ASUS', /asus/i, 'https://www.asus.com/us/support/warranty-status-inquiry/'], ['Acer', /\bacer\b/i, 'https://www.acer.com/us-en/support/warranty']];
 
-  function cell(a, re) { for (var i = 0; i < a.fields.length; i++) { var f = a.fields[i]; if (f.l && f.t !== 'secret' && f.v && re.test(f.l)) return f.v; } return ''; }
+  function cell(a, re, date) { for (var i = 0; i < a.fields.length; i++) { var f = a.fields[i]; if (f.l && (date ? f.t === 'date' : f.t !== 'secret') && f.v && re.test(f.l)) return f.v; } return ''; }
   /* What the tracker knows about one asset, or null for what has no warranty, like a virtual machine. */
   T.of = function (a) {
-    var l = A.layout(a.layout), end = A.isoDate(cell(a, END)) || '', serial = cell(a, SERIAL), model = cell(a, MODEL);
-    if (!l || a.layout === 'virtual-machines' || /virtual|vmware|\bkvm\b|qemu/i.test(model) || !(serial || end || model && l.fields.some(function (f) { return SERIAL.test(f.label) || END.test(f.label); }))) return null;
+    var l = A.layout(a.layout), end = A.isoDate(cell(a, END, true)) || '', serial = cell(a, SERIAL), model = cell(a, MODEL);
+    if (!l || a.layout === 'virtual-machines' || /virtual|vmware|\bkvm\b|qemu/i.test(model) || !(serial || end || model && l.fields.some(function (f) { return SERIAL.test(f.label) || f.type === 'date' && END.test(f.label); }))) return null;
     var words = cell(a, BRAND) + ' ' + model, m = MAKERS.filter(function (x) { return x[1].test(words); })[0], days = end ? A.daysUntil(end) : null;
-    return { id: a.id, name: a.name, company: a.company, kind: l.name, model: model, serial: serial, maker: m ? m[0] : cell(a, BRAND), url: m && serial ? m[2].replace('{s}', encodeURIComponent(serial)) : '', start: A.isoDate(cell(a, START)) || '', end: end, state: !end ? 'none' : days < 0 ? 'over' : days <= SOON ? 'soon' : 'ok', by: a.synced || '' };
+    return { id: a.id, name: a.name, company: a.company, kind: l.name, model: model, serial: serial, maker: m ? m[0] : cell(a, BRAND), url: m && serial ? m[2].replace('{s}', encodeURIComponent(serial)) : '', start: A.isoDate(cell(a, START, true)) || '', end: end, state: !end ? 'none' : days < 0 ? 'over' : days <= SOON ? 'soon' : 'ok', by: a.synced || '' };
   };
   function pill(r) { return '<span class="pill ' + PILL[r.state] + '">' + STATE[r.state] + '</span>'; }
   function client(r) { var c = A.company(r.company); return c ? c.name : ''; }
@@ -26,6 +26,17 @@
   var FILTERS = [{ key: 'client', label: W('Client'), get: client }, { key: 'maker', label: 'Maker', get: function (r) { return r.maker; } }, { key: 'kind', label: 'Kind', get: function (r) { return r.kind; } }, { key: 'state', label: 'Warranty', get: function (r) { return STATE[r.state]; } }];
   function chosen(rows, but) { var f = A.tstate(ID).filters; return rows.filter(function (r) { return FILTERS.every(function (x) { return x.key === but || !f[x.key] || x.get(r) === f[x.key]; }); }); }
 
+  function list(rows) {
+    return { id: ID, rows: rows, rowId: function (r) { return r.id; }, filters: FILTERS, bulk: [{ label: 'Set the warranty', act: 'war-set' }], empty: 'Devices with a serial number or a warranty date appear here by themselves.', columns: [
+      { key: 'name', label: 'Device', html: function (r) { return H.link('#/a/' + r.id, r.name) + (r.model ? '<p class="small muted">' + esc(r.model) + '</p>' : ''); }, get: function (r) { return r.name + ' ' + r.model; } },
+      { key: 'client', label: W('Client'), get: client }, { key: 'kind', label: 'Kind', low: 1 },
+      { key: 'serial', label: 'Serial number', low: 2, html: function (r) { return r.serial ? '<span class="mono">' + esc(r.serial) + '</span>' : '<span class="muted">—</span>'; } },
+      { key: 'state', label: 'Warranty', get: function (r) { return RANK[r.state]; }, html: pill },
+      { key: 'end', label: 'Ends', get: function (r) { return r.end || '9999'; }, html: function (r) { return r.end ? A.date(r.end) + '<p class="small">' + A.daysHtml(r.end) + '</p>' : '<span class="muted">—</span>'; } },
+      { key: 'acts', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + check(r) + btn('Set', 'war-one', 'data-id="' + esc(r.id) + '" aria-label="Set the warranty of ' + esc(r.name) + '"', '', 'btn--ghost') + '</span>'; } }
+    ] };
+  }
+
   function page() {
     var rows = all(), st = A.tstate(ID), base = chosen(rows, 'state'), n = { over: 0, soon: 0, ok: 0, none: 0 }; base.forEach(function (r) { n[r.state]++; });
     var ninja = (A.db.integrations || []).some(function (i) { return i.provider === 'ninjaone'; }), dated = rows.some(function (r) { return r.end; });
@@ -33,14 +44,7 @@
     var main = H.listHead([['Global', '#/global'], ['Warranties']], 'glo:warranties', 'Warranties', W('Which devices are covered, until when, and for which client'), (A.isAdmin() ? '<a class="btn" href="#/admin/alerts">' + icon('clock', 'icon--sm') + 'Be told in time</a>' : '') + btn('Download CSV', 'war-csv', '', 'download')) +
       '<div class="statrow" role="group" aria-label="Show only">' + ['soon', 'over', 'ok', 'none'].map(tile).join('') + '</div>' +
       (!dated && rows.length ? '<div class="banner">' + icon('alert') + '<div class="grow"><strong>No warranty date is known yet</strong><p class="small muted">' + (ninja ? 'NinjaOne can look them up at Dell, HP, Lenovo, Microsoft and others. Turn on “Warranty Tracking” there, under Administration › Apps. The dates come with the sync after that.' : 'Mark devices below and set the date, or connect NinjaOne, which looks warranties up.') + '</p></div></div>' : '') +
-      A.table({ id: ID, rows: rows, rowId: function (r) { return r.id; }, filters: FILTERS, bulk: [{ label: 'Set the warranty', act: 'war-set' }], empty: 'Devices with a serial number or a warranty date appear here by themselves.', columns: [
-        { key: 'name', label: 'Device', html: function (r) { return H.link('#/a/' + r.id, r.name) + (r.model ? '<p class="small muted">' + esc(r.model) + '</p>' : ''); }, get: function (r) { return r.name + ' ' + r.model; } },
-        { key: 'client', label: W('Client'), get: client }, { key: 'kind', label: 'Kind', low: 1 },
-        { key: 'serial', label: 'Serial number', low: 2, html: function (r) { return r.serial ? '<span class="mono">' + esc(r.serial) + '</span>' : '<span class="muted">—</span>'; } },
-        { key: 'state', label: 'Warranty', get: function (r) { return RANK[r.state]; }, html: pill },
-        { key: 'end', label: 'Ends', get: function (r) { return r.end || '9999'; }, html: function (r) { return r.end ? A.date(r.end) + '<p class="small">' + A.daysHtml(r.end) + '</p>' : '<span class="muted">—</span>'; } },
-        { key: 'acts', label: '', sort: false, hide: false, html: function (r) { return '<span class="btn-group">' + check(r) + btn('Set', 'war-one', 'data-id="' + esc(r.id) + '" aria-label="Set the warranty of ' + esc(r.name) + '"', '', 'btn--ghost') + '</span>'; } }
-      ] });
+      A.table(list(rows));
     return { nav: 'global', title: 'Warranties', html: H.shell(H.globalSidebar(ID), main) };
   }
   var global0 = V.global; V.global = function (key, sub) { return A.remote && key === ID ? page() : global0(key, sub); };
@@ -63,7 +67,7 @@
       } });
   }
   function csv() {
-    var rows = chosen(all());
+    var rows = A.tableRows(list(all()));
     A.download('warranties.csv', A.csv.write([[W('Client'), 'Device', 'Kind', 'Maker', 'Model', 'Serial number', 'Warranty', 'Began', 'Ends', 'Days left']].concat(rows.map(function (r) { return [client(r), r.name, r.kind, r.maker, r.model, r.serial, STATE[r.state], r.start, r.end, r.end ? A.daysUntil(r.end) : '']; }))));
   }
   var click0 = A.extraClick;

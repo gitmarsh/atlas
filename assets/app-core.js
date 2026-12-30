@@ -446,10 +446,9 @@
     }
     return h + '<label>View: <select class="input" data-act="t-size"' + T + '>' + sizes.map(function (n) { return '<option' + (n === size ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>';
   };
-  App.table = function (cfg) {
-    var st = App.tstate(cfg.id), hidden = App.db.prefs.cols[cfg.id] || [];
-    var cols = cfg.columns.filter(function (c) { return hidden.indexOf(c.key) < 0; });
-    var val = function (c, r) { var v = c.get ? c.get(r) : r[c.key]; return v == null ? '' : v; };
+  /* The rows a table shows, on all its pages: what the search, the letter and the filters leave, in its order. */
+  App.tableRows = function (cfg) {
+    var st = App.tstate(cfg.id), val = function (c, r) { var v = c.get ? c.get(r) : r[c.key]; return v == null ? '' : v; };
     var rows = cfg.rows.filter(function (r) {
       if (st.q) { var hay = cfg.columns.map(function (c) { return String(val(c, r)); }).join(' ').toLowerCase(); if (hay.indexOf(st.q.toLowerCase()) < 0) return false; }
       if (st.alpha) { var ch = String(val(cfg.columns[0], r)).charAt(0).toUpperCase(); if (st.alpha === '#' ? /[A-Z]/.test(ch) : ch !== st.alpha) return false; }
@@ -464,6 +463,13 @@
         return String(x).localeCompare(String(y), undefined, { numeric: true }) * st.dir;
       });
     }
+    return rows;
+  };
+  App.table = function (cfg) {
+    var st = App.tstate(cfg.id), hidden = App.db.prefs.cols[cfg.id] || [];
+    var cols = cfg.columns.filter(function (c) { return hidden.indexOf(c.key) < 0; });
+    var val = function (c, r) { var v = c.get ? c.get(r) : r[c.key]; return v == null ? '' : v; };
+    var rows = App.tableRows(cfg);
     /* Only what the search and the filters leave can be selected: an action never reaches a row nobody sees. */
     var here = {}; rows.forEach(function (r) { here[cfg.rowId(r)] = 1; }); Object.keys(st.sel).forEach(function (k) { if (!here[k]) delete st.sel[k]; });
     var found = rows.length, sizes = [25, 50, 100], size = App.db.prefs.pageSize || 25;

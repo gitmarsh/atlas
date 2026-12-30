@@ -10,10 +10,12 @@
   /* ================= field types ================= */
   A.FIELD_TYPES = [['text', 'Text'], ['rich', 'Formatted text'], ['textarea', 'Long text'], ['list', 'Drop-down'], ['number', 'Number'], ['date', 'Date'], ['checkbox', 'Yes / No'], ['url', 'Web address'], ['email', 'Email'], ['phone', 'Phone'], ['asset', 'Another asset'], ['secret', 'Secret (encrypted)']];
   var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  /* "2028-01-14" or "Friday, 14 Jan. 2028" as 2028-01-14; '' when it is no date. */
+  /* "2028-01-14", "Friday, 14 Jan. 2028" or "Jan 14, 2028" as 2028-01-14; '' when it is no date. The server reads the same ones. */
   A.isoDate = function (v) {
     var m = /^(\d{4}-\d\d-\d\d)/.exec(v || ''); if (m) return m[1];
-    m = /(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})/i.exec(v || ''); if (!m || !MONTHS[m[2].toLowerCase()]) return '';
+    m = /(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})/i.exec(v || '');
+    if (!m && (m = /([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i.exec(v || ''))) m = [m[0], m[2], m[1], m[3]];
+    if (!m || !MONTHS[m[2].toLowerCase()] || +m[1] < 1 || +m[1] > 31) return '';
     return m[3] + '-' + ('0' + MONTHS[m[2].toLowerCase()]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
   };
   A.listItems = function (id) { var l = A.find(A.db.lists, id); return l && l.entries ? l.entries.map(function (e) { return e.name; }) : []; };

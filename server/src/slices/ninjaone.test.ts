@@ -21,7 +21,7 @@ const phone = (): Rec => ({ id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', d
 const wap = (): Rec => ({ id: 4, organizationId: 10, nodeClass: 'NMS_WAP', displayName: 'AP-Lobby', ipAddresses: ['10.0.0.20'], macAddresses: ['AA:BB:CC:00:00:04'] });
 
 describe('ninjaone devices', () => {
-  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; expand?: 'repeated' | 'refused' };
+  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; expand?: 'repeated' | 'refused' | 'first only' };
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
   const sync = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'devices' })).body.runs[0];
   const map = (o: object = { companyId: 'exampleco' }) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: null, ...o }] });
@@ -52,7 +52,7 @@ describe('ninjaone devices', () => {
       switch (url.pathname) {
         case '/v2/organizations': return page(api.orgs);
         case '/v2/devices-detailed': { // like the real one: nothing about warranty, owner, role and policy unless asked, in the way it understands
-          const asked = api.expand === 'repeated' ? q.getAll('expand') : (q.get('expand') ?? '').split(',');
+          const asked = api.expand === 'repeated' || (api.expand === 'first only' && q.getAll('expand').length > 1) ? q.getAll('expand') : (q.get('expand') ?? '').split(',').slice(0, api.expand === 'first only' ? 1 : 9);
           if (api.expand === 'refused' && q.has('expand')) return json({ resultCode: 'bad' }, 400);
           return page(api.devices.map(({ references, ...d }) => { const kept = Object.fromEntries(Object.entries((references ?? {}) as Rec).filter(([k]) => asked.includes(k))); return Object.keys(kept).length ? { ...d, references: kept } : d; }));
         }
@@ -96,6 +96,9 @@ describe('ninjaone devices', () => {
   it('asks for the warranty in whichever way NinjaOne understands, and does without when it does not', async () => {
     api.expand = 'repeated'; await sync(); await map(); await sync();
     expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01', 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Servers' });
+    // The first way brings something here, but not everything; and the first page has nothing to show at all.
+    const { references, ...bare } = api.devices[0]!; api.expand = 'first only'; api.devices = [...api.devices, ...Array.from({ length: 30 }, (_, n) => ({ ...bare, id: 1000 + n, displayName: `Bare ${n}`, systemName: `Bare ${n}`, system: undefined })), { ...api.devices[0]!, id: 2000, displayName: 'Late', systemName: 'Late', system: { serialNumber: 'SN-LATE' } }];
+    api.devices[0] = bare; await sync(); expect(values(await asset('Late'))).toMatchObject({ 'Warranty End': '2030-01-01', 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Servers' });
     api.expand = 'refused'; expect(await sync()).toMatchObject({ status: 'ok' }); expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01' });
   });
 

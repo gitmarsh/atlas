@@ -271,7 +271,8 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
 
 The tracker (`assets/app-warranty.js`, Global › Warranties) is worked out on the page from fields every asset has: "Warranty End", "Warranty Start",
 the serial number and the model. Virtual machines are left out. `POST /api/warranties` sets the dates of up to 500 assets and gives a layout the two
-fields when it lacks them (administrators only). The end is an expiry field, so alerts and Expirations know it too.
+fields when it lacks them: the end only for administrators, the rest for everybody once it is there. Only fields of the type date count. The end is made an
+expiry field, so alerts and Expirations know it too; `followExpiry` brings dates that were there before along. Read-only copies answer 409, as elsewhere.
 
 NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
 several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.

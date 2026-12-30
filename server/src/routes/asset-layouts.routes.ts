@@ -82,7 +82,7 @@ export function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutF
 }
 
 /** A field that counts as an expiration from now on, or no longer, or is gone: Expirations follow at once. */
-function followExpiry(db: DB, layoutId: string, fields: LayoutField[], before: LayoutField[]): void {
+export function followExpiry(db: DB, layoutId: string, fields: LayoutField[], before: LayoutField[]): void {
   const counts = (list: LayoutField[], id: string) => list.some((f) => f.id === id && f.expiry);
   for (const id of new Set([...fields, ...before].map((f) => f.id))) {
     if (counts(fields, id) === counts(before, id)) continue;
