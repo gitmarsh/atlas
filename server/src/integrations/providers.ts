@@ -66,7 +66,7 @@ export const PROVIDERS: Provider[] = [
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Dashboard API key', secret: true }] },
     syncs: [{ key: 'assets', label: 'Devices and license', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Networks and VLANs', kinds: [], mapsTo: ['network'] }],
     layoutId: 'network-devices',
-    docs: 'https://developer.cisco.com/meraki/api-v1/!',
+    docs: 'https://developer.cisco.com/meraki/api-v1/',
   },
   {
     code: 'cipp', name: 'CIPP', category: 'identity',

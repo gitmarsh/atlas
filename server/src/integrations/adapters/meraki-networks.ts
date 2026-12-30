@@ -7,7 +7,7 @@ import { syncNetworks } from '../network-sync.js';
 import { contextFor, type IntegrationRow } from '../runner.js';
 import { ConnectError, type ConnectContext } from '../types.js';
 import { text, type Row } from './assets.js';
-import { get, list } from './meraki.js';
+import { get, list } from './meraki-api.js';
 
 const AT_ONCE = 4; // Meraki allows ten questions a second for each organization
 const WIDEST_ROUTE = 16; // "10.0.0.0/8" is a direction, not a network
@@ -44,11 +44,11 @@ async function siteNets(ctx: ConnectContext, net: Row, sourceId: string, devices
 }
 
 export async function syncMerakiNetworks(db: DB, row: IntegrationRow) {
-  const ctx = contextFor(row), orgs = await list(ctx, '/organizations', 'id'), single = orgs.length === 1, found: Net[] = [], notes: string[] = [], read = new Set<string>(), unread = new Set<string>();
+  const ctx = contextFor(row), orgs = await list(ctx, '/organizations'), single = orgs.length === 1, found: Net[] = [], notes: string[] = [], read = new Set<string>(), unread = new Set<string>();
   let refused: ConnectError | null = null;
   for (const org of orgs) {
     let nets: Row[], devices: Row[];
-    try { [nets, devices] = await Promise.all([list(ctx, `/organizations/${org.id}/networks`, 'id'), list(ctx, `/organizations/${org.id}/devices`, 'serial')]); } catch (e) {
+    try { [nets, devices] = await Promise.all([list(ctx, `/organizations/${org.id}/networks`), list(ctx, `/organizations/${org.id}/devices`)]); } catch (e) {
       if (!(e instanceof ConnectError) || (e.status !== 403 && e.status !== 404)) throw e;
       refused = e; notes.push(`${text(org.name) || org.id} was left out (${e.message})`); continue;
     }
