@@ -16,7 +16,7 @@ import { logActivity } from '../records.js';
 import { encryptSecret } from '../slices/crypto.js';
 
 const settingsSchema = z.object({ provider: z.enum(['off', 'anthropic', 'openai']), baseUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://'), model: z.string().trim().max(200), key: z.string().trim().max(500) }).partial();
-const askSchema = z.object({ turns: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(30_000) })).min(1).max(40).refine((t) => t[t.length - 1]!.role === 'user' && t[0]!.role === 'user', 'Ask a question') });
+const askSchema = z.object({ page: z.object({ type: z.string().max(40), id: z.string().max(100) }).optional(), turns: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(30_000) })).min(1).max(40).refine((t) => t[t.length - 1]!.role === 'user' && t[0]!.role === 'user', 'Ask a question') });
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
@@ -34,7 +34,11 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return out(next);
   });
 
-  app.post('/api/assistant', async (req) => ask(db, req.user!, parse(askSchema, req.body).turns));
+  app.post('/api/assistant', async (req) => { 
+    const { turns, page } = parse(askSchema, req.body), here = page && new Lookup(db, req.user!).here(page.type, page.id), last = turns[turns.length - 1]!;
+    // Part of the question, not of the instructions: names of records are written by many people.
+    return ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns);
+  });
   app.post('/api/admin/ai/test', async (req) => { requireAdmin(req); return ask(db, req.user!, [{ role: 'user', text: 'How many clients are documented? Answer in one short sentence.' }]); });
 
   /* ---------- MCP: JSON-RPC over HTTP, without sessions or streams ---------- */

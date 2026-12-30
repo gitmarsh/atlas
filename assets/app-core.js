@@ -163,6 +163,7 @@
     pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
     play: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    dockside: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16h10"/>', pip: '<path d="M21 10V6a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h4"/><rect x="12" y="13" width="10" height="7" rx="1.5"/>', grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>',
     logout: '<path d="M10 4H5v16h5"/><path d="M15 8l4 4-4 4M19 12H9"/>',
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
@@ -276,9 +277,10 @@
     el.hidden = true; void el.offsetWidth; el.hidden = false; toastAt = Date.now(); App.placeToast();
     clearTimeout(toastTimer); if (!failed) toastTimer = setTimeout(App.hideToast, undo ? 8000 : 3400);
   };
-  /* Above the bar with the bulk actions, wherever that is. */
+  /* Above the bar with the bulk actions, wherever that is, and above the assistant's question. */
   App.placeToast = function () {
-    var el = document.getElementById('toast'), bar = document.querySelector('.bulkbar'), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    var el = document.getElementById('toast'), ask = document.querySelector('.aide:not([hidden]) .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
+    var bar = document.querySelector('.bulkbar') || (under ? ask : null), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
   };
   App.leaveToast = function () { var el = document.getElementById('toast'); if (el.classList.contains('toast--bad') && Date.now() - toastAt > 1000) App.hideToast(); };
@@ -311,11 +313,12 @@
   /* ---------- modal ---------- */
   var modalCb = null, lastFocus = null, lastKey = null, before = '';
   function entered(form) { return [].map.call(form.elements, function (x) { return x.type === 'checkbox' || x.type === 'radio' ? x.checked : x.type === 'file' ? x.files.length : x.value; }).join('\u0001'); }
+  function lock(on) { ['app', 'aide'].forEach(function (id) { var el = document.getElementById(id); if (el) el.inert = on; }); }
   App.modal = function (opts) {
     var root = document.getElementById('modal-root');
     modalCb = opts.onSubmit || null; App.modalExtra = opts.extra ? opts.extra.run : null;
     if (!root.firstChild) { lastFocus = document.activeElement; lastKey = App.focusKey(lastFocus); }
-    document.getElementById('app').inert = true; /* the page behind a dialog is out of reach, for the keyboard too */
+    lock(true); /* the page behind a dialog is out of reach, for the keyboard too */
     root.innerHTML = '<div class="modal-back" data-act="modal-back"><form class="modal' + (opts.wide ? ' modal--wide' : '') + '"' + (opts.guard ? ' data-guard' : '') + ' id="modal-form" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
       '<header class="modal__head"><h2>' + esc(opts.title) + '</h2><button type="button" class="btn btn--ghost btn--icon" data-act="modal-close" aria-label="Close">' + icon('x') + '</button></header>' +
       '<div class="modal__body">' + opts.body + '</div>' +
@@ -340,7 +343,7 @@
   };
   App.keepModal = function () { var f = document.getElementById('modal-form'), ask = f && f.querySelector('.modal__ask'); if (!ask) return; ask.remove(); f.querySelector('.modal__foot').hidden = false; (f.querySelector('input:not([type=hidden]), select, textarea') || f).focus(); };
   App.closeModal = function () {
-    document.getElementById('modal-root').innerHTML = ''; modalCb = null; document.getElementById('app').inert = false;
+    document.getElementById('modal-root').innerHTML = ''; modalCb = null; lock(false);
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); else App.refocus(lastKey);
     lastFocus = lastKey = null;
   };

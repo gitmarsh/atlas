@@ -1,5 +1,5 @@
-/* The assistant: questions about the documentation, answered by the provider set under Admin > AI. The conversation
-   lives in this tab only. */
+/* The assistant: questions about the documentation, answered by the provider set under Admin > AI. It is a panel beside
+   the pages (app-dock.js moves it), so it stays while somebody goes through them. The conversation lives in this tab only. */
 (function () {
   'use strict';
   var A = window.App, V = A.views, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn;
@@ -19,23 +19,79 @@
     return out.join('');
   }
   A.pretty = pretty;
-  var TRY = ['Which warranties end in the next 90 days?', 'What do we know about the firewall of …?', 'How do we offboard an employee?', 'Which clients have no backup documented?'];
-  V.assistant = function () {
-    var log = turns.map(function (t) {
-      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + pretty(t.text) + '</div>' + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '')) + '</div>';
-    }).join('');
-    return { nav: '', title: 'Assistant', html: '<div class="page chat"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('ai:assistant') + '</span><h1>Assistant</h1></div>' + (turns.length ? btn('New conversation', 'ai-new', '', 'plus') : '') + '</div>' +
-      '<div class="chat__log" aria-live="polite">' + (log || '<div class="card" style="padding:20px"><p>Ask about anything in your documentation. The assistant looks it up and names its sources. It cannot change anything, and it never sees passwords or secret fields.</p><div class="chat__try">' + TRY.map(function (t) { return '<button type="button" class="chip" data-act="ai-try">' + esc(W(t)) + '</button>'; }).join('') + '</div></div>') + (busy ? '<div class="chat__turn chat__turn--assistant muted">Looking it up…</div>' : '') + '</div>' +
-      '<form id="ai-form" class="chat__form"><textarea id="ai-text" class="input" rows="2" placeholder="Your question" aria-label="Your question"' + (busy ? ' disabled' : '') + '></textarea><button type="submit" class="btn btn--primary"' + (busy ? ' disabled' : '') + '>' + icon('send', 'icon--sm') + 'Ask</button></form></div>' };
-  };
-  function show() { A.render(); var l = document.querySelector('.chat__log'); if (l) l.lastElementChild.scrollIntoView({ block: 'end' }); var t = document.getElementById('ai-text'); if (t && !busy) t.focus(); }
+  /* ================= the panel ================= */
+  var D = document, KEY = 'atlas-assistant', KEPT = 'atlas-assistant-talk', shell = null, dock = null, off = '', short = false, was = '', saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  var TRY = ['Which warranties end in the next 90 days?', 'How do we offboard an employee?', 'Which clients have no backup documented?'];
+  var TRY_HERE = { company: ['What should I know about this client?', 'What ends here in the next 90 days?', 'What is missing in this documentation?'], '': ['Sum this up for me', 'What else do we know about this?', 'What is missing here?'] };
+  var PATH = { c: 'company', a: 'asset', passwords: 'password', processes: 'process', racks: 'rack', websites: 'website', networks: 'network', scripts: 'script', ai: 'ai', kba: 'article' };
+  function el(id) { return D.getElementById(id); }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} }
+  function small() { return matchMedia('(max-width: 760px)').matches; }
+  /* The record on the page. The question goes along with it, unless somebody took it out. */
+  function page() { var p = location.hash.replace(/^#\/?/, '').split('/'), t = PATH[p[0]], i = t && p[1] && A.info(t, decodeURIComponent(p[1])); return i ? { type: t, id: i.id || decodeURIComponent(p[1]), name: i.name, icon: i.icon } : null; }
+  function about() { var p = page(); return p && off !== p.type + p.id ? p : null; }
+  function tool(act, ic, name, key) { return '<button type="button" class="aide__btn" data-act="' + act + '"' + (key ? ' data-key="' + key + '"' : '') + ' aria-label="' + name + '" title="' + name + '">' + icon(ic, 'icon--sm') + '</button>'; }
+  function build() {
+    shell = D.createElement('div'); shell.id = 'aide'; shell.className = 'aide'; shell.hidden = true;
+    shell.innerHTML = '<div class="aide__to aide__to--side" aria-hidden="true"></div><div class="aide__to aide__to--bar" aria-hidden="true"></div><section class="aide__panel" aria-label="Assistant"><div class="aide__head"><button type="button" class="aide__btn aide__grip" data-grip aria-label="Move the assistant" aria-describedby="aide-how">' + icon('grip', 'icon--sm') + '</button><span id="aide-how" class="sr-only">Arrow keys move it. Left takes it off the edge, Right at the edge docks it, Down at the bottom makes it a bar.</span>' +
+      icon('ai:assistant', 'aide__logo') + '<h2>Assistant</h2><span class="aide__tools">' + tool('aide-new', 'plus', 'New conversation') + tool('aide-last', 'up', 'Show or hide the last answer') + tool('aide-to', 'dockside', 'Dock on the right', 'docked') + tool('aide-to', 'pip', 'Let it float', 'floating') + tool('aide-to', 'dock', 'Bar at the bottom', 'bar') + tool('aide-close', 'x', 'Close the assistant') + '</span></div>' +
+      '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span id="aide-about"></span><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>';
+    D.body.insertBefore(shell, el('modal-root'));
+    dock = A.dock(shell, shell.querySelector('.aide__panel'), { width: 360, height: 600, mode: /^(docked|floating|bar)$/.test(saved.mode) ? saved.mode : 'docked', spot: saved.spot, handle: '.aide__head', on: function (m, spot) { saved.mode = m; saved.spot = spot; keep(); short = false; place(); } });
+    /* A reload, also the one after an update, keeps the conversation. It never outlives the tab or the session. */
+    try { var k = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); if (k && A.db.user && k.of === A.db.user.id) { turns = k.turns; el('ai-text').value = k.draft; } } catch (e) {}
+    log();
+  }
+  function log() {
+    if (!shell) return;
+    var p = about(), first = p ? (TRY_HERE[p.type] || TRY_HERE['']) : TRY;
+    el('aide-log').innerHTML = turns.map(function (t) {
+      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + pretty(t.text) + '</div>' + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '')) + '</div>';
+    }).join('') + (busy ? '<div class="chat__turn chat__turn--assistant muted">Looking it up…</div>' : '') ||
+      '<div class="aide__start"><p>Ask about anything in your documentation. The assistant names its sources, changes nothing, and never sees passwords or secret fields.</p>' + first.map(function (t) { return '<button type="button" class="chip" data-act="ai-try">' + esc(W(t)) + '</button>'; }).join('') + '</div>';
+    shell.toggleAttribute('data-talk', !!turns.length); shell.querySelector('#ai-form [type=submit]').disabled = busy;
+    var l = el('aide-log'), q = l.querySelectorAll('.chat__turn--user'); if (q.length) l.scrollTop += (q[q.length - 1].getBoundingClientRect().top - l.getBoundingClientRect().top) / (parseFloat(getComputedStyle(D.body).zoom) || 1) - 12;
+  }
+  /* What the page around it has to know: how much room is left, and what the button in the header says. */
+  function place() {
+    var on = !!shell && !shell.hidden, m = on ? dock.mode() : ''; if (on) D.documentElement.setAttribute('data-aide', m); else D.documentElement.removeAttribute('data-aide');
+    if (shell) shell.toggleAttribute('data-short', short);
+    var b = D.querySelector('.header [data-act="aide"]'); if (b) b.setAttribute('aria-pressed', String(on));
+    if (m !== was) { was = m; window.dispatchEvent(new Event('resize')); A.placeToast(); }
+  }
+  function sync() {
+    var may = A.remote && A.signedIn() && A.db.assistant && !!D.querySelector('#app > .header'), show = !!(may && saved.open), hid = !shell || shell.hidden;
+    if (!A.signedIn()) try { sessionStorage.removeItem(KEPT); } catch (e) {}
+    if (show && !shell) build();
+    if (shell) shell.hidden = !show;
+    if (show) {
+      var p = page(), a = about(); if (hid) dock.fit(true);
+      el('aide-about').innerHTML = !p ? '' : '<button type="button" class="aide__about" data-act="aide-about" aria-pressed="' + !!a + '" title="' + (a ? 'The question is about this record. Click to leave it out' : 'Click to ask about this record') + '">' + icon(a ? p.icon : 'plus', 'icon--sm') + '<span>' + esc(p.name) + '</span></button>';
+      if (!turns.length && !busy) log();
+    }
+    place();
+  }
+  function open(text) { saved.open = true; keep(); sync(); if (!shell || shell.hidden) return; var t = el('ai-text'); if (text) t.value = text; if (text || !matchMedia('(pointer: coarse)').matches) t.focus(); }
+  function close() { saved.open = false; keep(); sync(); var b = D.querySelector('.header [data-act="aide"]'); if (b) b.focus(); }
+  function clear() { turns = []; busy = false; round++; if (shell) { el('ai-text').value = ''; log(); } }
+  var round = 0;
   function ask(text) {
     text = text.trim(); if (!text || busy) return;
-    turns.push({ role: 'user', text: text }); busy = true; show();
-    Api.post('/api/assistant', { turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.text }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { turns.push({ role: 'assistant', text: r.text, sources: r.sources }); }, function (e) { turns.pop(); A.toast(e.message); A.asked = text; }).then(function () {
-      busy = false; if (/^#\/assistant/.test(location.hash)) { show(); if (A.asked) { document.getElementById('ai-text').value = A.asked; A.asked = ''; } }
+    var p = about(), mine = round; turns.push({ role: 'user', text: text, about: p ? p.name : '' }); busy = true; short = false; el('ai-text').value = ''; log(); place();
+    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.text }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources }); }, function (e) { if (mine !== round) return; turns.pop(); A.toast(e.message, true); if (!el('ai-text').value) el('ai-text').value = text; }).then(function () {
+      if (mine !== round) return; busy = false; log(); place();
+      if (shell.hidden && A.signedIn() && turns.length && turns[turns.length - 1].role === 'assistant') A.toast('The assistant has answered', { undo: function () { open(); }, label: 'Show' });
     });
   }
+  A.aide = { toggle: function () { if (shell && !shell.hidden) close(); else open(); }, clear: clear };
+  /* Old addresses and links to the assistant open the panel. */
+  V.assistant = function () { history.replaceState(null, '', '#/dashboard'); saved.open = true; return V.dashboard(); };
+  D.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href="#/assistant"]'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); open(); } });
+  window.addEventListener('hashchange', function () { if (small() && saved.open && shell && !shell.hidden) { saved.open = false; sync(); } });
+  window.addEventListener('pagehide', function () { if (!shell || !A.signedIn() || !(turns.length || el('ai-text').value)) return; try { sessionStorage.setItem(KEPT, JSON.stringify({ of: A.db.user.id, draft: el('ai-text').value || (busy ? turns[turns.length - 1].text : ''), turns: busy ? turns.slice(0, -1) : turns })); } catch (e) {} });
+  var after0 = A.afterRender; A.afterRender = function () { if (after0) after0.apply(this, arguments); sync(); };
+  var signed0 = A.setSignedIn; A.setSignedIn = function (yes) { if (!yes) clear(); return signed0.apply(this, arguments); };
   function load() { return Api.get('/api/admin/ai').then(function (r) { S = r; A.render(); }, function () {}); }
   function aiPage() {
     if (!S) { load(); return { nav: 'admin', title: 'AI', html: H.shell(H.adminSidebar('ai'), '<p class="muted">Loading…</p>') }; }
@@ -58,8 +114,13 @@
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
     if (A.remote) switch (act) {
-      case 'ai-new': turns = []; show(); return;
-      case 'ai-try': document.getElementById('ai-text').value = el.textContent; document.getElementById('ai-text').focus(); return;
+      case 'aide': A.aide.toggle(); return;
+      case 'aide-close': close(); return;
+      case 'aide-new': clear(); sync(); D.getElementById('ai-text').focus(); return;
+      case 'aide-to': dock.to(el.getAttribute('data-key')); D.getElementById('ai-text').focus(); return;
+      case 'aide-last': short = !short; place(); return;
+      case 'aide-about': var p = page(); if (p) { off = off === p.type + p.id ? '' : p.type + p.id; sync(); D.getElementById('ai-text').focus(); } return;
+      case 'ai-try': ask(el.textContent); return;
       case 'ai-setup': form(); return;
       case 'ai-test': A.toast('Asking…'); Api.try(Api.post('/api/admin/ai/test'), null).then(function (r) { if (r) A.toast('It answers: ' + r.text); }); return;
     }
@@ -69,5 +130,5 @@
   A.extraChange = function (act, el) { if (act === 'ai-provider') { document.getElementById('ai-more').innerHTML = fields(Object.assign({}, S, { provider: el.value }, el.value === S.provider ? {} : { model: '', baseUrl: '', hasKey: false })); return; } return change0 && change0(act, el); };
   var submit0 = A.extraSubmit;
   A.extraSubmit = function (f) { if (f.id === 'ai-form') { ask(document.getElementById('ai-text').value); return; } return submit0 && submit0(f); };
-  document.addEventListener('keydown', function (e) { if (e.target.id === 'ai-text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(e.target.value); } });
+  document.addEventListener('keydown', function (e) { if (e.target.id === 'ai-text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(e.target.value); } if (e.key === 'Escape' && dock && dock.mode() === 'bar' && turns.length && !short && e.target.closest && e.target.closest('#aide')) { short = true; place(); } });
 })();

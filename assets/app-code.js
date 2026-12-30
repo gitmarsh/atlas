@@ -181,7 +181,9 @@
     if (!node) return;
     var t = field(); had = node.isConnected ? { focus: D.activeElement === t, a: t.selectionStart, b: t.selectionEnd, y: node.scrollTop, x: node.scrollLeft } : null;
   };
+  var after0 = A.afterRender;
   A.afterRender = function () {
+    if (after0) after0.apply(this, arguments);
     var slot = D.getElementById('code-slot'), s = slot && find(slot.getAttribute('data-id')); if (!s) return;
     if (!node || on !== s.id || node.getAttribute('data-syntax') !== syntax(s)) { build(s); had = null; }
     slot.appendChild(node); paint();

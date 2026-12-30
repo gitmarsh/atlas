@@ -14,6 +14,7 @@
   }
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(function (t) { document.addEventListener(t, active, { passive: true, capture: true }); });
   function forget() {
+    if (A.aide) A.aide.clear();
     A.db = Object.assign(A.db, { companies: [], assets: [], passwords: [], articles: [], vault: [], processes: [], networks: [], racks: [], websites: [], scripts: [], ai: [], activity: [], flags: [], recents: [], favorites: [] });
   }
   A.forget = forget;

@@ -485,6 +485,8 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
+- **Assistant panel** (`app-assistant.js`, moved by `app-dock.js`): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
+  record) with a question; the server adds its name to that question only if the person may see it. The conversation is in memory, and in `sessionStorage` across a reload.
 - **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
   entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
 - **Import from another documentation system** (`import/documentation.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key

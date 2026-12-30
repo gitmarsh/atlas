@@ -71,6 +71,12 @@ export class Lookup {
   }
   private line(t: Type, r: Row): string { const c = t === 'client' ? '' : this.clientName(r.company_id); return `${t} ${r.id}: ${r.name}${t === 'asset' ? ` [${this.kind(r)}]` : t === 'ai' ? ` [${KINDS[(r as unknown as AiRow).kind]}]` : t === 'network' ? ` [${r.cidr}]` : ''}${c ? ` (${c})` : t === 'client' ? '' : ' (every client)'}`; }
 
+  /** The record somebody has open, in one line, or nothing when it is not theirs to see. */
+  here(type: string, id: string): string {
+    const t = TYPES.find((x) => x === (type === 'company' ? 'client' : type)), r = t && one<Row>(this.db, `SELECT * FROM ${TABLE[t]} WHERE id = ?`, id);
+    return t && r && this.may(t, r) ? this.line(t, r) : '';
+  }
+
   run(name: string, input: Record<string, unknown>): string {
     if (name === 'search') {
       const words = String(input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean), cid = this.clientId(input.client), only = TYPES.find((t) => t === input.type);
