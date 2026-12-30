@@ -32,7 +32,7 @@
   function usersPage() {
     var db = A.db, b = function (l, act, id, ic, cls, label) { return '<button type="button" class="btn btn--ghost btn--icon ' + (cls || '') + '" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="' + esc(label || l) + '">' + icon(ic, 'icon--sm') + '</button>'; };
     var main = H.listHead([['Admin', '#/admin'], ['Users']], 'user', 'Users', 'Invite and manage your users', btn('Invite user', 'user-new', '', 'plus', 'btn--primary')) +
-      A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.id; },
+      A.table({ id: 'ad-users', phone: ['email', 'role', 'signin'], below: true, rows: db.users, rowId: function (u) { return u.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
           { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups', low: 1 }, { key: 'role', label: 'Role', get: function (u) { var c = u.portalCompany && A.company(u.portalCompany); return u.role + (c ? ' · ' + c.name : ''); } },

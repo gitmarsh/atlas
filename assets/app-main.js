@@ -96,6 +96,10 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!A.db.prefs.theme) A.render(); });
   window.addEventListener('scroll', function () { if (document.querySelector('.bulkbar')) A.placeToast(); if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 
+  /* Once the page has moved, what is under the bar is no longer its own background. */
+  function scrolled() { document.documentElement.classList.toggle('is-scrolled', scrollY > 4); }
+  window.addEventListener('scroll', scrolled, { passive: true }); scrolled();
+
   /* ---------- menus and header search ---------- */
   function closeMenus() {
     var open = document.querySelectorAll('.menu:not([hidden])');
@@ -111,6 +115,13 @@
     /* In a table that scrolls the menu would be cut off, so it floats above the page. */
     if (btn.closest('.table-wrap')) { var at = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1, h = m.offsetHeight * z, up = at.bottom + h > innerHeight; m.style.cssText = 'position:fixed;left:auto;right:' + (document.documentElement.clientWidth - at.right) / z + 'px;top:' + (up ? Math.max(8, at.top - h - 6) : at.bottom + 6) / z + 'px'; }
     var f = m.querySelector('[data-act="menu-filter"]'); if (f) { f.value = ''; narrow(f); f.focus(); }
+  }
+  /* Draws the page anew after a tick in a menu. The menu stays open and the box keeps the focus, for the next tick. */
+  function redrawUnder(el) {
+    var m = el.closest('.menu'), id = m && m.id, act = el.getAttribute('data-act'), key = el.getAttribute('data-key'); A.render();
+    m = id && document.getElementById(id); var b = m && document.querySelector('[data-menu="' + id.slice(5) + '"]'); if (!b) return;
+    if (m.hidden) toggleMenu(b);
+    var x = [].filter.call(m.querySelectorAll('[data-act="' + act + '"]'), function (i) { return i.getAttribute('data-key') === key; })[0]; if (x) x.focus({ preventScroll: true });
   }
   /* Only what matches stays in a long menu; Enter takes the first, the arrows go through them. */
   function narrow(f) {
@@ -128,7 +139,7 @@
     var on = e.target.closest && e.target.closest('[data-menu][aria-expanded="true"]');
     if (on && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { var l = [].filter.call(document.getElementById('menu-' + on.getAttribute('data-menu')).querySelectorAll('a, button, input'), function (x) { return x.offsetParent; }); if (l.length) { e.preventDefault(); l[e.key === 'ArrowDown' ? 0 : l.length - 1].focus(); } return true; }
     var m = e.target.closest && e.target.closest('.menu'); if (!m || ['ArrowDown', 'ArrowUp', 'Enter'].indexOf(e.key) < 0) return false;
-    var items = [].filter.call(m.querySelectorAll('.menu__item'), function (x) { return x.offsetParent && x.tagName !== 'DIV' && x.tagName !== 'LABEL'; }), at = items.indexOf(document.activeElement);
+    var items = [].filter.call(m.querySelectorAll('.menu__item'), function (x) { return x.offsetParent && x.tagName !== 'DIV'; }).map(function (x) { return x.tagName === 'LABEL' ? x.querySelector('input') : x; }), at = items.indexOf(document.activeElement);
     if (e.key === 'Enter') { if (e.target.getAttribute('data-act') !== 'menu-filter' || !items[0]) return false; e.preventDefault(); items[0].click(); return true; }
     if (!items.length) return false;
     e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); return true;
@@ -387,9 +398,9 @@
       case 't-col':
         var hidden = (db.prefs.cols[t] || []).filter(function (x) { return x !== k; });
         if (!el.checked) hidden.push(k);
-        db.prefs.cols[t] = hidden; A.save(); A.render(); break;
+        db.prefs.cols[t] = hidden; A.save(); redrawUnder(el); break;
       case 't-filter': st.filters[k] = el.value; A.render(); break;
-      case 't-compact': db.prefs.compact = el.checked; A.save(); A.render(); break;
+      case 't-compact': db.prefs.compact = el.checked; A.save(); redrawUnder(el); break;
       case 't-size': db.prefs.pageSize = +el.value; A.save(); A.render(); break;
       case 't-row': st.sel[k] = el.checked; A.render(); break;
       case 't-all':

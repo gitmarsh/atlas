@@ -27,7 +27,7 @@
   function chosen(rows, but) { var f = A.tstate(ID).filters; return rows.filter(function (r) { return FILTERS.every(function (x) { return x.key === but || !f[x.key] || x.get(r) === f[x.key]; }); }); }
 
   function list(rows) {
-    return { id: ID, rows: rows, rowId: function (r) { return r.id; }, filters: FILTERS, bulk: [{ label: 'Set the warranty', act: 'war-set' }], empty: 'Devices with a serial number or a warranty date appear here by themselves.', columns: [
+    return { id: ID, phone: ['client', 'serial', 'state', 'end'], below: true, rows: rows, rowId: function (r) { return r.id; }, filters: FILTERS, bulk: [{ label: 'Set the warranty', act: 'war-set' }], empty: 'Devices with a serial number or a warranty date appear here by themselves.', columns: [
       { key: 'name', label: 'Device', html: function (r) { return H.link('#/a/' + r.id, r.name) + (r.model ? '<p class="small muted">' + esc(r.model) + '</p>' : ''); }, get: function (r) { return r.name + ' ' + r.model; } },
       { key: 'client', label: W('Client'), get: client }, { key: 'kind', label: 'Kind', low: 1 },
       { key: 'serial', label: 'Serial number', low: 2, html: function (r) { return r.serial ? '<span class="mono">' + esc(r.serial) + '</span>' : '<span class="muted">—</span>'; } },

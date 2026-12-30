@@ -86,8 +86,9 @@
     return gone ? Api.del('/api/companies/' + enc(cid) + '/logo') : Promise.resolve();
   };
   function textForm(c, key) {
+    var over = false;
     A.modal({ title: key === 'notes' ? 'Quick notes of ' + c.name : 'Portal overview of ' + c.name, wide: true, guard: true, body: A.editorField(key === 'notes' ? 'Only your team sees this' : W('The client sees this in the portal'), key, c[key], true, true),
-      onSubmit: function (d) { var b = {}; b[key] = d[key]; Api.try(Api.put('/api/companies/' + enc(c.id), b), 'Saved').then(function (r) { if (r) { A.closeModal(); reload(); } }); return false; } });
+      onSubmit: function (d) { if (d[key] === A.formStart()[key]) return true; var b = {}; b[key] = d[key]; if (!over) b.seen = c[key] || ''; Api.try(Api.put('/api/companies/' + enc(c.id), b).catch(function (e) { over = over || e.status === 409; throw e; }), 'Saved').then(function (r) { if (r) { A.closeModal(); reload(); } }); return false; } });
   }
 
   /* ================= public article links ================= */

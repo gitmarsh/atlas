@@ -37,7 +37,7 @@ interface PasswordRow {
 const optionalText = z.string().trim().max(2000, 'Keep it under 2000 characters').optional();
 const optionalUrl = z.string().trim().url('Enter a full URL starting with http:// or https://').max(2000).optional();
 
-const createSchema = z.object({
+export const createSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
   username: optionalText,
   password: z.string().max(2000, 'Keep it under 2000 characters').optional(),
@@ -54,6 +54,19 @@ const createSchema = z.object({
   target: z.object({ integrationId: z.string(), kind: z.enum(['collection', 'folder']), id: z.string() }).nullable().optional(),
 });
 const updateSchema = createSchema.omit({ target: true }).partial();
+
+/** Adds a password of a client, in Atlas only. Runs inside a transaction of the caller. */
+export function insertPassword(db: DB, req: FastifyRequest, companyId: string, body: z.infer<typeof createSchema>): PasswordRow {
+  const id = newId('pw'), now = nowIso();
+  const row: PasswordRow = {
+    id, company_id: companyId, name: body.name, username: body.username ?? '', secret: encryptSecret(body.password ?? ''), url: body.url ?? '', notes: body.notes ?? '', asset_id: body.assetId ?? null, folder: body.folder ?? '',
+    otp: encryptSecret(body.otp ?? ''), password_changed_at: body.password ? now : null, created_at: now, updated_at: now, created_by: req.user!.id, atlas_only: body.atlasOnly ? 1 : 0,
+  };
+  db.prepare('INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, folder, otp, password_changed_at, created_at, updated_at, created_by, atlas_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(row.id, row.company_id, row.name, row.username, row.secret, row.url, row.notes, row.asset_id, row.folder, row.otp, row.password_changed_at, row.created_at, row.updated_at, row.created_by, row.atlas_only);
+  log(db, req, { action: 'created', title: row.name, record: { type: 'password', id }, companyId });
+  return row;
+}
 
 function present(db: DB, r: PasswordRow) {
   return {
@@ -118,30 +131,7 @@ const passwords: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
       });
       if (id) return reply.code(201).send(present(db, load(db, id, req.user!)));
     }
-    const id = newId('pw');
-    const now = nowIso();
-    const row: PasswordRow = {
-      id,
-      company_id: company.id,
-      name: body.name,
-      username: body.username ?? '',
-      secret: encryptSecret(body.password ?? ''),
-      url: body.url ?? '',
-      notes: body.notes ?? '',
-      asset_id: body.assetId ?? null,
-      folder: body.folder ?? '',
-      otp: encryptSecret(body.otp ?? ''),
-      password_changed_at: body.password ? now : null,
-      created_at: now,
-      updated_at: now,
-      created_by: req.user!.id,
-      atlas_only: body.atlasOnly ? 1 : 0,
-    };
-    tx(db, () => {
-      db.prepare('INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, folder, otp, password_changed_at, created_at, updated_at, created_by, atlas_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.company_id, row.name, row.username, row.secret, row.url, row.notes, row.asset_id, row.folder, row.otp, row.password_changed_at, row.created_at, row.updated_at, row.created_by, row.atlas_only);
-      log(db, req, { action: 'created', title: row.name, record: { type: 'password', id }, companyId: company.id });
-    });
+    const row = tx(db, () => insertPassword(db, req, company.id, body));
     return reply.code(201).send(present(db, row));
   });
 

@@ -93,17 +93,22 @@
   function listHash(kind, r) { return '#/c/' + r.company + '/' + KINDS[kind].section; }
 
   D.form = function (kind, r, cid) {
-    var k = KINDS[kind], n = !r; r = r || {};
+    var k = KINDS[kind], n = !r, was = null, over = false; r = r || {};
     A.modal({ again: n, title: n ? 'New ' + k.label : 'Edit ' + r.name, submit: n ? 'Create' : 'Save', wide: k.wide, body: k.body(r, cid || r.company),
       onSubmit: function (v) {
         var body; try { body = k.read(v, r); } catch (e) { A.showErrors(e); return false; }
-        commit(n ? Api.post(kind === 'template' ? '/api/' + k.path : '/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body), k.label + (n ? ' created' : ' saved'), function (row) {
+        if (was) {   /* only what was changed here; a template goes as a whole */
+          var c = A.changes(body, was); if (c.info) c.info = A.changes(c.info, was.info); if (!c.tasks) delete c.was; else if (kind === 'process' && !over) c.seen = r.tasks;
+          if (A.none(c)) return true; if (kind !== 'template') body = c;
+        }
+        commit(n ? Api.post(kind === 'template' ? '/api/' + k.path : '/api/companies/' + enc(cid) + '/' + k.path, body) : Api.put('/api/' + k.path + '/' + enc(r.id), body).catch(function (e) { over = over || e.status === 409; throw e; }), k.label + (n ? ' created' : ' saved'), function (row) {
           if (n && A.oneMore(function () { D.form(kind, null, cid); })) return;
           if (!n || kind === 'template') return;
           if (k.tab) UI.tabs.ipam = k.tab; else go('#/' + k.path + '/' + row.id);
         });
         return false;
       } });
+    if (!n) try { was = k.read(A.formStart(), r); } catch (e) { was = null; }
   };
   function remove(kind, r) {
     if (kind !== 'vlan' && kind !== 'zone' && kind !== 'template') return A.askDelete(kind, [r.id], location.hash.indexOf(r.id) >= 0 ? listHash(kind, r) : '');
@@ -120,7 +125,8 @@
     A.modal({ title: n ? 'New address in ' + net.name : 'Edit ' + a.address, submit: n ? 'Add' : 'Save', body: A.field('IP address', 'address', a.address, { required: true }) + A.field('Name', 'name', a.name) + A.listField('Status', 'status', a.status, 'list-ipam-status') +
         A.field('Asset', 'assetId', a.asset || '', { type: 'select', options: A.assetOptions(net.company, 'No asset') }) + A.field('MAC address', 'mac', a.mac) + area('Notes', 'notes', a.notes) + (net.subnets ? note('An address inside one of the subnets is listed there.') : ''),
       onSubmit: function (v) {
-        var body = { address: v.address.trim(), name: v.name.trim(), status: v.status, mac: v.mac.trim(), notes: v.notes.trim(), assetId: v.assetId || null };
+        var read = function (x) { return { address: x.address.trim(), name: x.name.trim(), status: x.status, mac: x.mac.trim(), notes: x.notes.trim(), assetId: x.assetId || null }; }, body = n ? read(v) : A.changes(read(v), read(A.formStart()));
+        if (A.none(body)) return true;
         commit(n ? Api.post('/api/networks/' + enc(net.id) + '/addresses', body) : Api.put('/api/addresses/' + enc(a.id), body), n ? 'Address added' : 'Address saved'); return false;
       } });
   }
