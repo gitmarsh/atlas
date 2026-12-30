@@ -68,7 +68,7 @@
         '<div class="search-bar">' +
           A.menu('scope', icon(s.scope ? sc[2] : 'search') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(W(sc[1])) + '"',
             A.SCOPES.map(function (x) { return '<button type="button" class="menu__item" data-act="scope" data-key="' + x[0] + '">' + icon(x[2]) + esc(W(x[1])) + '</button>'; }).join(''), true) +
-          '<input type="search" id="hq" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list" aria-label="Search" title="Press / to search" placeholder="Search' + (window.innerWidth < 640 ? '' : ' ' + esc(W(sc[1]).toLowerCase())) + '" value="' + esc(s.q) + '">' +
+          '<input type="search" id="hq" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-haspopup="grid" aria-autocomplete="list" aria-label="Search" title="Press / to search" placeholder="Search' + (window.innerWidth < 640 ? '' : ' ' + esc(W(sc[1]).toLowerCase())) + '" value="' + esc(s.q) + '">' +
         '</div>' +
         '<div class="search-panel" id="hpanel" hidden></div>' +
       '</div>' +
@@ -91,31 +91,37 @@
       '<nav class="mobile-nav' + (UI.mobileNav ? ' is-open' : '') + '" aria-label="Sections">' + navLinks() + (UI.mobileNav ? '<div class="mobile-nav__more">' + (notes ? '<button type="button" class="btn" data-act="note-new">' + icon('send', 'icon--sm') + 'New secure note</button>' : '') + '<details><summary>' + icon('calendar', 'icon--sm') + 'Overdue and expiring soon</summary>' + (exp || '<p class="menu__empty">Nothing in the next 30 days</p>') + '</details><details><summary>' + icon('heart', 'icon--sm') + 'My favorites</summary>' + recordItems(db.favorites, 'No favorites yet') + '</details><details open><summary>' + icon('clock', 'icon--sm') + 'My recents</summary>' + recordItems(db.recents, 'Nothing viewed yet') + '</details></div>' : '') + '</nav>';
   };
 
+  var LOOKED = 'Atlas looked in names, fields, notes and addresses. Check the spelling, or try a part of the word.';
+  /* A result is a row of a grid, so that a screen reader also reaches the copy buttons beside the name. */
+  function searchHit(n, i, sub, old) {
+    return '<div class="search-hit" role="row"><div class="search-hit__name" role="gridcell" id="hit-' + n + '"><a class="menu__item" href="' + esc(i.href) + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span></a></div>' + (!old && i.type === 'password' && i.rec.hasPassword ? '<div role="gridcell">' + A.copyButtons(i.rec) + '</div>' : '') + '</div>';
+  }
   /* header search panel (updated in place while typing) */
   V.searchPanel = function () {
     var s = UI.search, res = A.search(s.q, { scope: s.scope }), total = 0, body = '', n = 0;
     A.bestFirst(res).forEach(function (sc) {
       var list = res[sc[0]]; total += list.length; if (!list.length) return;
-      body += '<section class="search-group" role="group" aria-label="' + esc(W(sc[1])) + '"><h3>' + icon(sc[2], 'icon--sm') + esc(W(sc[1])) + ' (' + list.length + ')</h3>' + list.slice(0, 6).map(function (i) {
+      body += '<section class="search-group" role="rowgroup" aria-label="' + esc(W(sc[1])) + '"><h3 role="presentation">' + icon(sc[2], 'icon--sm') + esc(W(sc[1])) + ' (' + list.length + ')</h3>' + list.slice(0, 6).map(function (i) {
         var sub = [i.companyName, i.found].filter(Boolean).join(' · ');
-        return '<div class="search-hit"><a class="menu__item" role="option" id="hit-' + n++ + '" href="' + i.href + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span></a>' + (i.type === 'password' && i.rec.hasPassword ? A.copyButtons(i.rec) : '') + '</div>';
-      }).join('') + (list.length > 6 ? '<a class="menu__item small" href="#/search" data-act="s-adv" data-key="' + sc[0] + '">All ' + list.length + ' in ' + esc(W(sc[1])) + '</a>' : '') + '</section>';
+        return searchHit(n++, i, sub);
+      }).join('') + (list.length > 6 ? '<div role="row"><div role="gridcell" id="hit-' + n++ + '"><a class="menu__item small" href="#/search" data-act="s-adv" data-key="' + sc[0] + '">All ' + list.length + ' in ' + esc(W(sc[1])) + '</a></div></div>' : '') + '</section>';
     });
     var old = A.remote && s.q.trim() && (s.museum || !total) ? A.searchMuseum(s.q) : [];
-    if (old.length) body += '<section class="search-group" role="group" aria-label="Archived"><h3>' + icon('folder', 'icon--sm') + 'Archived (' + old.length + ')</h3>' + old.slice(0, 6).map(function (i) { return '<a class="menu__item" role="option" id="hit-' + n++ + '" href="' + esc(i.href) + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + '<span class="sub">' + esc(i.companyName) + '</span></span></a>'; }).join('') + '</section>';
+    if (old.length) body += '<section class="search-group" role="rowgroup" aria-label="Archived"><h3 role="presentation">' + icon('folder', 'icon--sm') + 'Archived (' + old.length + ')</h3>' + old.slice(0, 6).map(function (i) { return searchHit(n++, i, i.companyName, true); }).join('') + '</section>';
     total += old.length;
-    var blank = !s.q.trim() ? '<div class="search-panel__blank"><p>' + W('Type a name, a serial number, an IP address or a word from a note') + '</p></div>' + recentHits() : total ? body : '<div class="search-panel__blank"><p>Nothing found for “' + esc(s.q.trim()) + '”' + (s.scope ? ' in ' + esc(W(A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0][1])) : '') + '</p>' + (s.scope ? '<button type="button" class="btn" data-act="scope" data-key="">Search everything</button>' : '') + '</div>';
+    var blank = !s.q.trim() ? '<div class="search-panel__blank"><p>' + W('Type a name, a serial number, an IP address or a word from a note') + '</p></div>' : total ? '' : '<div class="search-panel__blank"><p>Nothing found for “' + esc(s.q.trim()) + '”' + (s.scope ? ' in ' + esc(W(A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0][1])) : '') + '</p>' + (s.scope ? '<button type="button" class="btn" data-act="scope" data-key="">Search everything</button>' : '<p class="small muted">' + LOOKED + '</p>') + '</div>', rows = s.q.trim() ? body : recentHits();
     return '<div class="search-panel__top"><span class="small" role="status">' + (s.q.trim() ? total + (total === 1 ? ' result' : ' results') : 'Search') + '</span>' +
       '<span class="btn-group"><button type="button" class="chip" data-act="s-chip" data-key="museum" aria-pressed="' + s.museum + '">Archived too</button><a class="small" href="#/search" data-act="s-adv">Advanced search</a></span></div>' +
-      '<div class="search-panel__body" id="hits" role="listbox" aria-label="Results">' + blank + '</div>' +
+      '<div class="search-panel__body">' + blank + '<div id="hits"' + (rows ? ' role="grid" aria-label="Results"' : '') + '>' + rows + '</div></div>' +
       '<div class="search-panel__foot"><span><span class="kbd">↑↓</span> Navigate</span><span><span class="kbd">↵</span> Select</span><span><span class="kbd">Esc</span> Close</span></div>';
   };
   /* Before anything is typed: where somebody was last, which is where they mostly want to go. */
-  function recentHits() { var l = A.db.recents.slice(0, 6).map(function (x) { return A.info(x.type, x.id); }).filter(Boolean); return l.length ? '<section class="search-group"><h3>' + icon('clock', 'icon--sm') + 'Recent</h3>' + l.map(function (i, k) { return '<div class="search-hit"><a class="menu__item" role="option" id="hit-' + k + '" href="' + i.href + '">' + icon(i.icon) + '<span class="grow">' + esc(i.name) + (i.companyName ? '<span class="sub">' + esc(i.companyName) + '</span>' : '') + '</span></a>' + (i.type === 'password' && i.rec.hasPassword ? A.copyButtons(i.rec) : '') + '</div>'; }).join('') + '</section>' : ''; }
+  function recentHits() { var l = A.db.recents.slice(0, 6).map(function (x) { return A.info(x.type, x.id); }).filter(Boolean); return l.length ? '<section class="search-group" role="rowgroup" aria-label="Recent"><h3 role="presentation">' + icon('clock', 'icon--sm') + 'Recent</h3>' + l.map(function (i, k) { return searchHit(k, i, i.companyName); }).join('') + '</section>' : ''; }
   /* User name and password to the clipboard, without opening the record. */
   A.copyButtons = function (p) {
-    return '<span class="copies">' + (p.username ? '<button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy the user name of ' + esc(p.name) + '">' + icon('user', 'icon--sm') + '</button>' : '') +
-      (A.remote && p.hasPassword ? '<button type="button" class="btn btn--ghost btn--icon" data-act="copy-secret" data-kind="password" data-id="' + esc(p.id) + '" aria-label="Copy the password of ' + esc(p.name) + '">' + icon('key', 'icon--sm') + '</button>' : '') + '</span>';
+    var one = function (word, what, attrs) { return '<button type="button" class="btn btn--ghost btn--copy" ' + attrs + ' aria-label="Copy the ' + what + ' of ' + esc(p.name) + '" title="Copy the ' + what + '">' + icon('copy', 'icon--sm') + word + '</button>'; };
+    return '<span class="copies">' + (p.username ? one('User', 'user name', 'data-act="copy" data-text="' + esc(p.username) + '"') : '') +
+      (!A.remote ? '' : p.hasPassword ? one('Password', 'password', 'data-act="copy-secret" data-kind="password" data-id="' + esc(p.id) + '"') : '<span class="copies__none">No password</span>') + '</span>';
   };
 
   /* ================= sign-in ================= */
@@ -250,7 +256,7 @@
   function shell(sidebar, main) {
     var hid = A.db.prefs.sidebarHidden, at = headOf(main);
     return '<main><div class="page page--sub">' + main.slice(0, at) + '<div class="shell' + (!sidebar ? ' shell--wide' : hid ? ' is-collapsed' : '') + (UI.sideOpen ? ' is-open' : '') + '">' +
-      (sidebar ? '<button type="button" class="side-open" data-act="side-open" aria-expanded="' + !!UI.sideOpen + '">' + icon('menu', 'icon--sm') + '<span>Menu</span>' + icon('chev', 'icon--sm') + '</button>' + sidebar : '') + '<div class="shell__body" tabindex="-1">' + main.slice(at) + '</div></div></div></main>' +
+      (sidebar ? '<button type="button" class="side-open" data-act="side-open" aria-expanded="' + !!UI.sideOpen + '">' + icon('menu', 'icon--sm') + W('<span>Client menu</span>') + icon('chev', 'icon--sm') + '</button>' + sidebar : '') + '<div class="shell__body" tabindex="-1">' + main.slice(at) + '</div></div></div></main>' +
       (sidebar ? '<button type="button" class="btn btn--icon pane-toggle" data-act="side-toggle" aria-label="' + (hid ? 'Show' : 'Hide') + ' sidebar" aria-expanded="' + !hid + '">' + icon(hid ? 'right' : 'left', 'icon--sm') + '</button>' : '');
   }
   function sideGroup(key, title, items) {
@@ -346,8 +352,8 @@
   }
   function group(key, title, n, body, extra) {
     var open = !A.db.prefs.collapsed['grp-' + key];
-    return '<section class="group"><header class="group__head"><button type="button" class="group__toggle" data-act="side-group" data-key="grp-' + key + '" aria-expanded="' + open + '">' + icon('chev', 'icon--sm') +
-      '<span>' + esc(title) + (n == null ? '' : ' (' + n + ')') + '</span></button>' + (extra || '') + '</header>' + (open ? '<div class="group__body">' + body + '</div>' : '') + '</section>';
+    return '<section class="group"><header class="group__head"><h2><button type="button" class="group__toggle" data-act="side-group" data-key="grp-' + key + '" aria-expanded="' + open + '">' + icon('chev', 'icon--sm') +
+      '<span>' + esc(title) + (n == null ? '' : ' (' + n + ')') + '</span></button></h2>' + (extra || '') + '</header>' + (open ? '<div class="group__body">' + body + '</div>' : '') + '</section>';
   }
   function fieldValue(f, id) {
     var special = A.remote && f.t ? A.fieldHtml(f, id) : null; if (special) return special;
@@ -598,7 +604,7 @@
     }
     var main = crumbs([[W('Clients'), '#/c'], [c ? c.name : 'Client', '#/c/' + a.company], [l.name, '#/c/' + a.company + '/l/' + l.id], [a.name]]) +
       '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(l.icon) + '</span><h1>' + esc(a.name) + '</h1></div><div class="btn-group">' + recordButtons('asset', id) + asideToggle() + '</div></div>' +
-      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + (A.remote ? A.docs.banner('asset', id, a.doc) + (a.doc && a.doc.device ? '' : A.docs.line(a.doc)) : '') + (a.synced ? '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + ' Kept up to date by ' + esc(a.synced) + '. What you type in a field stays; clear the field to let ' + esc(a.synced) + ' fill it again.' + (a.doc && a.doc.device && a.doc.mode !== 'in' ? ' The NinjaOne custom fields ' + (a.doc.mode === 'both' ? 'go both ways' : 'are sent from Atlas') + '.' : '') + '</p>' : '') + '<dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
+      '<div class="record' + (db.prefs.asideHidden ? ' is-aside-hidden' : '') + '"><div>' + flagBanners('asset', id) + rack + (A.remote ? A.docs.banner('asset', id, a.doc) + (a.doc && a.doc.device ? '' : A.docs.line(a.doc)) : '') + (a.synced ? '<p class="note" style="margin:0 0 12px">' + icon('sync', 'icon--sm') + ' Kept up to date by ' + esc(a.synced) + '. What you type in a field stays; clear the field to let ' + esc(a.synced) + ' fill it again.' + (a.doc && a.doc.device && a.doc.mode !== 'in' ? ' The NinjaOne custom fields ' + (a.doc.mode === 'both' ? 'go both ways' : 'are sent from Atlas') + '.' : '') + '</p>' : '') + '<h2 class="sr-only">Details</h2><dl class="card fields" style="margin:0">' + fields + '</dl></div><aside class="record__aside" aria-label="Details">' + aside + '</aside></div>';
     return { nav: 'c', title: a.name, html: shell(clientSidebar(c, 'l:' + a.layout), main), cur: { type: 'asset', id: id } };
   };
 
@@ -607,8 +613,8 @@
     var c = A.company(p.company), a = p.asset && A.asset(p.asset), shown = UI.reveal[id];
     var row = function (l, v) { return '<div class="fields__row fields__row--full" style="grid-template-columns:minmax(120px,30%) minmax(0,1fr)"><dt>' + l + '</dt><dd>' + v + '</dd></div>'; };
     var main = crumbs([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Passwords', '#/c/' + c.id + '/passwords'], [p.name]]) +
-      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:passwords') + '</span><h1>' + esc(p.name) + '</h1></div>' + recordButtons('password', id) + '</div>' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) +
-      '<dl class="card fields measure" style="margin:0">' +
+      '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:passwords') + '</span><h1>' + esc(p.name) + '</h1></div>' + (A.remote && p.hasPassword ? '<div class="btn-group">' + btn('Copy password', 'copy-secret', 'data-kind="password" data-id="' + esc(id) + '"', 'copy', 'btn--primary') + recordButtons('password', id) + '</div>' : recordButtons('password', id)) + '</div><div class="measure">' + (A.remote ? A.bw.banner(p) : '') + flagBanners('password', id) + '</div>' +
+      '<h2 class="sr-only">Details</h2><dl class="card fields measure" style="margin:0">' +
       row('Username', '<span class="secret"><span class="mono">' + esc(p.username) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(p.username) + '" aria-label="Copy username">' + icon('copy', 'icon--sm') + '</button></span>') +
       row('Password', A.remote && !p.hasPassword ? '<span class="muted">Not set</span> ' + (p.synced && !p.synced.writable ? '' : btn('Set a password', 'rec-edit', 'data-type="password" data-id="' + esc(id) + '"', 'key')) :
         '<span class="secret"><span class="mono">' + (shown ? esc(db.passwordNote) : '••••••••••••') + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="reveal" data-id="' + esc(id) + '" aria-label="' + (shown ? 'Hide' : 'Show') + ' password" aria-pressed="' + !!shown + '">' + icon(shown ? 'eyeoff' : 'eye', 'icon--sm') + '</button>' +
@@ -731,16 +737,16 @@
     var list = res[s.tab] || [], full = A.SCOPES.slice(1).filter(function (x) { return res[x[0]].length; });
     var tabs = A.SCOPES.slice(1).map(function (x) { return '<button type="button" data-act="adv-tab" data-key="' + x[0] + '" aria-pressed="' + (s.tab === x[0]) + '">' + icon(x[2], 'icon--sm') + esc(W(x[1])) + count(res[x[0]].length) + '</button>'; }).join('');
     var body = !s.q.trim() ? '<div class="empty"><h2>Search everything</h2><p>Names, fields, serial numbers, IP addresses and notes</p></div>'
-      : !list.length ? '<div class="empty"><h2>Nothing here</h2><p>' + (full.length ? 'There are results under ' + full.map(function (x) { return esc(W(x[1])); }).join(', ') + '.' : 'Atlas looked in names, fields, notes and addresses. Check the spelling, or try a part of the word.') + '</p></div>'
+      : !list.length ? '<div class="empty"><h2>Nothing here</h2><p>' + (full.length ? 'There are results under ' + full.map(function (x) { return esc(W(x[1])); }).join(', ') + '.' : LOOKED) + '</p></div>'
       : '<ul class="rows" style="padding:8px">' + list.map(function (i) { return '<li class="has-copies"><a href="' + i.href + '">' + icon(i.icon) + '<span class="grow"><span class="t">' + esc(i.name) + '</span><span class="s">' + esc([i.companyName || i.kind, i.found].filter(Boolean).join(' · ')) + '</span></span></a>' + (i.type === 'password' ? A.copyButtons(i.rec) : '') + '</li>'; }).join('') + '</ul>';
     var opt = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>'; };
     return { nav: '', title: 'Advanced Search', html: '<div class="page"><h1 style="margin-bottom:16px">Search</h1>' +
       '<label class="toolbar__search" style="max-width:none;margin-bottom:12px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search everything</span><input type="search" id="adv-q" placeholder="Search" value="' + esc(s.q) + '" data-act="adv-q">' +
       local('<button type="button" class="btn btn--ghost" data-act="demo" data-what="AI Search">' + icon('sparkle', 'icon--sm') + 'AI Search</button>') + '</label>' +
-      '<div class="record"><div><div class="tabs" role="group" style="margin-top:0">' + tabs + '</div><div class="card">' + body + '</div></div>' +
+      '<div class="record"><div>' + (s.q.trim() ? '<div class="tabs" role="group" style="margin-top:0">' + tabs + '</div>' : '') + '<div class="card">' + body + '</div></div>' +
       '<aside class="record__aside card" style="padding:16px" aria-label="Filters"><h2 style="margin-bottom:12px">Filters</h2>' +
       local('<label class="check"><input type="checkbox" data-act="demo-check" data-what="The museum">Include museum</label>') +
-      W('<label class="field" style="margin-top:12px"><span>Client Type</span><select data-act="adv-ctype">') + opt('', 'All types', s.ctype) + opt('Client', 'Client', s.ctype) + '</select></label>' +
+      W('<label class="field" style="margin-top:12px"><span>Client Type</span><select data-act="adv-ctype">') + opt('', 'All types', s.ctype) + db.companies.map(function (c) { return c.type; }).filter(function (t, i, l) { return t && l.indexOf(t) === i; }).sort().map(function (t) { return opt(t, t, s.ctype); }).join('') + '</select></label>' +
       '<label class="field"><span>Asset Layout</span><select data-act="adv-layout">' + opt('', 'All layouts', s.layout) + db.layouts.map(function (l) { return opt(l.id, l.name, s.layout); }).join('') + '</select></label>' +
       '<button type="button" class="btn btn--ghost" data-act="adv-clear">Clear All</button></aside></div></div>' };
   };

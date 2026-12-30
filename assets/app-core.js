@@ -446,6 +446,8 @@
      State (query, sort, selection, filters) is kept per table id for the session; hidden columns are saved. */
   var TS = App.tableState = {};
   App.tstate = function (id) { return TS[id] || (TS[id] = { q: '', sort: null, dir: 1, sel: {}, filters: {}, alpha: '', open: false }); };
+  /* What is gone or was dealt with is no longer ticked, in any table. */
+  App.untick = function (ids) { Object.keys(TS).forEach(function (t) { ids.forEach(function (id) { delete TS[t].sel[id]; }); }); };
   App.pager = function (page, pages, T, size, sizes) {
     var go = function (to, text, label, off) { return '<button type="button" data-act="t-goto"' + T + ' data-key="' + to + '"' + (label ? ' aria-label="' + label + '"' : '') + (off ? ' disabled' : '') + (to === page && !label ? ' aria-current="page"' : '') + '>' + text + '</button>'; };
     var first = Math.max(0, Math.min(page - 2, pages - 5)), h = '';

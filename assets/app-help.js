@@ -3,35 +3,37 @@
   'use strict';
   var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, q = '';
   function to(hash, text) { return '<a href="' + hash + '">' + text + '</a>'; }
-  /* question, answer, admins only */
+  /* the name of a group, or: question, answer, admins only */
   function all() {
     return [
+      'Finding and documenting',
       ['Find something fast', 'Press <span class="kbd">/</span> and type. Atlas looks at names, fields, serial numbers, IP addresses and notes. Several words narrow it down, for example a client and a device. The arrow keys go through the results, Enter opens one.'],
-      ['Copy a password without opening it', 'Lists and search results have two small buttons at the end of the row: one copies the user name, the other the password. Every copy is written to the activity log.'],
-      ['Why can I not see a password?', W('Passwords are open to people through groups. A lock beside “Passwords” means that no group of yours covers this client. Ask an administrator.')],
-      ['A changed password turned out to be wrong', 'Open the password. “Earlier passwords” below it keeps the last ten values.'],
-      ['Give a login to somebody without an account', 'Open the password and choose “Share”. The link works for the time you choose, once if you want. “Request” works the other way round: somebody sends you a login.'],
-      ['Send a secret that belongs to no record', 'Open the menu with your initials and choose “New secure note”: a link that shows its text once. The name you give the note is only for you.'],
       ['Add a kind of asset that is not in the sidebar', W('The sidebar shows the kinds this client has. “Add an asset” at its end lists all of them.')],
       ['Archive or delete?', W('Archived records disappear from lists and searches and can be restored at any time, on the client’s page under “Archived”. Deleting is for good.')],
       ['Work through a checklist', 'Open a process and choose “Start Run”. Each run has its own ticks, and can have somebody it is assigned to and a date. Yours are listed under ' + to('#/tasks', 'My tasks') + '.'],
       ['Websites appear by themselves', W('Atlas looks at the domains it knows of a client: its website, its Microsoft 365 domains, or the email addresses of its people. A site that answers is added and watched. Delete one, and it stays away. “Find websites” on the list looks right now.')],
-      ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
       [W('Hand over everything about a client'), W('On the client’s page, open the ⋯ menu and choose “Handoff document”. It prints or saves as a PDF, with or without the passwords.')],
-      ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],
-      ['Bring everything over from another documentation system', to('#/admin/import', 'Import Data') + ' copies it with an API key of that system. It can be run again, and never overwrites what is in Atlas.', 1],
-      ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
-      ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
-      [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
-      ['Keep scripts for one client or for all', 'Under Global › ' + to('#/global/scripts', 'Scripts') + W(' is the library for every client. Each client has scripts of its own, and can get a copy of any in the library. Atlas keeps earlier versions. It does not run scripts.')],
       ['Plan a rack', 'Open the rack and drag equipment into it, or click a part and then a unit. Choose “Device in Atlas” to link a piece to its record. Nothing is stored until you press “Save layout”.'],
+      ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],
+      ['See which devices are out of warranty', to('#/global/warranties', 'Global › Warranties') + W(' lists every device with a serial number: expired, ending soon, covered, or without a date. NinjaOne delivers the dates once “Warranty Tracking” is on there. You can also mark devices and set a date, check one at its maker, and download the list for a client.')],
+      ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
       ['Switch between light and dark', 'Press the moon or the sun in the header. Until you do, Atlas looks like your computer.'],
+      'Passwords and sharing',
+      ['Copy a password without opening it', 'Lists and search results have the buttons “User” and “Password” at the end of the row. On the page of a password, “Copy password” or Shift and C does it. Every copy is written to the activity log.'],
+      ['Why can I not see a password?', W('Passwords are open to people through groups. A lock beside “Passwords” means that no group of yours covers this client. Ask an administrator.')],
+      ['A changed password turned out to be wrong', 'Open the password. “Earlier passwords” below it keeps the last ten values.'],
+      ['Give a login to somebody without an account', 'Open the password and choose “Share”. The link works for the time you choose, once if you want. “Request” works the other way round: somebody sends you a login.'],
+      ['Send a secret that belongs to no record', 'Open the menu with your initials and choose “New secure note”: a link that shows its text once. The name you give the note is only for you.'],
+      ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],
+      'Scripts, AI and the assistant',
       ['Ask the assistant while I work', 'Press the Atlas orb at the edge of the page, or Shift and A. It stays open while you go through the pages, and a question is about the record you have open unless you click its name away. Drag the orb to where it is least in the way.'],
+      ['Keep scripts for one client or for all', 'Under Global › ' + to('#/global/scripts', 'Scripts') + W(' is the library for every client. Each client has scripts of its own, and can get a copy of any in the library. Atlas keeps earlier versions. It does not run scripts.')],
       ['Have a script written or explained', 'Open a script and ask the assistant beside the editor. Mark some lines to ask about those. Nothing changes until you press “Use it”, and passwords it finds in the script are not sent.'],
       ['Bring your scripts into Atlas', 'Press “Import” under ' + to('#/global/scripts', 'Scripts') + ' and drop the files or a folder. Atlas reads the language, the description and the parameters, and warns when a script holds a password.'],
       ['Let a script take values and passwords from Atlas', W('Add a parameter to the script and say where it comes from: the client, an asset, a network or a password. Write {{Name}} where it belongs. “Fill in for a client” then shows the finished script and command to copy or download. The script itself never keeps a secret, and every use is written to the activity log.')],
       ['Keep prompts, skills and agents', 'They are under ' + to('#/ai', 'AI') + W(', for every client or for one. Import SKILL.md folders, plugins, .mcp.json or a repository as a ZIP file, or start a new one from a template.')],
       ['Build an agent and use it', 'Under ' + to('#/ai/agents', 'AI › Agents') + ', choose its model, skills, prompts, connections and scripts, and write its instructions. “Try it” talks to it here. “Download” gives you the folder for Claude Code or Codex, with a README and the variables it needs.'],
+      'Connections to other systems',
       ['Keep passwords the same in Atlas and Bitwarden', 'Edit the Bitwarden connection under ' + to('#/admin/integrations', 'Integrations') + ' and choose “Both ways”. Atlas first shows what would happen. When somebody changes the same password on both sides, the password asks which version stays.', 1],
       ['Get networks and VLANs from Meraki', 'Connect Meraki under ' + to('#/admin/integrations', 'Integrations') + ' and map its organizations to your clients. Every subnet becomes a network with its gateway, DHCP and reserved addresses, and stays up to date by itself. What you type stays. One that is gone from Meraki gets the status “Deprecated”.', 1],
       ['Decide where NinjaOne documents go', 'Atlas puts them with the records of the same kind, and server documents onto the server itself. To change that, open the menu of the NinjaOne connection under ' + to('#/admin/integrations', 'Integrations') + ', choose “Mapping” and tick “I manage the mapping myself”: for every template the list it goes to, and for every field where it lands, whether it is left out and whether it is encrypted. You can also ask the assistant, for example “Put the ISP documents under Vendors”. It prepares the change and you apply it.', 1],
@@ -44,15 +46,23 @@
       ['Sync passwords with NinjaOne', 'Turn on “Passwords” under “What to sync” of the NinjaOne connection and sign in there once. It covers passwords inside documents and custom fields. They are encrypted in Atlas and only shown to people who may see the client’s passwords.', 1],
       ['Connect NinjaOne, CIPP, Bitwarden and others', 'Under ' + to('#/admin/integrations', 'Integrations') + W(', connect the provider, then choose which of its customers is which client. Nothing is imported before that.'), 1],
       ['See who runs a Microsoft 365 tenant, how its email works, and which app secret ends soon', W('CIPP fills three kinds of records for each client. “Cloud Accounts” has the administrators with their roles, the sign-in rules and when your own access ends. “Email” has the shared mailboxes, forwarding to outside, connectors and rules. “API Secrets” has each app with the date its secret or certificate ends, but never the secret itself.')],
-      ['See which devices are out of warranty', to('#/global/warranties', 'Global › Warranties') + W(' lists every device with a serial number: expired, ending soon, covered, or without a date. NinjaOne delivers the dates once “Warranty Tracking” is on there. You can also mark devices and set a date, check one at its maker, and download the list for a client.')],
-      ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],
+      'Running Atlas',
+      ['Bring everything over from another documentation system', to('#/admin/import', 'Import Data') + ' copies it with an API key of that system. It can be run again, and never overwrites what is in Atlas.', 1],
+      ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
+      ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
+      [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
       ['Back up Atlas', 'Under ' + to('#/admin/export', 'Export Data') + ', give Atlas an S3 bucket. Keep a copy of the server’s ATLAS_SECRET somewhere else: without it a backup cannot be read.', 1],
       ['Change the fields of a kind of asset', to('#/admin/asset-layouts', 'Asset Layouts') + ' hold the fields, the icon and the group in the sidebar. A field of the type “Secret” is encrypted.', 1]
-    ].filter(function (x) { return !x[2] || A.isAdmin(); });
+    ].filter(function (x) { return typeof x === 'string' || !x[2] || A.isAdmin(); });
   }
   function list() {
-    var t = q.trim().toLowerCase(), hit = all().filter(function (x) { return !t || t.split(/\s+/).every(function (w) { return (x[0] + ' ' + x[1].replace(/<[^>]+>/g, '')).toLowerCase().indexOf(w) >= 0; }); });
-    return hit.map(function (x) { return '<details class="card help"' + (t ? ' open' : '') + '><summary>' + x[0] + '</summary><p>' + x[1] + '</p></details>'; }).join('') || '<div class="card"><div class="empty"><p>Nothing about “' + esc(q.trim()) + '”. Try another word.</p></div></div>';
+    var t = q.trim().toLowerCase(), group = '', h = '';
+    all().forEach(function (x) {
+      if (typeof x === 'string') { group = x; return; }
+      if (t && !t.split(/\s+/).every(function (w) { return (x[0] + ' ' + x[1].replace(/<[^>]+>/g, '')).toLowerCase().indexOf(w) >= 0; })) return;
+      h += (group ? '<h2 class="help__group">' + group + '</h2>' : '') + '<details class="card help"' + (t ? ' open' : '') + '><summary>' + x[0] + '</summary><p>' + x[1] + '</p></details>'; group = '';
+    });
+    return h || '<div class="card"><div class="empty"><p>Nothing about “' + esc(q.trim()) + '”. Try another word.</p></div></div>';
   }
   V.help = function () {
     return { nav: '', title: 'Help', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:knowledge-base') + '</span><h1>Help</h1></div><div class="btn-group">' + H.btn('Keyboard shortcuts', 'shortcuts', '', 'keyboard') + '</div></div>' +

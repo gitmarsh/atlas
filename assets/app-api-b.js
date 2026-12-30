@@ -34,24 +34,22 @@
         return false;
       } });
   };
+  function archiveClients(ids, archived) {
+    Api.try(Api.post('/api/companies/bulk', { ids: ids, archived: archived }), null).then(function (r) {
+      if (!r) return;
+      ids.forEach(function (id) { var c = A.company(id); if (c) c.archived = archived; });
+      A.toast(ids.length + (ids.length === 1 ? W(' client') : W(' clients')) + (archived ? ' archived' : ' restored'), archived ? { undo: function () { archiveClients(ids, false); } } : null);
+      A.untick(ids); A.render();
+    });
+  }
   /* Archive / restore / bulk delete from the Clients table (archive is a toggle in the prototype; the tab says which way). */
   B.bulk = function (act, ids, tableId) {
     if (act === 'archive-clients') {
-      var archived = !/archived/.test(tableId);
-      Api.try(Api.post('/api/companies/bulk', { ids: ids, archived: archived }), ids.length + (ids.length === 1 ? W(' client') : W(' clients')) + (archived ? ' archived' : ' restored')).then(function (r) {
-        if (!r) return;
-        ids.forEach(function (id) { var c = A.company(id); if (c) c.archived = archived; });
-        A.tstate(tableId).sel = {}; A.render();
-      });
-      return true;
+      archiveClients(ids, !/archived/.test(tableId)); return true;
     }
     if (act === 'del-flags') {
       A.confirm('Remove flags', 'Remove the ' + ids.length + ' selected flags?', 'Remove', function () {
-        var all = ids.map(function (id) { return Api.del('/api/flags/' + id).then(function () { return true; }).catch(function (e) { A.toast(e.message || 'Request failed'); return null; }); });
-        Api.try(Promise.all(all).then(function (rows) { return rows.filter(Boolean).length; }), null).then(function (n) {
-          if (!n) return reload();
-          A.db.flags = without(A.db.flags, ids); A.tstate(tableId).sel = {}; A.toast(n + (n === 1 ? ' flag' : ' flags') + ' removed'); A.render();
-        });
+        Api.many(ids, function (id) { return Api.del('/api/flags/' + id); }, 'removed', { all: ids.length + (ids.length === 1 ? ' flag' : ' flags') + ' removed' }).then(function (ok) { A.db.flags = without(A.db.flags, ok); A.untick(ok); A.render(); });
       });
       return true;
     }

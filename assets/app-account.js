@@ -167,7 +167,7 @@
     A.modal({ title: 'Single sign-on', submit: 'Save', body:
       '<p>Create an OpenID Connect application at your provider and enter what it gives you. Allow this redirect address there:</p><p class="secret"><span class="mono" id="sso-callback">' + esc(url.replace(/\/+$/, '')) + '/api/auth/sso/callback</span></p>' +
       box('enabled', '<strong>Offer single sign-on</strong>') + A.field('Address people open Atlas with', 'publicUrl', url) + A.field('Issuer', 'issuer', s.issuer) + A.field('Client ID', 'clientId', s.clientId) +
-      '<label class="field"><span>Client secret</span><input type="password" name="clientSecret" autocomplete="new-password" placeholder="' + (s.hasSecret ? 'Leave blank to keep the current one' : '') + '"></label>' + A.field('Name on the button', 'label', s.label) +
+      '<label class="field"><span>Client secret</span><input type="password" name="clientSecret" autocomplete="new-password" placeholder="' + (s.hasSecret ? 'Unchanged if left blank' : '') + '"></label>' + A.field('Name on the button', 'label', s.label) +
       box('autoCreate', 'Make an account for people Atlas does not know. They see no passwords until a group allows it') + box('trustEmail', 'Trust email addresses the provider does not mark as verified. Only if people cannot choose their own address there') + box('only', 'Everyone except administrators must use it'),
       onSubmit: function (d) {
         if (!d.clientSecret) delete d.clientSecret;

@@ -109,7 +109,7 @@
   function fields(s) {
     if (s.provider === 'off') return '';
     return (s.provider === 'openai' ? A.field('Address', 'baseUrl', s.baseUrl || 'https://api.openai.com/v1') + '<p class="note">OpenAI, Azure, OpenRouter, Mistral, or your own server: Ollama is at http://…:11434/v1. The model has to be able to use tools.</p>' : '') + A.field(s.provider === 'openai' ? 'Model' : 'Model (empty for ' + s.defaultModel + ')', 'model', s.model) +
-      '<label class="field"><span>API key</span><input type="password" name="key" autocomplete="new-password" placeholder="' + (s.hasKey ? 'Leave blank to keep the current one' : s.provider === 'openai' ? 'Not needed by most local servers' : 'sk-ant-…') + '"></label>';
+      '<label class="field"><span>API key</span><input type="password" name="key" autocomplete="new-password" placeholder="' + (s.hasKey ? 'Unchanged if left blank' : s.provider === 'openai' ? 'Not needed by most local servers' : 'sk-ant-…') + '"></label>';
   }
   function form() {
     A.modal({ title: 'Assistant', body: '<label class="field"><span>Provider</span><select name="provider" data-act="ai-provider">' + [['off', 'Off'], ['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI or a compatible service']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === S.provider ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label><div id="ai-more">' + fields(S) + '</div>',

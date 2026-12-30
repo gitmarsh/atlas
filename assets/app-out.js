@@ -55,7 +55,7 @@
   };
   function backupForm() {
     A.modal({ title: 'Backup to S3', body: A.field('When', 'schedule', B.schedule, { type: 'select', options: [['off', 'Only by hand'], ['daily', 'Every day'], ['weekly', 'Every week']] }) + A.field('Address of the storage', 'endpoint', B.endpoint || 'https://s3.us-east-1.amazonaws.com') + A.field('Region', 'region', B.region) + A.field('Bucket', 'bucket', B.bucket) + A.field('Folder in the bucket', 'prefix', B.prefix) + A.field('Access key', 'accessKey', B.accessKey) +
-        '<label class="field"><span>Secret key</span><input type="password" name="secretKey" autocomplete="new-password" placeholder="' + (B.hasSecret ? 'Leave blank to keep the current one' : '') + '"></label>' + A.field('How many copies of the database to keep', 'keep', B.keep) + '<p class="note">The key needs to read, write, delete and list in this bucket. Saving also tests it.</p>',
+        '<label class="field"><span>Secret key</span><input type="password" name="secretKey" autocomplete="new-password" placeholder="' + (B.hasSecret ? 'Unchanged if left blank' : '') + '"></label>' + A.field('How many copies of the database to keep', 'keep', B.keep) + '<p class="note">The key needs to read, write, delete and list in this bucket. Saving also tests it.</p>',
       onSubmit: function (d) {
         d.keep = parseInt(d.keep, 10) || 0; var test = d.bucket.trim() !== '';
         A.toast('Saving…'); Api.try(Api.put('/api/admin/backup', d).then(function (r) { B = r; return test ? Api.post('/api/admin/backup/test') : r; }), test ? 'Saved. The bucket can be used' : 'Saved').then(function (r) { if (r) A.closeModal(); A.render(); }); return false;

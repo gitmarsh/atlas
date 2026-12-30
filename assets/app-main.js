@@ -143,10 +143,10 @@
   function advanced(kind) { UI.adv.q = UI.search.q; UI.adv.picked = !!kind; if (kind) UI.adv.tab = kind; }
   function moveSearch(d) {
     var p = panel(); if (!p || p.hidden) return;
-    var items = p.querySelectorAll('.search-panel__body [role=option]'); if (!items.length) return;
+    var items = p.querySelectorAll('.search-panel__body [role=row]'); if (!items.length) return;
     UI.search.idx = (UI.search.idx + d + items.length) % items.length;
-    for (var i = 0; i < items.length; i++) { items[i].classList.toggle('is-active', i === UI.search.idx); items[i].setAttribute('aria-selected', String(i === UI.search.idx)); }
-    box(true, items[UI.search.idx].id);
+    for (var i = 0; i < items.length; i++) { items[i].querySelector('.menu__item').classList.toggle('is-active', i === UI.search.idx); items[i].firstChild.setAttribute('aria-selected', String(i === UI.search.idx)); }
+    box(true, items[UI.search.idx].firstChild.id);
     items[UI.search.idx].scrollIntoView({ block: 'nearest' });
   }
 
@@ -275,7 +275,7 @@
   function shortcuts() {
     var row = function (k, t) { return '<div class="fields__row fields__row--full" style="grid-template-columns:140px 1fr;padding:8px 0"><dt>' + k + '</dt><dd>' + t + '</dd></div>'; };
     A.modal({ title: 'Keyboard shortcuts', cancel: 'Close', body: '<dl>' + row('<span class="kbd">/</span>', 'Focus search') + row('<span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">↵</span>', 'Move through and open search results') +
-      row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + (A.db.assistant ? row('<span class="kbd">SHIFT</span> <span class="kbd">A</span>', 'Open or close the assistant') : '') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
+      row('<span class="kbd">Esc</span>', 'Close search, menus and dialogs') + row('<span class="kbd">SHIFT</span> <span class="kbd">F</span>', 'Favorite the open record') + (A.remote ? row('<span class="kbd">SHIFT</span> <span class="kbd">C</span>', 'Copy the password of the open record') : '') + (A.db.assistant ? row('<span class="kbd">SHIFT</span> <span class="kbd">A</span>', 'Open or close the assistant') : '') + row('<span class="kbd">CTRL</span> <span class="kbd">/</span>', 'Show this list') + '</dl>' });
   }
   function bulk(tableId, act) {
     var ids = A.selected(tableId), db = A.db, st = A.tstate(tableId);
@@ -443,7 +443,7 @@
       else if (e.key === 'Enter') {
         e.preventDefault();
         var cur = document.querySelector('#hpanel .menu__item.is-active');
-        if (cur) { closeSearch(); location.hash = cur.getAttribute('href'); }
+        if (cur) { cur.click(); closeSearch(); }
         else if (UI.search.q.trim()) { advanced(UI.search.scope); closeSearch(); if (/^#\/search/.test(location.hash)) A.render(); else location.hash = '#/search'; }
       }
       return;
@@ -453,9 +453,10 @@
     if (typing) return;
     if (e.key === '/') { e.preventDefault(); var q = document.getElementById('hq'); if (q) q.focus(); }
     else if (e.key === 'A' && e.shiftKey && A.aide && A.db.assistant) { e.preventDefault(); A.aide.toggle(); }
+    else if (e.key === 'C' && e.shiftKey && CUR && CUR.type === 'password') { var cp = document.querySelector('.titlebar [data-act="copy-secret"]'); if (cp) { e.preventDefault(); cp.click(); } }
     else if (e.key === 'F' && e.shiftKey && CUR) { e.preventDefault(); favorite(CUR.type, CUR.id); }
   }
-  function onFocusIn(e) { if (e.target.id === 'hq') openSearch(); }
+  function onFocusIn(e) { var p; if (e.target.id === 'hq') openSearch(); else if ((p = panel()) && !p.hidden && !e.target.closest('.header__search')) closeSearch(); }
 
   /* Opened as plain files: the sample records take the place of a server. */
   function sample(then) {
@@ -471,8 +472,8 @@
     Api.probe().then(function (remote) {
       A.remote = remote;
       /* The server knows whether this browser has a session; a new tab does not have to ask again. */
-      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); }); else sample(function () { A.load(); A.render(); });
-      if (remote) A.loadMeta().then(function () { if (!A.signedIn()) A.render(); });
+      var about = remote && A.loadMeta();
+      if (remote) A.loadRemote().then(function (ok) { if (ok !== A.signedIn()) A.setSignedIn(ok); if (ok) A.onIdleStart(); A.render(); return about; }).then(function () { if (!A.signedIn()) A.render(); }); else sample(function () { A.load(); A.render(); });
     });
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
