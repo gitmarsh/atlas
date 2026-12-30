@@ -9,7 +9,7 @@
   function password(name, label, has) { return '<label class="field"><span>' + label + '</span><input type="password" name="' + name + '" autocomplete="new-password" placeholder="' + (has ? 'Unchanged if left blank' : '') + '"></label>'; }
 
   /* ================= Admin > Email ================= */
-  function loadMail() { return Api.get('/api/admin/mail').then(function (r) { S.mail = r; A.render(); }, function () {}); }
+  function loadMail() { return Api.get('/api/admin/mail').then(function (r) { S.mail = r; A.render(); }, function (e) { A.toast(e.message, true); }); }
   function mailPage() {
     var m = S.mail; if (!m) { loadMail(); return page('email', 'Email', 'c:email', '', '', '<p class="muted">Loading…</p>'); }
     var kind = m.kind === 'smtp' ? 'SMTP: ' + m.host + ':' + m.port : m.kind === 'graph' ? 'Microsoft 365' : 'Off';
@@ -27,7 +27,7 @@
     A.modal({ title: 'Email', body: select('kind', 'Send with', m.kind, [['off', 'Do not send email'], ['smtp', 'A mail server (SMTP)'], ['graph', 'Microsoft 365 (Graph)']], 'data-act="mail-kind"') + A.field('Sender address', 'from', m.from) + A.field('Sender name', 'fromName', m.fromName) + '<div id="mail-more">' + mailFields(m) + '</div>' + A.field('Address people open Atlas with', 'publicUrl', m.publicUrl || location.origin),
       onSubmit: function (d) {
         if (d.port !== undefined) d.port = parseInt(d.port, 10) || 0;
-        Api.try(Api.put('/api/admin/mail', d), 'Email settings saved').then(function (r) { if (r) { S.mail = r; A.closeModal(); A.render(); } }); return false;
+        Api.try(Api.put('/api/admin/mail', d), 'Email settings saved').then(function (r) { if (r) { S.mail = r; A.closeModal(); A.render(); A.adminAgain(); } }); return false;
       } });
   }
 
@@ -47,7 +47,7 @@
     return s;
   }
   function sayDo(a) { return a.do === 'email' ? 'Email to ' + a.to.join(', ') : a.do === 'webhook' ? 'Webhook ' + a.url.replace(/^https?:\/\/([^/]+).*/, '$1') : a.do === 'flag' ? 'Flag: ' + names('flagTypes', [a.flagTypeId]) : a.do === 'label' ? 'Label: ' + names('labels', [a.labelId]) : 'Start: ' + names('templates', [a.templateId]); }
-  function loadRules() { return Api.get('/api/admin/rules').then(function (r) { S.rules = r.items; A.render(); }, function () {}); }
+  function loadRules() { return Api.get('/api/admin/rules').then(function (r) { S.rules = r.items; A.render(); A.adminAgain(); }, function () {}); }
   function rulesPage(kind) {
     var alert = kind === 'alert', key = alert ? 'alerts' : 'workflows', title = alert ? 'Alerts' : 'Workflows', add = btn(alert ? 'New Alert' : 'New Workflow', 'rule-new', 'data-kind="' + kind + '"', 'plus', 'btn--primary');
     var desc = alert ? 'Be told by email, or in Teams and Slack, when something happens.' : 'Let Atlas do something by itself when something happens.';
@@ -164,7 +164,7 @@
   A.extraClick = function (act, el, e) {
     var id = el.getAttribute('data-id'), r;
     if (A.remote) switch (act) {
-      case 'mail-edit': mailForm(); return;
+      case 'mail-edit': if (S.mail) mailForm(); else loadMail().then(function () { if (S.mail) mailForm(); }); return;
       case 'mail-test': A.modal({ title: 'Send a test message', submit: 'Send', body: A.field('To', 'to', A.db.user.email, { required: true }), onSubmit: function (d) { A.toast('Sending…'); Api.try(Api.post('/api/admin/mail/test', d), 'Sent. Look in the inbox of ' + d.to).then(function (x) { if (x) A.closeModal(); }); return false; } }); return;
       case 'rule-new': ruleForm(el.getAttribute('data-kind')); return;
       case 'rule-edit': r = rule(id); if (r) ruleForm(r.kind, r); return;

@@ -748,9 +748,16 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 `ATLAS_PROXY_HOSTS=meraki.com` limits it to these hosts and their subdomains (without it: every integration). It covers what goes through
 `integrations/http.ts` (`proxy.ts`). When the proxy is down, the sync fails and says so; Atlas never goes around it.
 
+## Admin, Global and AI: menu or cards
+
+`assets/app-sections.js`. Every page passes `A.framed` on its way to the screen. In these three sections it puts a menu beside the page, and the
+section's start page becomes an overview: what needs somebody, a card beside it, what happened last. Each person can go back to the page of cards, per
+section (`prefs.looks`); then the page stays as its own file drew it. The lists come from `adminTodo` (`app-views.js`), `globalTodo` (here) and
+`A.aiSection` (`app-ai.js`). A setting that changes something in the list calls `A.adminAgain`, and `A.sideAgain` draws only the menu anew.
+
 ## The start of Admin
 
-`adminStart` in `assets/app-views.js`. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
+`adminStart` in `assets/app-views.js` is the page of cards. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
 or stuck, people who sign in with only a password, and people without one. Then every connection, and the settings in groups by what they are for
 (`ADMIN`), with how many there are of each (`adminNote`). Most of it comes from `GET /api/workspace`; the page also asks `GET /api/admin/mail`,
 `/api/admin/backup` and `/api/admin/rules` when it opens, at most every 30 seconds, and leaves out what it could not read.

@@ -270,6 +270,7 @@
     });
   }
 
+  A.syncing = function (id) { return !!S.busy[id]; };
   /* For the assistant, on any page. */
   A.syncDocs = function (id) { return Api.get(I + '/' + encodeURIComponent(id)).then(function (i) { sync(i, 'docs'); }); };
 
@@ -296,7 +297,7 @@
         S.busy[i.id] = 'test'; A.render();
         Api.post(I + '/' + encodeURIComponent(i.id) + '/test', {}).then(function (r) { A.toast(i.name + ': ' + (r.message || 'connected')); }, function (e2) { A.toast(e2.message); }).then(function () { delete S.busy[i.id]; return refreshed(); });
         break;
-      case 'int-sync': i = find(d('id')); if (i && !S.busy[i.id]) sync(i); break;
+      case 'int-sync': i = find(d('id')); if (i) { if (!S.busy[i.id]) sync(i); } else { var id = d('id'); if (S.busy[id]) break; S.busy[id] = 'sync'; A.render(); refresh().then(function () { delete S.busy[id]; var x = find(id); if (x) sync(x); else { A.toast('The connection could not be read. Try again.', true); A.render(); } }); } break; /* outside its own page the list is not there yet */
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
       case 'int-preview': i = find(d('id')); if (i) preview(i); break;
       case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;

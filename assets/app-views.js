@@ -716,45 +716,51 @@
 
   /* ================= admin ================= */
   function many(n, one, more) { return n + ' ' + (n === 1 ? one : more || one + 's'); }
-  /* Email, backups and rules are not part of the workspace: the start of Admin asks for them when it opens, and again after half a minute. */
+  /* Email, backups and rules are not part of the workspace: Admin asks for them when it opens, again after half a minute,
+     and at once when one of them was changed. */
   var live = {}, liveAt = 0;
-  function loadLive() {
-    if (!A.remote || Date.now() - liveAt < 30000) return;
+  function loadLive(now) {
+    if (!A.remote || !now && Date.now() - liveAt < 30000) return;
     liveAt = Date.now();
     Promise.all(['mail', 'backup', 'rules'].map(function (k) { return Api.get('/api/admin/' + k).catch(function () { return null; }); })).then(function (r) {
-      live = { ready: true, mail: r[0], backup: r[1], rules: r[2] && r[2].items }; if (/^#\/admin\/?$/.test(location.hash)) A.render();
+      live = { ready: true, mail: r[0], backup: r[1], rules: r[2] && r[2].items }; if (/^#\/admin\/?$/.test(location.hash)) A.render(); else if (A.sideAgain) A.sideAgain();
     });
   }
+  A.adminAgain = function () { if (/^#\/admin/.test(location.hash)) loadLive(true); else liveAt = 0; };
   function adminTeam() {
     var team = (A.db.users || []).filter(function (u) { return u.roleId !== 'portal'; });
     return { all: team, waiting: team.filter(function (u) { return u.invited; }), weak: team.filter(function (u) { return !u.invited && !u.twoFactor && !u.sso; }) };
   }
   function names(list) { return list.slice(0, 3).map(function (u) { return u.name; }).join(', ') + (list.length > 3 ? ' and ' + (list.length - 3) + ' more' : ''); }
   function mark(i) { return A.providerLogo ? A.providerLogo(i.provider, true) : icon('plug', 'icon--sm'); }
-  /* What an administrator has to do something about, the most urgent first: page, picture, what is wrong, more about it. */
+  /* What an administrator has to do something about, the most serious first. page: where it is settled; at: the setting it counts
+     for in the menu; act: the button that settles it, or leads there. Passwords that do not arrive come before other connections. */
   function adminTodo() {
     if (!A.remote) return [];
     var out = [], t = adminTeam(), m = live.mail, b = live.backup, failed = (A.db.integrations || []).filter(function (i) { return i.error; });
-    failed.slice(0, 3).forEach(function (i) { out.push(['integrations', mark(i), 'The last run of ' + i.name + ' failed', i.error]); });
-    if (failed.length > 3) out.push(['integrations', icon('c:integrations'), many(failed.length - 3, 'more connection') + ' failed', names(failed.slice(3))]);
-    if (b && b.schedule === 'off') out.push(['export', icon('c:export-data'), 'Automatic backups are off', 'Atlas can copy itself to a storage bucket every day or week']);
-    else if (b && b.runs[0] && b.runs[0].error) out.push(['export', icon('c:export-data'), 'The last backup failed', b.runs[0].error]);
-    if (m && m.kind === 'off') out.push(['email', icon('c:email'), 'Email is not set up', 'Invitations, password resets and alerts are not sent']);
-    else if (m && m.problems.length) out.push(['email', icon('c:email'), 'Some emails were not delivered', m.waiting + ' waiting']);
-    if (t.weak.length) out.push(['users', icon('c:security'), many(t.weak.length, 'person signs', 'people sign') + ' in with only a password', names(t.weak)]);
-    if (t.waiting.length) out.push(['users', icon('c:users'), many(t.waiting.length, 'person has', 'people have') + ' no password yet', names(t.waiting)]);
+    var add = function (page, at, pic, title, more, act, n) { out.push({ page: page, at: at, mark: pic, title: title, more: more, act: act, n: n || 1 }); }, first = function (u) { return u.name.split(' ')[0]; };
+    var run = function (i) { add('integrations', 'integrations', mark(i), 'The last run of ' + i.name + ' failed', i.error, ['Retry', 'int-sync', 'data-id="' + esc(i.id) + '" aria-label="Retry ' + esc(i.name) + '"', i.id]); }, vault = function (i) { return i.provider === 'bitwarden'; };
+    failed.filter(vault).forEach(run);
+    if (t.weak.length) add('users', 'security', icon('c:security'), many(t.weak.length, 'person signs', 'people sign') + ' in with only a password', names(t.weak), A.overGo('Review sign-in', '#/admin/users', 'ad-users', 'signin', 'Password only'), t.weak.length);
+    if (b && b.schedule === 'off') add('export', 'export', icon('c:export-data'), 'Automatic backups are off', 'Atlas can copy itself to a storage bucket every day or week', ['Turn on backups', 'backup-edit']);
+    else if (b && b.runs[0] && b.runs[0].error) add('export', 'export', icon('c:export-data'), 'The last backup failed', b.runs[0].error, ['Back up again', 'backup-run']);
+    if (m && m.kind === 'off') add('email', 'email', icon('c:email'), 'Email is not set up', 'Invitations, password resets and alerts are not sent', ['Set up email', 'mail-edit']);
+    else if (m && m.problems.length) add('email', 'email', icon('c:email'), 'Some emails were not delivered', m.waiting + ' waiting', ['See emails', '#/admin/email']);
+    var rest = failed.filter(function (i) { return !vault(i); }), shown = rest.length > 5 ? 4 : 5; rest.slice(0, shown).forEach(run);
+    if (rest.length > shown) add('integrations', 'integrations', icon('c:integrations'), many(rest.length - shown, 'more connection') + ' failed', names(rest.slice(shown)), ['See connections', '#/admin/integrations'], rest.length - shown);
+    if (t.waiting.length) add('users', 'users', icon('c:users'), many(t.waiting.length, 'person has', 'people have') + ' no password yet', names(t.waiting), t.waiting.length === 1 ? ['Help ' + first(t.waiting[0]) + ' sign in', 'user-invite', 'data-id="' + esc(t.waiting[0].id) + '"'] : A.overGo('Help them sign in', '#/admin/users', 'ad-users', 'signin', 'No password yet'), t.waiting.length);
     return out;
   }
-  /* How a setting is right now, for the end of its row. Settings with nothing to count have none. */
-  function adminNote(key) {
-    var db = A.db, n = null, rules = function (kind) { return live.rules ? live.rules.filter(function (r) { return r.kind === kind; }).length : null; };
-    if (key === 'users') n = adminTeam().all.length;
-    else if (key === 'portal') n = (db.users || []).filter(function (u) { return u.roleId === 'portal'; }).length;
-    else if (key === 'alerts') n = rules('alert');
-    else if (key === 'workflows') n = rules('workflow');
-    else { var list = { groups: db.groups, 'api-keys': db.apiKeys, 'asset-layouts': db.layouts, labels: db.labels, lists: db.lists, flags: db.flagTypes }[key]; if (list) n = list.length; }
-    return n === null ? '' : '<span class="item__note' + (n ? '' : ' item__note--none') + '">' + (n || 'None') + '</span>';
+  /* How many there are of a setting, or null for what cannot be counted. */
+  function adminCount(key) {
+    var db = A.db, rules = function (kind) { return live.rules ? live.rules.filter(function (r) { return r.kind === kind; }).length : null; };
+    if (key === 'users') return adminTeam().all.length;
+    if (key === 'portal') return (db.users || []).filter(function (u) { return u.roleId === 'portal'; }).length;
+    if (key === 'alerts') return rules('alert');
+    if (key === 'workflows') return rules('workflow');
+    var list = { groups: db.groups, 'api-keys': db.apiKeys, 'asset-layouts': db.layouts, labels: db.labels, lists: db.lists, flags: db.flagTypes }[key]; return list ? list.length : null;
   }
+  function adminNote(key) { var n = adminCount(key); return n === null ? '' : '<span class="item__note' + (n ? '' : ' item__note--none') + '">' + (n || 'None') + '</span>'; }
   function adminItem(x, small, note) { return '<a class="item" href="#/admin/' + x[0] + '">' + icon(x[2]) + '<span class="item__name">' + esc(x[1]) + '<small>' + esc(small || W(x[3])) + '</small></span>' + (note || '') + '</a>'; }
   function adminStart() {
     loadLive();
@@ -764,7 +770,7 @@
       email: !live.mail ? '' : live.mail.kind === 'off' ? 'Not set up' : live.mail.kind === 'graph' ? 'Sent with Microsoft 365' : 'Sent through ' + live.mail.host };
     var need = '<section class="panel need"><h2>' + (todo.length ? '<strong>' + todo.length + '</strong> ' + (todo.length === 1 ? 'thing needs' : 'things need') + ' attention' : A.remote && !live.ready ? 'Checking…' : 'Nothing needs attention') + '</h2>' +
       (!todo.length && live.mail && live.backup ? '<p class="muted">Connections, backups, email and sign-in were checked.</p>' : '') +
-      (todo.length ? '<div class="need__rows">' + todo.map(function (t) { return '<a class="item" href="#/admin/' + t[0] + '"><span class="need__mark">' + t[1] + '</span><span class="item__name">' + esc(t[2]) + '<small title="' + esc(t[3]) + '">' + esc(t[3]) + '</small></span></a>'; }).join('') + '</div>' : '') +
+      (todo.length ? '<div class="need__rows">' + todo.map(function (t) { return '<a class="item" href="#/admin/' + t.page + '"><span class="need__mark">' + t.mark + '</span><span class="item__name">' + esc(t.title) + '<small title="' + esc(t.more) + '">' + esc(t.more) + '</small></span></a>'; }).join('') + '</div>' : '') +
       '<div class="need__log"><div><h3>Latest activity</h3>' + link('#/admin/activity-logs', 'View all') + '</div><ul>' + recent.map(function (e) { return '<li><span>' + esc(e.who + ' ' + e.action) + (e.title && e.title !== e.who ? ' <strong>' + esc(e.title) + '</strong>' : '') + '</span>' + (A.remote ? '<small>' + esc(A.ago(e.at)) + '</small>' : '') + '</li>'; }).join('') + '</ul></div></section>';
     return '<div class="page">' + top('Admin', { sub: 'Settings for the whole workspace.' }) + '<div class="desk">' + need + ADMIN.map(function (g, n) {
       return '<section class="card set' + (n ? '' : ' set--wide') + '"><h2>' + esc(g[0]) + '</h2><div class="list__rows">' + built(g[1]).map(function (x) { return adminItem(x, state[x[0]], n ? adminNote(x[0]) : ''); }).join('') + '</div>' +
@@ -778,7 +784,7 @@
     if (!item) return notFound('Page');
     else {
       title = item[1]; var head = listHead([['Admin', '#/admin'], [title]], item[2], title, item[3]);
-      if (key === 'users') main = head + A.table({ id: 'ad-users', rows: db.users, rowId: function (u) { return u.name; }, columns: [{ key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } }, { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' }, { key: 'last', label: 'Last login' }] });
+      if (key === 'users') main = head + A.table({ id: 'ad-users', rows: db.users || [], rowId: function (u) { return u.name; }, columns: [{ key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } }, { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups' }, { key: 'role', label: 'Role' }, { key: 'last', label: 'Last login' }] });
       else if (key === 'flags') main = head + A.table({ id: 'ad-flags', rows: db.flagTypes, rowId: function (f) { return f.id; }, search: false,
         columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'color', label: 'Color' }, { key: 'used', label: 'In use', get: function (f) { return db.flags.filter(function (x) { return x.flag === f.id; }).length; } }] });
       else if (key === 'asset-layouts') main = head + A.table({ id: 'ad-layouts', rows: db.layouts, rowId: function (l) { return l.id; },
@@ -815,5 +821,5 @@
   };
 
   /* helpers shared with app-more.js */
-  A.h = { top: top, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, recordTitle: recordTitle, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
+  A.h = { top: top, said: said, built: built, GLOBAL_CORE: GLOBAL_CORE, GLOBAL_TOOLS: GLOBAL_TOOLS, assetsIn: assetsIn, expOf: expOf, expHref: expHref, answer: answer, openRuns: openRuns, mark: mark, many: many, names: names, admin: { load: loadLive, todo: adminTodo, count: adminCount, ready: function () { return !A.remote || !!live.ready; }, all: function () { return !!(live.mail && live.backup); } }, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, recordTitle: recordTitle, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
 })();
