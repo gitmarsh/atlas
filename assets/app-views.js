@@ -237,7 +237,7 @@
       A.block('chart', 'Stats', '<div class="stats">' + stat(active.length, W('Active Clients')) + stat(db.articles.filter(function (a) { return !a.archived; }).length, 'Active Articles') +
         stat(db.assets.length, 'Active Assets') + stat(db.websites.length, 'Active Websites') + (A.remote ? '' : stat(0, 'Active Portal Members')) + '</div>') +
       (A.remote ? A.db.standards && A.db.standards.rules.length ? A.block('star', 'Documentation Quality', qualityChart(active.reduce(function (n, c) { n[A.quality(c).stars - 1]++; return n; }, [0, 0, 0, 0, 0])), link('#/global/documentation-quality', 'View all')) : '' : A.block('star', 'Documentation Quality', qualityChart([0, 0, 0, 0, active.length]))) +
-      A.block('sync', 'Integrations', A.rowList(db.integrations.map(function (i) { return { icon: i.error ? 'alert' : 'check', title: i.name, sub: i.error ? 'Last run failed' : i.status === 'paused' ? 'Paused' : i.next ? 'Next run ' + (A.remote ? A.date(i.next, true) : i.next) : A.remote ? 'Runs by hand or not set up yet' : '' }; }), 'No provider is connected'), A.isAdmin() ? link('#/admin/integrations', 'View all') : '') +
+      A.block('sync', 'Integrations', A.rowList(db.integrations.map(function (i) { return { icon: i.error ? 'alert' : 'check', title: i.name, sub: runState(i) }; }), 'No provider is connected'), A.isAdmin() ? link('#/admin/integrations', 'View all') : '') +
       (A.remote && !A.db.settings.pwnedCheck ? '' : A.block('alert', 'Pwned Passwords', A.rowList(db.passwords.filter(function (p) { return p.pwned > 0; }).map(function (p) { return { icon: 'alert', title: p.name, sub: 'Seen in leaks ' + p.pwned.toLocaleString() + ' times', href: '#/passwords/' + p.id }; }), 'None was found in known leaks'), link('#/global/passwords', 'View all'))) +
       A.block('play', 'In Progress Runs', A.rowList(openRuns(), 'No process is running')) +
       '</div></div>';
@@ -317,6 +317,8 @@
   /* Pages without anything behind them on the server. */
   var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
   function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
+  /* How a connection to another system is doing, in a few words. */
+  function runState(i) { return i.error ? 'Last run failed' : i.status === 'paused' ? 'Paused' : i.next ? 'Next run ' + (A.remote ? A.date(i.next, true) : i.next) : A.remote ? 'Runs by hand or not set up yet' : ''; }
   var ADMIN = [
     ['Basic setup', [['general', 'General Settings', 'c:general-settings', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'c:security', 'Enhance the security of the workspace'], ['design', 'Design', 'c:design', 'Customize the design'], ['users', 'Users', 'c:users', 'Invite and manage your users'], ['groups', 'Groups', 'c:groups', 'Add security groups for easy user management'], ['labels', 'Labels', 'c:labels', 'Create custom labels to better organize records'], ['lists', 'Lists', 'c:lists', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'c:alerts', 'Set up alerts when events occur'], ['flags', 'Flags', 'c:flags', 'Create flags for documentation review'], ['workflows', 'Workflows', 'c:workflows', 'Set up automatic workflows when events occur']]],
     ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'c:process-templates', 'Create reusable global templates for processes'], ['ipam', 'Networks', 'c:lan', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'c:racks', 'Manage rack storage roles'], ['portal', 'Client Portal', 'c:client-portal', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'c:asset-layouts', 'Categorize your documentation']]],
@@ -706,12 +708,36 @@
   };
 
   /* ================= admin ================= */
+  function many(n, one, more) { return n + ' ' + (n === 1 ? one : more || one + 's'); }
+  /* What an administrator looks at first stands above the lists, with how it is right now: what it says, more about it, and whether somebody has to act. */
+  function adminLeads() {
+    var db = A.db, s = db.settings || {}, runs = db.integrations || [], failed = runs.filter(function (i) { return i.error; }).length;
+    var team = (db.users || []).filter(function (u) { return u.roleId !== 'portal'; }), waiting = team.filter(function (u) { return u.invited; }).length, inside = team.length - waiting;
+    var weak = team.filter(function (u) { return !u.invited && !u.twoFactor && !u.sso; }).length, groups = (db.groups || []).length, last = (db.activity || [])[0];
+    return [
+      { key: 'integrations', say: runs.length ? many(runs.length, 'connection') + (failed ? ', ' + failed + ' failed' : '') : 'Nothing is connected yet', act: failed > 0, more: runs.length ? '' : 'Connect the tools you already use, and Atlas fills itself from them.',
+        rows: runs.slice().sort(function (a, b) { return !!b.error - !!a.error || a.name.localeCompare(b.name); }) },
+      { key: 'users', say: many(team.length, 'person', 'people') + (groups ? ', ' + many(groups, 'group') : ''), more: waiting ? many(waiting, 'has', 'have') + ' no password yet' : 'Invite and manage your users' },
+      { key: 'security', say: !A.remote ? 'Sign-in and access' : weak ? weak + ' of ' + inside + ' sign in with only a password' : 'Nobody signs in with only a password', act: A.remote && weak > 0, more: s.ipControl ? 'Open only to the addresses you allow' : 'Open from every address' },
+      { key: 'ai', say: !A.remote || db.assistant ? 'The assistant is on' : 'The assistant is off', more: 'Configure the assistant with your preferred AI provider' },
+      { key: 'activity-logs', say: last ? last.who + ' ' + last.action : 'Nothing has happened yet', more: last ? [last.title === last.who ? '' : last.title, A.remote ? A.ago(last.at) : ''].filter(Boolean).join(' · ') : 'View activity across the workspace' }
+    ];
+  }
+  function leadPanel(l) {
+    var x = [].concat.apply([], ADMIN.map(function (g) { return g[1]; })).filter(function (y) { return y[0] === l.key; })[0], rows = l.rows || [], shown = rows.length > 8 ? 7 : 8;
+    return '<section class="panel lead' + (l.rows ? ' lead--first' : '') + '">' + icon(x[2]) + '<div class="lead__text"><h2><a href="#/admin/' + x[0] + '">' + esc(x[1]) + '</a></h2><p class="lead__say' + (l.act ? ' is-late' : '') + '">' + esc(l.say) + '</p>' + (l.more ? '<p class="lead__more">' + esc(l.more) + '</p>' : '') + '</div>' +
+      (rows.length ? '<ul class="lead__rows">' + rows.slice(0, shown).map(function (i) { return '<li>' + (A.providerLogo ? A.providerLogo(i.provider, true) : icon('plug', 'icon--sm')) + '<span>' + esc(i.name) + '<small' + (i.error ? ' class="is-late"' : '') + '>' + esc(runState(i)) + '</small></span></li>'; }).join('') + (rows.length > shown ? '<li class="muted">and ' + (rows.length - shown) + ' more</li>' : '') + '</ul>' : '') + '</section>';
+  }
   V.admin = function (key) {
     var db = A.db, main, title = 'Admin', item = null;
     ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[0] === key) item = x; }); });
     if (A.remote && NOT_BUILT[key]) return notFound('Page');
-    if (!key) return { nav: 'admin', title: 'Admin', html: '<div class="page">' + top('Admin', { sub: 'Settings for the whole workspace.' }) + '<div class="sets">' + ADMIN.map(function (g) {
-      return '<section class="card set"><h2>' + esc(g[0]) + '</h2><div class="list__rows">' + built(g[1]).map(function (x) { return '<a class="item" href="#/admin/' + x[0] + '">' + icon(x[2]) + '<span>' + esc(x[1]) + '<small>' + esc(W(x[3])) + '</small></span></a>'; }).join('') + '</div></section>'; }).join('') + '</div></div>' };
+    if (!key) {
+      var leads = adminLeads();
+      return { nav: 'admin', title: 'Admin', html: '<div class="page">' + top('Admin', { sub: 'Settings for the whole workspace.' }) + '<div class="leads">' + leads.map(leadPanel).join('') + '</div><div class="sets">' + ADMIN.map(function (g) {
+        var rest = built(g[1]).filter(function (x) { return !leads.some(function (l) { return l.key === x[0]; }); });
+        return rest.length ? '<section class="card set"><h2>' + esc(g[0]) + '</h2><div class="list__rows">' + rest.map(function (x) { return '<a class="item" href="#/admin/' + x[0] + '">' + icon(x[2]) + '<span>' + esc(x[1]) + '<small>' + esc(W(x[3])) + '</small></span></a>'; }).join('') + '</div></section>' : ''; }).join('') + '</div></div>' };
+    }
     if (!item) return notFound('Page');
     else {
       title = item[1]; var head = listHead([['Admin', '#/admin'], [title]], item[2], title, item[3]);
