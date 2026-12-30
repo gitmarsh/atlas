@@ -1,6 +1,7 @@
 /* What happens to a record when it goes to another client, by hand or because a connection was mapped anew. */
 import { one, run, type DB } from '../db.js';
-import type { RecordType } from '../records.js';
+import { loosen, paramsOf } from '../lib/sources.js';
+import { RECORD_TABLES, type RecordType } from '../records.js';
 
 /** Cuts what ties a record to its old client, and everything that shares it: the new client's records are shared on purpose or not at all. */
 export function leaveClient(db: DB, type: RecordType, id: string): void {
@@ -16,6 +17,10 @@ export function leaveClient(db: DB, type: RecordType, id: string): void {
   if (type === 'password') {
     run(db, 'UPDATE passwords SET asset_id = NULL WHERE id = ?', id);
     run(db, 'DELETE FROM password_shares WHERE password_id = ?', id);
+  }
+  if (type === 'script' || type === 'ai') {
+    const table = RECORD_TABLES[type];
+    run(db, `UPDATE ${table} SET params = ? WHERE id = ?`, JSON.stringify(loosen(db, paramsOf(one<{ params: string }>(db, `SELECT params FROM ${table} WHERE id = ?`, id)!.params))), id);
   }
   if (type === 'article') run(db, 'UPDATE articles SET "public" = 0, share_token = NULL WHERE id = ?', id);
 }

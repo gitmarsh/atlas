@@ -50,7 +50,7 @@ export interface AtlasEvent {
   at?: string;
 }
 
-const HREF: Record<string, string> = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/' };
+const HREF: Record<string, string> = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/', ai: '#/ai/' };
 export const linkTo = (db: DB, e: AtlasEvent) => (e.type && e.id && HREF[e.type] && publicUrl(db) ? `${publicUrl(db)}/${HREF[e.type]}${e.id}` : '');
 const clientName = (db: DB, id: string | null) => (id ? one<{ name: string }>(db, 'SELECT name FROM companies WHERE id = ?', id)?.name ?? '' : '');
 

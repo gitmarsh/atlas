@@ -9,21 +9,29 @@ import { assetFields } from '../routes/assets.routes.js';
 import { Mask } from '../lib/script-secrets.js';
 import { networkJson, type NetworkRow } from '../slices/networks.js';
 
+import { dataOf, KINDS, part, type AiRow } from '../ai/kinds.js';
 import { LANGUAGES, type Language } from './scripts.js';
 
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[] } }
-const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack', 'script'] as const;
+const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack', 'script', 'ai'] as const;
 type Type = (typeof TYPES)[number];
-const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
+const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai_assets' };
 const alive = (t: Type) => (t === 'client' || t === 'article' ? 'archived = 0' : 'archived_at IS NULL');
 const client = { type: 'string', description: 'Name or id of a client, to look only there' }, type = { type: 'string', enum: [...TYPES] };
 
 export const TOOLS: Tool[] = [
-  { name: 'search', description: 'Finds records of the IT documentation by words in their name or content: clients, assets (computers, servers, licenses, contacts, vendors and so on), knowledge base articles, processes, websites, networks, racks, scripts, and the names of logins. Start here unless you already have an id. Returns up to 25 hits with type and id.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few words. Every word has to occur' }, client, type }, required: ['query'] } },
+  { name: 'search', description: 'Finds records of the IT documentation by words in their name or content: clients, assets (computers, servers, licenses, contacts, vendors and so on), knowledge base articles, processes, websites, networks, racks, scripts, AI prompts, skills, agents and the like (type ai), and the names of logins. Start here unless you already have an id. Returns up to 25 hits with type and id.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few words. Every word has to occur' }, client, type }, required: ['query'] } },
   { name: 'read', description: 'Returns one record in full by its type and id from a search or list. For a login it gives name, user name and address, never the password.', input_schema: { type: 'object', properties: { type, id: { type: 'string' } }, required: ['type', 'id'] } },
   { name: 'list', description: 'Lists the records of one type, for one client or for all. For assets, the kind (for example "Firewalls") narrows it. Returns up to 100 names with ids.', input_schema: { type: 'object', properties: { type, client, kind: { type: 'string', description: 'Asset kind, as named in Atlas' } }, required: ['type'] } },
   { name: 'expiring', description: 'Warranties, licenses, contracts, domains and certificates that end within a number of days, soonest first.', input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Default 90' }, client }, required: [] } },
 ];
+
+/** An AI asset as text. Of settings only the names, and of files only the readable ones. */
+function aiText(db: DB, r: AiRow, scope: string | null | undefined): string[] {
+  const d = dataOf(r), v = (l: string, x: unknown) => (x ? `${l}: ${x}` : ''), mask = new Mask();
+  return [`Kind: ${KINDS[r.kind]}`, v('Name in files', r.slug), v('Category', r.category), v('Status', r.status), v('Description', r.description), v('Provider', d.provider), r.kind === 'model' ? v('Model', d.model) : '', v('Address', d.url), v('Command', [d.command, ...(d.args ?? [])].filter(Boolean).join(' ')), v('Settings', [...(d.env ?? []), ...(d.headers ?? [])].map((s) => s.name).join(', ')),
+    v('Made of', [...(d.uses ?? []), ...(r.kind === 'agent' && d.model ? [d.model] : [])].map((id) => part(db, id)).filter((p) => p && (!scope || p.company_id === scope)).map((p) => `${p!.name} (${p!.kind === 'script' ? 'script' : `ai, ${p!.kind}`} ${p!.id})`).join(', ')), '', mask.hide(r.body), ...(d.files ?? []).filter((f) => !f.b64).map((f) => `\nFile ${f.path}:\n${mask.hide(f.text)}`)];
+}
 
 export interface Source { type: string; id: string; name: string }
 type Row = { id: string; name: string; company_id: string | null } & Record<string, unknown>;
@@ -56,11 +64,12 @@ export class Lookup {
       case 'password': return `${r.username} ${r.url}`;
       case 'process': return `${r.description} ${r.tasks}`;
       case 'network': return `${r.cidr} ${r.description} ${r.vlan} ${r.notes} ${all<{ x: string }>(this.db, "SELECT address || ' ' || name || ' ' || mac AS x FROM ip_addresses WHERE network_id = ?", r.id).map((a) => a.x).join(' ')}`;
-      case 'script': return `${r.folder} ${r.description} ${new Mask().hide(String(r.body))}`;
+      case 'script': return `${r.category} ${r.description} ${new Mask().hide(String(r.body))}`;
+      case 'ai': return `${r.kind} ${r.category} ${r.description} ${new Mask().hide(String(r.body))}`;
       default: return `${r.notes ?? ''} ${r.description ?? ''}`;
     }
   }
-  private line(t: Type, r: Row): string { const c = t === 'client' ? '' : this.clientName(r.company_id); return `${t} ${r.id}: ${r.name}${t === 'asset' ? ` [${this.kind(r)}]` : t === 'network' ? ` [${r.cidr}]` : ''}${c ? ` (${c})` : t === 'client' ? '' : ' (every client)'}`; }
+  private line(t: Type, r: Row): string { const c = t === 'client' ? '' : this.clientName(r.company_id); return `${t} ${r.id}: ${r.name}${t === 'asset' ? ` [${this.kind(r)}]` : t === 'ai' ? ` [${KINDS[(r as unknown as AiRow).kind]}]` : t === 'network' ? ` [${r.cidr}]` : ''}${c ? ` (${c})` : t === 'client' ? '' : ' (every client)'}`; }
 
   run(name: string, input: Record<string, unknown>): string {
     if (name === 'search') {
@@ -108,7 +117,8 @@ export class Lookup {
       case 'process': return [v('Description', r.description), ...(JSON.parse(String(r.tasks)) as { name: string; desc?: string; subs: string[] }[]).map((x, i) => `${i + 1}. ${x.name}${x.desc ? `: ${x.desc}` : ''}${x.subs.map((s) => `\n   - ${s}`).join('')}`)];
       case 'website': return [v('State', r.status), v('Domain until', r.domain_expires), v('Certificate until', r.ssl_expires), v('Notes', r.notes)];
       case 'network': { const n = networkJson(this.db, r as unknown as NetworkRow); return [v('Range', n.cidr), v('Status', n.status), v('Role', n.role), v('VLAN', n.vlan), v('Description', n.description), `In use: ${n.assigned} of ${n.usable}, next free ${n.firstFree ?? 'none'}`, ...n.subnetItems.map((s) => `Subnet ${s.cidr} ${s.name}`), ...n.addresses.map((a) => `${a.address} ${a.name} ${a.status} ${a.mac}`.trim()), v('Notes', n.notes)]; }
-      case 'script': return [v('Language', LANGUAGES[r.language as Language]), v('Folder', r.folder), v('Description', r.description), `Last change: ${r.updated_at}`, '', new Mask().hide(String(r.body))];
+      case 'script': return [v('Language', LANGUAGES[r.language as Language]), v('Category', r.category), v('Description', r.description), `Last change: ${r.updated_at}`, '', new Mask().hide(String(r.body))];
+      case 'ai': return aiText(this.db, r as unknown as AiRow, this.user.scope);
       case 'rack': return [v('Height', `${r.height}U`), v('Role', r.role), v('Description', r.description), ...all<{ unit: number; asset: string | null; label: string | null }>(this.db, 'SELECT u.unit, a.name AS asset, u.label FROM rack_units u LEFT JOIN assets a ON a.id = u.asset_id WHERE u.rack_id = ? ORDER BY u.unit', r.id).map((u) => `Unit ${u.unit}: ${u.asset ?? `reserved for ${u.label}`}`)];
     }
   }

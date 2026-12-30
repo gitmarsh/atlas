@@ -3,8 +3,8 @@
 (function () {
   'use strict';
   var W = window.App.words, A = window.App, H = A.h, UI = A.ui, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
-  var PATH = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
-  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
+  var PATH = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai' };
+  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai' };
   function many(n, one, more) { return n + ' ' + (n === 1 ? one : more); }
 
   /* ================= linking records ================= */
@@ -44,7 +44,7 @@
       A.closeModal(); if (back) A.go(back); else A.render();
     });
   };
-  var CAN_ARCHIVE = { asset: 1, password: 1, article: 1, process: 1, website: 1, network: 1, rack: 1, script: 1, company: 1 };
+  var CAN_ARCHIVE = { asset: 1, password: 1, article: 1, process: 1, website: 1, network: 1, rack: 1, script: 1, ai: 1, company: 1 };
   function archive(type, ids, back) {
     var ask = type === 'company' ? Api.post('/api/companies/bulk', { ids: ids, archived: true }) : type === 'article' ? Promise.all(ids.map(function (id) { return Api.post('/api/articles/' + enc(id) + '/archive', { archived: true }); })) : Api.post('/api/records/archive', { items: ids.map(function (id) { return { type: type, id: id }; }), archived: true });
     Api.try(ask.then(function () { return A.loadRemote(); }), many(ids.length, 'record', 'records') + ' archived').then(function (ok) { if (!ok) return; A.closeModal(); if (back) A.go(back); else A.render(); });
@@ -56,7 +56,7 @@
     if (link && !link.writable) { A.toast('This password is managed in Bitwarden. Delete it there', true); return; }
     body += one ? '<p>Delete <strong>' + esc(one.name) + '</strong> for good? This cannot be undone.</p>' : '<p>Delete these ' + recs.length + ' for good? This cannot be undone.</p><ul class="gone">' + recs.slice(0, 10).map(function (i) { return '<li>' + esc(i.name) + (i.companyName ? ' <span class="muted">' + esc(i.companyName) + '</span>' : '') + '</li>'; }).join('') + (recs.length > 10 ? '<li class="muted">and ' + (recs.length - 10) + ' more</li>' : '') + '</ul>';
     if (type === 'company') {
-      var with_ = [['assets', 'asset', 'assets'], ['passwords', 'password', 'passwords'], ['articles', 'article', 'articles'], ['processes', 'process', 'processes'], ['websites', 'website', 'websites'], ['networks', 'network', 'networks'], ['racks', 'rack', 'racks'], ['scripts', 'script', 'scripts'], ['photos', 'photo', 'photos']].map(function (k) { var n = A.db[k[0]].filter(function (r) { return ids.indexOf(r.company) >= 0; }).length; return n ? many(n, k[1], k[2]) : ''; }).filter(Boolean);
+      var with_ = [['assets', 'asset', 'assets'], ['passwords', 'password', 'passwords'], ['articles', 'article', 'articles'], ['processes', 'process', 'processes'], ['websites', 'website', 'websites'], ['networks', 'network', 'networks'], ['racks', 'rack', 'racks'], ['scripts', 'script', 'scripts'], ['ai', 'AI asset', 'AI assets'], ['photos', 'photo', 'photos']].map(function (k) { var n = A.db[k[0]].filter(function (r) { return ids.indexOf(r.company) >= 0; }).length; return n ? many(n, k[1], k[2]) : ''; }).filter(Boolean);
       if (with_.length) body += '<p class="form-alert" style="margin-top:12px">This goes with it: <strong>' + with_.join(', ') + '</strong>.</p>';
       if (!A.canUsePasswords(ids[0])) body += '<p class="note">There may be passwords you cannot see.</p>';
       typed = one ? one.name : 'delete ' + recs.length; body += '<label class="field" style="margin-top:12px"><span>Type “' + esc(typed) + '” to delete</span><input type="text" name="typed" autocomplete="off" required></label>';

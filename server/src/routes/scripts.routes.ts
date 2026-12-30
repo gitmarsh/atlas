@@ -3,15 +3,17 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { ask } from '../assistant/ask.js';
-import { LANGUAGES, scriptPrompt, scriptTurns, splitAnswer, type Language } from '../assistant/scripts.js';
+import { kindNames } from '../ai/kinds.js';
+import { aiTextPrompt, LANGUAGES, scriptPrompt, splitText, scriptTurns, splitAnswer, type Language } from '../assistant/scripts.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { getSettings } from '../identity/shared.js';
 import { findSecrets, Mask } from '../lib/script-secrets.js';
 import { removeRecordMeta } from '../records.js';
+import { fill, fillSchema, loosen, paramsOf, paramsSchema } from '../lib/sources.js';
 import { companyName, creatorName, log, meta, params, requireCompany } from '../slices/shared.js';
 
-export interface ScriptRow { id: string; company_id: string | null; name: string; language: Language; folder: string; description: string; body: string; from_id: string | null; from_at: string | null; archived_at: string | null; created_at: string; updated_at: string; created_by: string | null; updated_by: string }
+export interface ScriptRow { id: string; company_id: string | null; name: string; language: Language; category: string; description: string; body: string; params: string; from_id: string | null; from_at: string | null; archived_at: string | null; created_at: string; updated_at: string; created_by: string | null; updated_by: string }
 interface VersionRow { id: string; script_id: string; body: string; saved_at: string; saved_by: string }
 
 const KEEP = 50, MOST = 400_000;
@@ -20,11 +22,13 @@ const text = z.string().max(MOST, 'The script is too long').transform((s) => s.r
 const schema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200, 'Keep it under 200 characters'),
   language: language.default('powershell'),
-  folder: z.string().trim().max(120, 'Keep it under 120 characters').default(''),
+  category: z.string().trim().max(120, 'Keep it under 120 characters').default(''),
   description: z.string().trim().max(2000, 'Keep it under 2000 characters').default(''),
   body: text.default(''),
+  /** What the script needs to know, and where in the documentation each value is. */
+  params: paramsSchema.default([]),
 });
-const changeSchema = z.object({ name: schema.shape.name, language, folder: z.string().trim().max(120), description: z.string().trim().max(2000), body: text }).partial().extend({
+const changeSchema = z.object({ name: schema.shape.name, language, category: z.string().trim().max(120), description: z.string().trim().max(2000), body: text, params: paramsSchema }).partial().extend({
   /** `updated` of the version that was edited. When somebody saved in between, the answer is 409 instead of losing their work. */
   was: z.string().optional(),
   /** The text now is that of the library script this one came from. */
@@ -33,7 +37,7 @@ const changeSchema = z.object({ name: schema.shape.name, language, folder: z.str
 
 export function scriptJson(db: DB, r: ScriptRow) {
   return {
-    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, folder: r.folder, description: r.description, body: r.body, from: r.from_id, fromAt: r.from_at,
+    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, category: r.category, description: r.description, body: r.body, params: paramsOf(r.params), from: r.from_id, fromAt: r.from_at,
     versions: one<{ n: number }>(db, 'SELECT COUNT(*) n FROM script_versions WHERE script_id = ?', r.id)!.n,
     secrets: findSecrets(r.body).map((s) => ({ line: s.line, what: s.what })), updatedBy: r.updated_by, ...meta(r, creatorName(db, r.created_by)),
   };
@@ -44,14 +48,21 @@ const FILE: Record<Language, { ext: string; crlf: boolean; bom: boolean }> = {
   powershell: { ext: 'ps1', crlf: true, bom: true }, batch: { ext: 'cmd', crlf: true, bom: false }, bash: { ext: 'sh', crlf: false, bom: false }, python: { ext: 'py', crlf: false, bom: false }, text: { ext: 'txt', crlf: false, bom: false },
 };
 
+const fileName = (r: Pick<ScriptRow, 'name' | 'language'>) => `${r.name.replace(/\.(ps1|psm1|sh|py|cmd|bat|txt)$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim() || 'script'}.${FILE[r.language].ext}`;
+/** The file as its system reads it. */
+export function scriptFile(r: ScriptRow): { name: string; bytes: Buffer } {
+  const f = FILE[r.language];
+  return { name: fileName(r), bytes: Buffer.from((f.bom ? '\uFEFF' : '') + (f.crlf ? r.body.replace(/\n/g, '\r\n') : r.body), 'utf8') };
+}
+
 const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db }) => {
   const LARGE = { bodyLimit: 4 * 1024 * 1024 };
   const load = (id: string): ScriptRow => { const r = one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', id); if (!r) throw ApiError.notFound('Script'); return r; };
   const list = (where: string, ...args: string[]) => ({ items: all<ScriptRow>(db, `SELECT * FROM scripts WHERE archived_at IS NULL AND ${where} ORDER BY name COLLATE NOCASE`, ...args).map((r) => scriptJson(db, r)) });
   const create = (user: { id: string; name: string }, companyId: string | null, b: z.infer<typeof schema>, from: ScriptRow | null = null): ScriptRow => {
     const id = newId('scr'), now = nowIso();
-    run(db, 'INSERT INTO scripts (id, company_id, name, language, folder, description, body, from_id, from_at, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, companyId, b.name, b.language, b.folder, b.description, b.body, from?.id ?? null, from?.updated_at ?? null, now, now, user.id, user.name);
+    run(db, 'INSERT INTO scripts (id, company_id, name, language, category, description, body, params, from_id, from_at, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, companyId, b.name, b.language, b.category, b.description, b.body, JSON.stringify(b.params), from?.id ?? null, from?.updated_at ?? null, now, now, user.id, user.name);
     return load(id);
   };
 
@@ -79,8 +90,8 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
         run(db, 'INSERT INTO script_versions (id, script_id, body, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)', newId('sv'), row.id, row.body, row.updated_at, row.updated_by);
         run(db, 'DELETE FROM script_versions WHERE script_id = ? AND id NOT IN (SELECT id FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
       }
-      run(db, 'UPDATE scripts SET name = ?, language = ?, folder = ?, description = ?, body = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
-        b.name ?? row.name, b.language ?? row.language, b.folder ?? row.folder, b.description ?? row.description, b.body ?? row.body, source?.updated_at ?? row.from_at, nowIso(), user.name, row.id);
+      run(db, 'UPDATE scripts SET name = ?, language = ?, category = ?, description = ?, body = ?, params = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+        b.name ?? row.name, b.language ?? row.language, b.category ?? row.category, b.description ?? row.description, b.body ?? row.body, b.params ? JSON.stringify(b.params) : row.params, source?.updated_at ?? row.from_at, nowIso(), user.name, row.id);
       const next = load(row.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
       return scriptJson(db, next);
@@ -91,7 +102,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
     const row = load(params(req).id);
     tx(db, () => {
       run(db, 'DELETE FROM scripts WHERE id = ?', row.id);
-      removeRecordMeta(db, 'script', row.id);
+      removeRecordMeta(db, 'script', row.id); run(db, "DELETE FROM fill_choices WHERE record_type = 'script' AND record_id = ?", row.id);
       log(db, req, { action: 'deleted', title: row.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
     });
     return { ok: true };
@@ -101,7 +112,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
   app.post('/api/scripts/:id/copy', async (req, reply) => {
     const row = load(params(req).id), { companyId, name } = parse(z.object({ companyId: z.string().nullable(), name: schema.shape.name.optional() }), req.body), to = companyId ? requireCompany(db, companyId) : null;
     const made = tx(db, () => {
-      const r = create(req.user!, to?.id ?? null, { ...row, name: name ?? row.name }, to && !row.company_id ? row : null);
+      const r = create(req.user!, to?.id ?? null, { ...row, name: name ?? row.name, params: row.company_id && row.company_id !== to?.id ? loosen(db, paramsOf(row.params)) : paramsOf(row.params) }, to && !row.company_id ? row : null);
       log(db, req, { action: `copied to ${to?.name ?? 'the script library'}`, title: row.name, record: { type: 'script', id: r.id }, companyId: to?.id ?? null });
       return r;
     });
@@ -116,23 +127,29 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
   });
 
   app.get('/api/scripts/:id/download', async (req, reply) => {
-    const row = load(params(req).id), f = FILE[row.language], base = row.name.replace(/\.(ps1|sh|py|cmd|bat|txt)$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim() || 'script', name = `${base}.${f.ext}`;
-    const body = (f.bom ? '\uFEFF' : '') + (f.crlf ? row.body.replace(/\n/g, '\r\n') : row.body);
-    return reply.header('Content-Type', 'application/octet-stream').header('Cache-Control', 'no-store').header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`).send(Buffer.from(body, 'utf8'));
+    const { name, bytes } = scriptFile(load(params(req).id));
+    return reply.header('Content-Type', 'application/octet-stream').header('Cache-Control', 'no-store').header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`).send(bytes);
+  });
+
+  /** The script with the values of a client. Secrets are dots until `reveal`, which is written to the activity log. */
+  app.post('/api/scripts/:id/fill', async (req, reply) => {
+    const row = load(params(req).id), b = parse(fillSchema, req.body);
+    return reply.header('Cache-Control', 'no-store').send({ ...fill(db, req, { type: 'script', id: row.id, companyId: row.company_id, name: row.name, syntax: row.language, file: fileName(row), body: row.body, params: paramsOf(row.params) }, b), file: fileName(row) });
   });
 
   /* ---------- the assistant beside the editor ---------- */
   const askSchema = z.object({
-    name: z.string().max(200).default(''), language, body: text.default(''), selection: z.string().max(100_000).default(''), companyId: z.string().nullable().default(null),
+    name: z.string().max(200).default(''), language: language.default('text'), kind: z.enum(kindNames).optional(), description: z.string().max(2000).default(''), body: text.default(''), selection: z.string().max(100_000).default(''), companyId: z.string().nullable().default(null),
     turns: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(30_000) })).min(1).max(20).refine((t) => t[0]!.role === 'user' && t[t.length - 1]!.role === 'user', 'Say what you need'),
   });
   app.post('/api/assistant/script', LARGE, async (req) => {
     const b = parse(askSchema, req.body), user = req.user!, mask = new Mask();
     if (b.body.length > 120_000) throw ApiError.badRequest('The script is too long for the assistant. Mark the part it should look at and paste that into a script of its own');
-    const prompt = scriptPrompt({ instance: getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person: user.name, client: b.companyId ? companyName(db, b.companyId) : null, language: b.language, today: nowIso().slice(0, 10) });
+    const about = { instance: getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person: user.name, client: b.companyId ? companyName(db, b.companyId) : null, today: nowIso().slice(0, 10) };
+    const prompt = b.kind ? aiTextPrompt({ ...about, kind: b.kind, description: mask.hide(b.description) }) : scriptPrompt({ ...about, language: b.language });
     // The script first, so that a value it gives away is also hidden where the conversation repeats it.
     const body = mask.hide(b.body), selection = mask.hide(b.selection), turns = b.turns.map((t) => ({ role: t.role, text: mask.hide(t.text) }));
-    const res = await ask(db, user, scriptTurns(turns, { name: b.name || 'New script', body, selection }), prompt), parts = splitAnswer(res.text, body);
+    const res = await ask(db, user, scriptTurns(turns, { name: b.name || 'New script', body, selection }, b.kind ? 'text' : 'script'), prompt), parts = b.kind ? splitText(res.text) : splitAnswer(res.text, body);
     return { text: parts.text, code: parts.code === null ? null : mask.show(parts.code), sources: res.sources, hidden: mask.size };
   });
 };
