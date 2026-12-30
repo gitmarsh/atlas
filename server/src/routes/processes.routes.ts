@@ -5,7 +5,7 @@ import { mailOn, publicUrl, queueMail } from '../mail/mailer.js';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, all, one } from '../db.js';
-import { ApiError, parse } from '../http.js';
+import { ApiError, parse, refuseStale } from '../http.js';
 import { removeRecordMeta } from '../records.js';
 import { companyName, creatorName, log, meta, requireCompany, params, query } from '../slices/shared.js';
 
@@ -145,8 +145,9 @@ const processes: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx
   app.get('/api/processes/:id', async (req) => present(db, load(db, params(req).id), true));
 
   app.put('/api/processes/:id', async (req) => {
-    const body = parse(processSchema.partial().extend({ was: wasSchema.optional() }), req.body);
+    const body = parse(processSchema.partial().extend({ was: wasSchema.optional(), seen: z.array(taskSchema).optional() }), req.body);
     const row = load(db, params(req).id);
+    if (body.tasks) refuseStale('tasks', body.seen && JSON.stringify(body.seen), JSON.stringify(z.array(taskSchema).parse(parseTasks(row.tasks))), JSON.stringify(body.tasks));
     const next: ProcessRow = {
       ...row,
       name: body.name ?? row.name,

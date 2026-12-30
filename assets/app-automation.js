@@ -62,6 +62,7 @@
   function ticked(group) { return Array.prototype.map.call(document.querySelectorAll('#modal-form [data-group="' + group + '"] input:checked'), function (i) { return i.value; }); }
   function sub(title, hint, body) { return '<div class="field"><span>' + title + (hint ? ' <span class="small muted" style="font-weight:400">' + hint + '</span>' : '') + '</span>' + body + '</div>'; }
   function whenFields(t) {
+    if (!t.event) return '';
     var clients = A.db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return [c.id, c.name]; }), out = '', any = 'none ticked means all';
     if (t.event === 'record') out += sub('What kind', any, boxes('types', TYPES, t.types)) + sub('What happens', any, boxes('actions', DONE, t.actions));
     if (t.event === 'account') out += sub('What happens', any, boxes('actions', ACCOUNT, t.actions));
@@ -73,22 +74,32 @@
     return out;
   }
   function doRow(a, kind) {
-    var kinds = [['email', 'Send an email'], ['webhook', 'Call a webhook (Teams, Slack, …)']].concat(kind === 'alert' ? [] : [['flag', 'Put a flag on the record'], ['label', 'Put a label on the record'], ['process', 'Start a process']]);
-    var pick = function (coll, cur, none) { var l = (A.db[coll] || []).map(function (x) { return [x.id, x.name]; }); return '<select class="input" data-part="value">' + (l.length ? l : [['', none]]).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
-    var v = a.do === 'email' ? '<input class="input" type="text" data-part="value" placeholder="name@company.com, other@company.com" value="' + esc((a.to || []).join(', ')) + '">' : a.do === 'webhook' ? '<input class="input" type="text" data-part="value" placeholder="https://…" value="' + esc(a.url || '') + '">' : a.do === 'flag' ? pick('flagTypes', a.flagTypeId, 'No flags yet') : a.do === 'label' ? pick('labels', a.labelId, 'No labels yet') : pick('templates', a.templateId, 'No process templates yet');
+    var kinds = (a.do ? [] : [['', 'Choose what to do…']]).concat([['email', 'Send an email'], ['webhook', 'Call a webhook (Teams, Slack, …)']], kind === 'alert' ? [] : [['flag', 'Put a flag on the record'], ['label', 'Put a label on the record'], ['process', 'Start a process']]);
+    var pick = function (coll, cur, none, choose) { var l = (A.db[coll] || []).map(function (x) { return [x.id, x.name]; }); return '<select class="input" data-part="value" aria-label="Which one">' + (!l.length ? [['', none]] : l.some(function (o) { return o[0] === cur; }) ? l : [['', choose]].concat(l)).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
+    var v = !a.do ? '<input type="hidden" data-part="value">' : a.do === 'email' ? '<input class="input" type="text" data-part="value" placeholder="name@company.com, other@company.com" value="' + esc((a.to || []).join(', ')) + '">' : a.do === 'webhook' ? '<input class="input" type="text" data-part="value" placeholder="https://…" value="' + esc(a.url || '') + '">' : a.do === 'flag' ? pick('flagTypes', a.flagTypeId, 'No flags yet', 'Choose a flag…') : a.do === 'label' ? pick('labels', a.labelId, 'No labels yet', 'Choose a label…') : pick('templates', a.templateId, 'No process templates yet', 'Choose a template…');
     return '<li class="rowed do-row" data-kind="' + kind + '"><select class="input" data-part="do" data-act="do-kind" aria-label="What to do">' + kinds.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === a.do ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + v + '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="row-del" aria-label="Remove">' + icon('trash', 'icon--sm') + '</button></li>';
   }
   var BLANK = { event: 'record', types: [], actions: [], layoutIds: [], clientIds: [], words: '', days: [30, 7, 1], states: ['down', 'up'] };
+  /* A new workflow is off until somebody has read what it will do. */
+  function askOn(r) {
+    var t = r.trigger, all = t.event === 'record' && !t.types.length && !t.actions.length && !t.layoutIds.length && !t.clientIds.length && !t.words;
+    A.modal({ title: 'Turn on “' + r.name + '”?', submit: 'Turn on', cancel: 'Leave it off', body: '<dl class="fields"><div class="fields__row"><dt>When</dt><dd>' + esc(sayWhen(t)) + '</dd></div><div class="fields__row"><dt>Then</dt><dd>' + r.actions.map(sayDo).map(esc).join('<br>') + '</dd></div></dl>' +
+        (all ? W('<p class="form-alert" style="margin-top:12px">Nothing narrows this down. It runs whenever anything happens to any record of any client.</p>') : '') + '<p class="note">The workflow is saved and switched off. You can turn it on and off in the list at any time.</p>',
+      onSubmit: function () { Api.try(Api.put('/api/admin/rules/' + r.id, { active: true }), 'Workflow is on').then(function (x) { if (x) { A.closeModal(); loadRules(); } }); return false; } });
+  }
   function ruleForm(kind, r) {
-    var t = r ? r.trigger : Object.assign({}, BLANK, kind === 'alert' ? { event: 'expiration' } : {}), what = kind === 'alert' ? 'alert' : 'workflow';
-    A.modal({ title: r ? 'Edit ' + r.name : 'New ' + what, submit: r ? 'Save' : 'Create', wide: true, body: A.field('Name', 'name', r && r.name, { required: true }) + select('event', 'When', t.event, EVENTS, 'data-act="rule-event"') + '<div id="rule-when">' + whenFields(t) + '</div>' +
-        '<h3 style="margin:8px 0">Then</h3><ol class="rowed-list" id="rule-do">' + (r ? r.actions : [{ do: kind === 'alert' ? 'email' : 'flag' }]).map(function (a) { return doRow(a, kind); }).join('') + '</ol><p style="margin-top:8px">' + btn('Add', 'do-add', 'data-kind="' + kind + '"', 'plus') + '</p>',
+    var t = r ? r.trigger : Object.assign({}, BLANK, { event: kind === 'alert' ? 'expiration' : '' }), what = kind === 'alert' ? 'alert' : 'workflow';
+    A.modal({ title: r ? 'Edit ' + r.name : 'New ' + what, submit: r ? 'Save' : 'Create', wide: true, body: A.field('Name', 'name', r && r.name, { required: true }) + select('event', 'When', t.event, (t.event ? [] : [['', 'Choose what starts it…']]).concat(EVENTS), 'data-act="rule-event"') + '<div id="rule-when">' + whenFields(t) + '</div>' +
+        '<h3 style="margin:8px 0">Then</h3><ol class="rowed-list" id="rule-do">' + (r ? r.actions : [{ do: kind === 'alert' ? 'email' : '' }]).map(function (a) { return doRow(a, kind); }).join('') + '</ol><p style="margin-top:8px">' + btn('Add', 'do-add', 'data-kind="' + kind + '"', 'plus') + '</p>',
       onSubmit: function (d) {
+        if (!d.event) { A.showErrors({ details: { event: 'Choose what starts the workflow' } }); return false; }
+        var open = Array.prototype.filter.call(document.querySelectorAll('.do-row select'), function (x) { return !x.value; })[0];
+        if (open) { A.showErrors({ message: open.getAttribute('data-part') === 'do' ? 'Choose what the ' + what + ' does under “Then”' : 'Choose which one under “Then”' }); open.focus(); return false; }
         var days = (d.days || '').split(/[\s,;]+/).filter(Boolean).map(Number);
-        var body = { kind: kind, name: d.name.trim(), active: r ? r.active : true, trigger: Object.assign({}, BLANK, { event: d.event, types: ticked('types'), actions: ticked('actions'), clientIds: ticked('clients'), layoutIds: d.layout ? [d.layout] : [], words: (d.words || '').trim() }, d.event === 'expiration' ? { days: days } : {}, d.event === 'website' ? { states: ticked('states') } : {}),
+        var body = { kind: kind, name: d.name.trim(), active: r ? r.active : kind === 'alert', trigger: Object.assign({}, BLANK, { event: d.event, types: ticked('types'), actions: ticked('actions'), clientIds: ticked('clients'), layoutIds: d.layout ? [d.layout] : [], words: (d.words || '').trim() }, d.event === 'expiration' ? { days: days } : {}, d.event === 'website' ? { states: ticked('states') } : {}),
           actions: Array.prototype.map.call(document.querySelectorAll('.do-row'), function (li) { var k = li.querySelector('[data-part=do]').value, v = li.querySelector('[data-part=value]').value.trim(); return k === 'email' ? { do: k, to: v.split(/[\s,;]+/).filter(Boolean) } : k === 'webhook' ? { do: k, url: v } : k === 'flag' ? { do: k, flagTypeId: v } : k === 'label' ? { do: k, labelId: v } : { do: k, templateId: v }; }) };
         if (d.event === 'expiration' && (!days.length || days.some(isNaN))) { A.toast('Enter the days as numbers, like 30, 7, 1'); return false; }
-        Api.try(r ? Api.put('/api/admin/rules/' + r.id, body) : Api.post('/api/admin/rules', body), r ? 'Saved' : 'Created').then(function (x) { if (x) { A.closeModal(); loadRules(); } });
+        Api.try(r ? Api.put('/api/admin/rules/' + r.id, body) : Api.post('/api/admin/rules', body), r ? 'Saved' : kind === 'alert' ? 'Created' : null).then(function (x) { if (x) { A.closeModal(); loadRules(); if (!r && kind !== 'alert') askOn(x); } });
         return false;
       } });
   }
@@ -159,7 +170,7 @@
       case 'rule-edit': r = rule(id); if (r) ruleForm(r.kind, r); return;
       case 'rule-del': r = rule(id); if (r) A.confirm('Delete ' + r.kind, 'Delete “' + r.name + '”?', 'Delete', function () { Api.try(Api.del('/api/admin/rules/' + id), 'Deleted ' + r.name).then(loadRules); }); return;
       case 'rule-test': A.toast('Sending…'); Api.try(Api.post('/api/admin/rules/' + id + '/test'), 'Test sent').then(loadRules); return;
-      case 'do-add': var k = el.getAttribute('data-kind'); document.getElementById('rule-do').insertAdjacentHTML('beforeend', doRow({ do: 'email' }, k)); return;
+      case 'do-add': var k = el.getAttribute('data-kind'); document.getElementById('rule-do').insertAdjacentHTML('beforeend', doRow({ do: k === 'alert' ? 'email' : '' }, k)); return;
       case 'web-find': var cid = el.getAttribute('data-company'); A.toast('Looking at the domains…'); Api.try(Api.post('/api/websites/find', cid ? { companyId: cid } : {}), null).then(function (r) {
         if (!r) return; var n = r.added.length, no = r.silent.map(function (x) { return x.domain; });
         A.toast((n ? n + (n === 1 ? ' website' : ' websites') + ' added' : 'Nothing new') + (no.length ? '. No website at ' + no.slice(0, 3).join(', ') + (no.length > 3 ? ' and ' + (no.length - 3) + ' more' : '') : '')); reload();

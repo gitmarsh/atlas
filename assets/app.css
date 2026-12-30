@@ -50,6 +50,7 @@
   --chart: #3f93cb;
   --shadow: 0 0 0 1px rgba(44, 52, 66, .05), 0 18px 40px -12px rgba(44, 52, 66, .32);
   --header: rgba(255, 255, 255, .5);
+  --header-on: rgba(255, 255, 255, .95);
   --header-line: rgba(255, 255, 255, .75);
   --header-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 1px 0 rgba(44, 52, 66, .07), 0 10px 30px -22px rgba(44, 52, 66, .4);
   --glass: url("brand/img/grain.png"), linear-gradient(155deg, rgba(255, 255, 255, .86) 0%, rgba(250, 251, 253, .62) 48%, rgba(222, 229, 239, .56) 100%);
@@ -139,6 +140,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--attention); }
   --chart: #4ea3dc;
   --shadow: 0 0 0 1px rgba(205, 210, 218, .1), 0 18px 44px -10px #000;
   --header: rgba(11, 12, 14, .66);
+  --header-on: var(--header);
   --header-line: rgba(205, 210, 218, .08);
   --header-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 12px 30px -20px rgba(0, 0, 0, .8);
   --glass: linear-gradient(155deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0)), linear-gradient(155deg, rgba(30, 32, 36, .74) 0%, rgba(21, 22, 25, .72) 48%, rgba(16, 17, 19, .74) 100%);
@@ -236,6 +238,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .header { position: sticky; top: 0; z-index: 40; height: var(--header-h); display: flex; align-items: center; gap: 10px; padding: 0 var(--gutter); border-bottom: 1px solid var(--header-line); background: var(--header); box-shadow: var(--header-shadow); }
 /* The blur is on a layer of its own: on the header itself it would hold the menus inside. */
 .header::before { content: ""; position: absolute; inset: 0; z-index: -1; -webkit-backdrop-filter: blur(20px) saturate(1.7); backdrop-filter: blur(20px) saturate(1.7); }
+.is-scrolled .header { background: var(--header-on); }
 .header a, .header button { color: inherit; }
 .header__logo { flex: none; display: block; line-height: 0; } .header__logo img { width: auto; height: 54px; max-width: 200px; }
 .header__nav { display: flex; font: 600 var(--fs-sm)/1.5 var(--font-head); }
@@ -811,10 +814,12 @@ table.data--compact th, table.data--compact td { padding-top: 2px; padding-botto
 @media (max-width: 600px) {
   .alpha, .table-top .pager { display: none; } .modal-back { padding: var(--s2); } .modal { max-height: calc(100 * var(--vh) - 2 * var(--s2)); } .rows .s { white-space: normal; } .step__head .input, .step__sub .input { flex: 1 1 100%; order: -1; } .step__box { display: none; } .step .btn-group { margin-left: auto; } .search-panel { right: var(--s2); width: auto; } .mobile-nav.is-open { overflow-x: hidden; } 
   .step__head, .step__sub { flex-wrap: wrap; } .modal__foot { flex-wrap: wrap; }
-  /* A login on two lines, with its buttons beside it. */
-  table.data--pw thead, table.data--pw td:not(.sel):not([data-col="name"]):not([data-col="username"]):not([data-col="client"]):not(.acts):not([colspan]) { display: none; }
-  table.data--pw, table.data--pw tbody { display: block; } table.data--pw tr { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border); } table.data--pw td { display: block; border: 0 !important; padding: 2px var(--s2); overflow-wrap: anywhere; } table.data--pw td[colspan] { grid-column: 1 / -1; }
-  table.data--pw .sel { grid-row: 1 / span 3; } table.data--pw [data-col="name"] { padding-top: var(--s2); font-weight: 600; } table.data--pw [data-col="username"], table.data--pw [data-col="client"] { grid-column: 2; } table.data--pw .acts { grid-column: 3; grid-row: 1 / span 3; width: auto; }
+  /* A row is a few lines under each other, with its buttons beside or below them. Nothing sits off the screen. */
+  .data--phone thead, .data--phone td { display: none; } .data--phone td:is(.sel, .ph-1, .ph, .acts, [colspan]) { display: block; }
+  .data--phone, .data--phone tbody { display: block; } .data--phone tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: var(--s1) 0; border-bottom: 1px solid var(--border); } .data--phone.has-sel tr { grid-template-columns: 40px minmax(0, 1fr) auto; } .data--phone tbody tr:last-child { border-bottom: 0; }
+  table.data--phone td.clip { max-width: none; } table.data--phone td { border: 0; padding: 2px var(--s2); overflow-wrap: anywhere; } table.data--phone td[colspan] { grid-column: 1 / -1; } table.data--phone td.sel { grid-row: 1 / span 6; padding: 0; }
+  table.data--phone td.ph-1 { padding-top: var(--s2); font-weight: 600; } .data--phone .ph { grid-column: 1; } .data--phone.has-sel .ph { grid-column: 2; } .data--phone [data-tell]::before { content: attr(data-tell) ": "; color: var(--text-muted); } .data--phone [data-tell] > p { margin: 0; }
+  table.data--phone .acts { grid-column: -2; grid-row: 1 / span 6; width: auto; } table.data--phone.acts-below .acts { grid-column: 1 / -1; grid-row: auto; padding: var(--s1) var(--s2) var(--s2); } .data--phone.acts-below .acts .btn:not(.btn--icon) { padding: 0 10px; } .data--phone.has-sel.acts-below .acts { grid-column: 2 / -1; } .data--phone.acts-below .acts > .btn-group { flex-wrap: wrap; justify-content: flex-start; }
 }
 @media (hover: none) { .kbd, .search-panel__foot { display: none; } }
 
@@ -827,7 +832,7 @@ table.data--compact th, table.data--compact td { padding-top: 2px; padding-botto
 /* ---------- the assistant: the Atlas orb at the edge of every page, and the conversation beside it. A layer above the page, which stays as it is ---------- */
 :root { --aide-w: 384px; }
 .aide { position: fixed; top: var(--header-h); right: 0; bottom: 0; left: 0; z-index: 35; overflow: hidden; pointer-events: none; } .aide[hidden] { display: none; }
-.orb { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 72px; height: 72px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.orb { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: var(--orb); height: var(--orb); padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 /* A plate of glass, so the orb stands out from the table or text it is above. */
 .orb::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--surface) 78%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); box-shadow: 0 0 0 1px var(--line), 0 10px 24px -10px rgba(10, 12, 16, .42); transition: box-shadow var(--t-fast) var(--ease-out), transform var(--t-med) var(--ease-out); }
 .orb:hover::before, .aide[data-open] .orb::before { box-shadow: 0 0 0 1px var(--accent), 0 14px 28px -10px rgba(10, 12, 16, .5); } .orb:active::before { transform: scale(.95); }
@@ -845,9 +850,10 @@ table.data--compact th, table.data--compact td { padding-top: 2px; padding-botto
 .aide__ask { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); } #aide-about { flex: 1 1 100%; min-width: 0; display: flex; } #aide-about:empty { display: none; }
 .aide__about { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0 var(--s2); border: 1px dashed var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-muted); font-size: var(--fs-xs); cursor: pointer; } .aide__about span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .aide__about[aria-pressed="true"] { border-style: solid; background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .aide__ask textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 160px; padding: 9px var(--s3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: 20px; resize: none; field-sizing: content; } .aide__ask .btn { width: 40px; min-height: 40px; }
-[data-aide] #app main { padding-bottom: 104px; }
+/* The page keeps a margin for the orb, so that it covers nothing: its width, its distance from the edge and a little air. The gutter counts towards it. */
+:root { --orb: 72px; --orb-room: calc(var(--orb) + 24px - var(--gutter)); } [data-aide] #app main { padding-bottom: 104px; } [data-aide-side="right"] #app main { padding-right: var(--orb-room); } [data-aide-side="left"] #app main { padding-left: var(--orb-room); }
 /* On a phone it is a sheet, with the orb in its head. */
-@media (max-width: 760px) { .orb { width: 60px; height: 60px; } .orb canvas { width: 72px; height: 72px; } .aide__card { inset: 0 !important; width: 100% !important; max-height: none !important; border: 0; border-radius: 0; } .aide__head { min-height: 68px; padding-left: 76px; } .aide__btn { width: 44px; height: 44px; } .aide[data-open] .orb { z-index: 1; transform: translate(8px, 4px) !important; } .aide__ask textarea { font-size: 16px; } }
+@media (max-width: 760px) { :root { --orb: 44px; --orb-room: calc(var(--orb) + 12px - var(--gutter)); } .orb canvas { width: 54px; height: 54px; } .orb__still { width: 26px; height: 26px; } .aide__card { inset: 0 !important; width: 100% !important; max-height: none !important; border: 0; border-radius: 0; } .aide__head { min-height: 68px; padding-left: 76px; } .aide__btn { width: 44px; height: 44px; } .aide[data-open] .orb { z-index: 1; transform: translate(16px, 12px) !important; } .aide__ask textarea { font-size: 16px; } }
 @media print { .aide { display: none; } }
 @media (max-width: 640px) { .ed__bar button { min-width: 44px; height: 44px; } .field .ed__bar select { height: 44px; } }
 @media (max-width: 640px) { table.data .copies { flex-direction: column; align-items: flex-start; } }

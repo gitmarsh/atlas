@@ -24,7 +24,8 @@
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
         var body = { parentId: d.parentId || null }, picked = document.getElementById('logo-file').files[0]; COMPANY_KEYS.forEach(function (k) { body[k] = d[k].trim(); });
-        var p = (n ? Api.post('/api/companies', body) : Api.put('/api/companies/' + c.id, body)).then(function (row) { return A.logoSend(row.id, picked, d.logoGone).then(function () { return row; }); });
+        if (!n) { var was = A.formStart(), old = { parentId: was.parentId || null }; COMPANY_KEYS.forEach(function (k) { old[k] = was[k].trim(); }); body = A.changes(body, old); if (A.none(body) && !picked && !d.logoGone) return true; }
+        var p = (n ? Api.post('/api/companies', body) : A.none(body) ? Promise.resolve(c) : Api.put('/api/companies/' + c.id, body)).then(function (row) { return A.logoSend(row.id, picked, d.logoGone).then(function () { return row; }); });
         Api.try(p, n ? W('Client created') : W('Client saved')).then(function (row) {
           if (!row) return;
           A.closeModal(); if (n && A.oneMore(function () { B.clientForm(null); })) return;
@@ -69,20 +70,38 @@
   B.assetForm = function (a, layoutId, cid) {
     var n = !a, l = A.layout(n ? layoutId : a.layout);
     if (!l || !l.fields) { A.toast('This layout has no field definitions on the server'); return; }
-    var rows = [], lastSec = null, cur = {};
+    var rows = [], lastSec = null, cur = {}, over = {};
     l.fields.forEach(function (f) { if (f.section && f.section !== lastSec) rows.push({ h: f.section }); lastSec = f.section; rows.push({ f: f }); });
-    if (!n) a.fields.forEach(function (r) { if (r.l) cur[r.l] = r; });
+    /* What the asset holds for each field. Values from before fields had ids are found by their label. */
+    if (!n) l.fields.forEach(function (f) { cur[f.id] = a.fields.filter(function (r) { return r.f === f.id; })[0] || a.fields.filter(function (r) { return !r.f && r.l === f.label; })[0]; });
     var body = A.field('Name', 'name', n ? '' : a.name, { required: true });
     rows.forEach(function (r, i) {
       if (r.h) { body += '<h3 style="margin:16px 0 8px">' + esc(r.h) + '</h3>'; return; }
-      body += A.fieldInput(r.f, 'f' + i, cur[r.f.label], n ? cid : a.company);
+      body += A.fieldInput(r.f, 'f' + i, cur[r.f.id], n ? cid : a.company);
     });
+    var read = function (d) { return rows.map(function (r, i) { return r.f ? A.fieldAnswer(r.f, 'f' + i, d) : null; }).filter(Boolean); };
     A.modal({ again: n, title: n ? 'New ' + A.singular(l) : 'Edit ' + a.name, submit: n ? 'Create' : 'Save', body: body,
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var fields = rows.map(function (r, i) { return r.f ? A.fieldAnswer(r.f, 'f' + i, d) : null; }).filter(Boolean);
-        var payload = n ? { layoutId: l.id, name: d.name.trim(), fields: fields } : { name: d.name.trim(), fields: fields };
+        var fields = read(d), payload = { layoutId: l.id, name: d.name.trim(), fields: fields };
+        if (!n) {   /* only what was changed here, and with it what stood there when the form opened */
+          var was = {}; read(A.formStart()).forEach(function (x) { was[x.fieldId] = x.value; });
+          payload = A.changes({ name: d.name.trim() }, { name: A.formStart().name.trim() });
+          fields = fields.filter(function (x) { return x.value !== was[x.fieldId]; }).map(function (x) { var r = cur[x.fieldId]; return over[x.fieldId] || r && r.t === 'secret' ? x : { fieldId: x.fieldId, value: x.value, was: r && (r.html || r.v) || '' }; });
+          if (fields.length) payload.fields = fields;
+          if (A.none(payload)) return true;
+        }
         var p = n ? Api.post('/api/companies/' + cid + '/assets', payload) : Api.put('/api/assets/' + a.id, payload);
+        /* What is wrong with a field stands next to it. After a clash the next save may write over the other change. */
+        p = p.catch(function (e) {
+          var out = {}; Object.keys(e.details || {}).forEach(function (k) {
+            var id = k.replace(/^fields\./, ''), at = rows.map(function (r) { return r.f && r.f.id; }).indexOf(id);
+            if (e.status === 409 && at >= 0) over[id] = 1;
+            out[at < 0 ? k : 'f' + at] = e.details[k];
+          });
+          if (e.details) e.details = out;
+          throw e;
+        });
         Api.try(p, n ? A.singular(l) + ' created' : 'Asset saved').then(function (row) {
           if (!row) return;
           if (n) { A.closeModal(); if (A.oneMore(function () { B.assetForm(null, layoutId, cid); })) return; A.db.assets.push(row); location.hash = '#/a/' + row.id; }
@@ -168,38 +187,31 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
   }
+  /* The server checks every row before it takes any. What it says about them, one line per cell, with the name of the row. */
+  function rowErrors(d, text) {
+    var rows = parseCsv(text), at = (rows[0] || []).map(function (h) { return h.trim().toLowerCase(); }).indexOf('name'), keys = Object.keys(d).filter(function (k) { return /^row\d+\./.test(k); });
+    if (!keys.length) return null;
+    var lines = keys.map(function (k) { var m = /^row(\d+)\.([\s\S]*)$/.exec(k), name = ((rows[m[1] - 1] || [])[at] || '').trim(); return 'Row ' + m[1] + (name ? ', “' + name + '”' : '') + ', ' + m[2] + ': ' + d[k]; });
+    var out = { top: 'Nothing was imported. Correct ' + (keys.length === 1 ? 'this' : 'these') + ' and import again. The header is row 1:' };
+    lines.slice(0, 20).forEach(function (l, i) { out['line' + i] = l; });
+    if (lines.length > 20) out.more = 'and ' + (lines.length - 20) + ' more';
+    return out;
+  }
   function importRows(kind, cid, text) {
-    var rows = parseCsv(text);
-    if (rows.length < 2) return Promise.reject(new Error('Paste a header row and at least one data row'));
-    var head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
-    if (head.indexOf('name') < 0) return Promise.reject(new Error('The header row needs a "name" column'));
-    if (kind !== 'companies' && !A.company(cid)) return Promise.reject(new Error(W('Choose a client to import into')));
-    var recs = rows.slice(1).map(function (r) { var o = {}; head.forEach(function (h, i) { o[h] = (r[i] || '').trim(); }); return o; }).filter(function (o) { return o.name; });
-    if (!recs.length) return Promise.reject(new Error('No rows with a name were found'));
-    var one = function (o) {
-      if (kind === 'companies') return Api.post('/api/companies', { name: o.name, type: o.type || 'Client', idNumber: o.id_number || '', address: o.address || '', city: o.city || '', state: o.state || '', zip: o.zip || '', phone: o.phone || '', website: o.website || '' });
-      if (A.layout(kind)) return Api.post('/api/companies/' + cid + '/assets', { layoutId: kind, name: o.name, fields: A.layout(kind).fields.filter(function (f) { return o[f.label.toLowerCase()] !== undefined; }).map(function (f) { return { fieldId: f.id, value: o[f.label.toLowerCase()] }; }) });
-      if (kind === 'articles') return Api.post('/api/companies/' + cid + '/articles', { name: o.name, folder: o.folder || '', html: (o.content || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()) + '</p>'; }).join('') });
-      return Api.post('/api/companies/' + cid + '/passwords', { name: o.name, username: o.username || '', url: o.url || '', notes: o.notes || '' });
-    };
-    var failed = null;
-    var all = recs.map(function (o) { return one(o).catch(function (e) { failed = e; return null; }); });
-    return Promise.all(all).then(function (out) {
-      var n = out.filter(Boolean).length;
-      if (failed && !n) throw failed;
-      return { n: n, failed: failed };
-    });
+    var layout = A.layout(kind), url = kind === 'companies' ? '/api/companies/import' : '/api/companies/' + encodeURIComponent(cid) + (layout ? '/assets' : '/' + kind) + '/import';
+    return Api.post(url, layout ? { layoutId: kind, csv: text } : { csv: text }).catch(function (e) { e.details = rowErrors(e.details || {}, text) || e.details; throw e; });
   }
   B.importModal = function () {
     var db = A.db, kinds = [['companies', W('Clients')]].concat(db.layouts.map(function (l) { return [l.id, l.name]; })).concat([['articles', 'Articles'], ['passwords', 'Passwords (no secret values)']]);
-    A.modal({ title: 'Import', submit: 'Import', body: A.field('What to import', 'kind', 'companies', { type: 'select', options: kinds }) +
-      A.field(W('Client (not used for Companies)'), 'company', db.companies[0] ? db.companies[0].id : '', { type: 'select', options: db.companies.map(function (c) { return [c.id, c.name]; }) }) +
-      A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + note('Download a template from the page behind this dialog to get the expected header row. Rows go straight to the server.'),
+    A.modal({ title: 'Import', submit: 'Import', body: '<label class="field"><span>What to import</span><select name="kind" data-act="imp-kind">' + kinds.map(function (k) { return '<option value="' + esc(k[0]) + '">' + esc(k[1]) + '</option>'; }).join('') + '</select></label>' +
+      '<div id="imp-client" hidden>' + A.field(W('Client'), 'company', '', { type: 'select', options: [['', W('Choose a client…')]].concat(db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return [c.id, c.name]; })) }) + '</div>' +
+      A.field('CSV text, including the header row', 'csv', '', { type: 'textarea', required: true }) + note('Download a template from the page behind this dialog to get the expected header row. Atlas checks every row first. If one of them is wrong it says which, and imports none.'),
       onSubmit: function (v) {
+        if (v.kind !== 'companies' && !v.company) { A.showErrors({ details: { company: W('Choose the client these belong to') } }); return false; }
         Api.try(importRows(v.kind, v.company, v.csv).then(function (r) { return A.loadRemote().then(function () { return r; }); }), null).then(function (r) {
           if (!r) return;
           A.closeModal(); A.render();
-          A.toast(r.failed ? 'Imported ' + r.n + ' rows; the rest failed: ' + (r.failed.message || 'Request failed') : 'Imported ' + r.n + (r.n === 1 ? ' row' : ' rows'));
+          A.toast('Imported ' + r.imported + (r.imported === 1 ? ' row' : ' rows') + (v.kind === 'companies' ? '' : ' into ' + A.company(v.company).name));
         });
         return false;
       } });
@@ -243,12 +255,12 @@
     if (key !== 'asset-layouts' || !remote()) return admin0(key);
     var db = A.db, title = 'Asset Layouts';
     var main = H.listHead([['Admin', '#/admin'], [title]], 'grid', title, 'Categorize your documentation', H.btn('New Layout', 'layout-new', '', 'plus', 'btn--primary')) +
-      A.table({ id: 'ad-layouts', rows: db.layouts, rowId: function (l) { return l.id; },
+      A.table({ id: 'ad-layouts', phone: ['desc', 'count'], rows: db.layouts, rowId: function (l) { return l.id; },
         columns: [
           { key: 'name', label: 'Name', html: function (l) { return '<a href="#/global/l/' + l.id + '" style="display:inline-flex;align-items:center;gap:8px">' + icon(l.icon, 'icon--sm') + esc(l.name) + '</a>'; } },
           { key: 'desc', label: 'Description', clip: true },
           { key: 'fields', label: 'List columns', get: function (l) { return (l.cols || []).join(', '); }, clip: true },
-          { key: 'count', label: 'Assets', get: function (l) { return db.assets.filter(function (a) { return a.layout === l.id; }).length; } },
+          { key: 'count', label: 'Assets', tell: true, get: function (l) { return db.assets.filter(function (a) { return a.layout === l.id; }).length; } },
           { key: 'act', label: '', sort: false, hide: false, html: function (l) { return '<button type="button" class="btn btn--ghost btn--icon" data-act="layout-edit" data-id="' + esc(l.id) + '" aria-label="Edit ' + esc(l.name) + '">' + icon('edit', 'icon--sm') + '</button>' +
             '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="layout-del" data-id="' + esc(l.id) + '" aria-label="Delete ' + esc(l.name) + '">' + icon('trash', 'icon--sm') + '</button>'; } }
         ] });
@@ -256,6 +268,11 @@
   };
 
   /* ---------- hooks ---------- */
+  var prevChange = A.extraChange;
+  A.extraChange = function (act, el) {
+    if (act === 'imp-kind') { document.getElementById('imp-client').hidden = el.value === 'companies'; return; }
+    return prevChange && prevChange(act, el);
+  };
   var prevClick = A.extraClick;
   A.extraClick = function (act, el, e) {
     var d = function (k) { return el.getAttribute('data-' + k); };

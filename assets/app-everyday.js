@@ -30,7 +30,7 @@
   A.museumCount = function (c) { return kept(c).length; };
   var KEY = function (m) { return m.type + '|' + m.id; };
   V.museum = function (c) {
-    return '<p class="muted" style="margin-bottom:12px">Archived records are out of the way but not lost. Restore them here, or delete them for good.</p>' + A.table({ id: 'museum-' + c.id, rows: kept(c), rowId: KEY, empty: 'Nothing is archived', bulk: [{ label: 'Restore', act: 'museum-back' }, { label: 'Delete for good', act: 'museum-gone' }],
+    return '<p class="muted" style="margin-bottom:12px">Archived records are out of the way but not lost. Restore them here, or delete them for good.' + (A.canDelete('asset') ? '' : ' Assets only an administrator can delete.') + '</p>' + A.table({ id: 'museum-' + c.id, rows: kept(c), rowId: KEY, empty: 'Nothing is archived', bulk: [{ label: 'Restore', act: 'museum-back' }, { label: 'Delete for good', act: 'museum-gone' }],
       columns: [{ key: 'name', label: 'Name' }, { key: 'kind', label: 'Kind', get: function (m) { var l = m.layout && A.layout(m.layout); return l ? l.name : KIND[m.type]; } }, { key: 'at', label: 'Archived', html: function (m) { return A.date(m.at, true); } },
         { key: 'act', label: '', sort: false, hide: false, html: function (m) { return btn('Restore', 'museum-one', 'data-type="' + m.type + '" data-id="' + esc(m.id) + '"', 'redo'); } }], filters: [{ key: 'kind', label: 'Kind', get: function (m) { return KIND[m.type]; } }] });
   };
@@ -45,7 +45,7 @@
   A.extraBulk = function (act, ids) {
     if (!A.remote) return bulk0 && bulk0(act, ids);
     if (act === 'museum-back') { archive(ids.map(refOf), false, ids.length + ' restored'); return; }
-    if (act === 'museum-gone') { A.confirm('Delete for good', 'Delete ' + ids.length + ' archived records? This cannot be undone.', 'Delete', function () { var DEL = { process: 'processes' }; Api.many(ids, function (k) { var r = refOf(k); return Api.del('/api/' + (DEL[r.type] || r.type + 's') + '/' + enc(r.id)); }, 'deleted').then(function (ok) { A.untick(ok); return reload(); }); }); return; }
+    if (act === 'museum-gone') { var left = ids.length; ids = ids.filter(function (k) { return A.canDelete(refOf(k).type); }); left -= ids.length; if (!ids.length) { A.toast('Only an administrator can delete assets for good', true); return; } A.confirm('Delete for good', 'Delete ' + ids.length + (ids.length === 1 ? ' archived record' : ' archived records') + '? This cannot be undone.' + (left ? ' ' + left + (left === 1 ? ' asset stays' : ' assets stay') + ', because only an administrator can delete assets.' : ''), 'Delete', function () { var DEL = { process: 'processes' }; Api.many(ids, function (k) { var r = refOf(k); return Api.del('/api/' + (DEL[r.type] || r.type + 's') + '/' + enc(r.id)); }, 'deleted').then(function (ok) { A.untick(ok); return reload(); }); }); return; }
     var m = /^archive:(\w+)$/.exec(act); if (m) { archive(ids.map(function (i) { return { type: m[1], id: i }; }), true, ids.length + ' archived'); return; }
     return bulk0 && bulk0(act, ids);
   };

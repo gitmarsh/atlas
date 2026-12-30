@@ -1,6 +1,6 @@
 /* Knowledge base (slice C): articles scoped to a company, or company-less for the Central KB.
    Archived articles are hidden from the default list and restored through /archive. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { randomBytes } from 'node:crypto';
@@ -29,12 +29,22 @@ interface ArticleRow {
   created_by: string | null;
 }
 
-const articleSchema = z.object({
+export const articleSchema = z.object({
   name: z.string().trim().min(1, 'Title is required').max(300, 'Keep it under 300 characters'),
   folder: z.string().trim().max(200, 'Keep it under 200 characters').default(''),
   html: z.string().max(30_000_000, 'The article is too large').default(''),
   public: z.boolean().default(false),
 });
+
+/** Adds an article of a client. Runs inside a transaction of the caller. */
+export function insertArticle(db: RequestContext['db'], req: FastifyRequest, companyId: string, body: z.infer<typeof articleSchema>): ArticleRow {
+  const now = nowIso(), id = newId('kb');
+  const row: ArticleRow = { id, company_id: companyId, name: body.name, folder: body.folder, html: keepInlineImages(db, body.html, 'article', id, req.user!.name), public: body.public ? 1 : 0, archived: 0, share_token: null, created_at: now, updated_at: now, created_by: req.user!.id };
+  db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(row.id, row.company_id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
+  log(db, req, { action: 'created', title: row.name, record: { type: 'article', id }, companyId });
+  return row;
+}
 
 function present(db: RequestContext['db'], r: ArticleRow, withCompany: boolean) {
   return {
@@ -80,27 +90,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   app.post('/api/companies/:cid/articles', LARGE, async (req, reply) => {
     const company = requireCompany(db, params(req).cid);
     const body = parse(articleSchema, req.body);
-    const id = newId('kb');
-    const now = nowIso();
-    const row: ArticleRow = {
-      id,
-      company_id: company.id,
-      name: body.name,
-      folder: body.folder,
-      html: body.html,
-      public: body.public ? 1 : 0,
-      archived: 0,
-      share_token: null,
-      created_at: now,
-      updated_at: now,
-      created_by: req.user!.id,
-    };
-    tx(db, () => {
-      row.html = keepInlineImages(db, row.html, 'article', id, req.user!.name);
-      db.prepare('INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(row.id, row.company_id, row.name, row.folder, row.html, row.public, row.archived, row.created_at, row.updated_at, row.created_by);
-      log(db, req, { action: 'created', title: row.name, record: { type: 'article', id }, companyId: company.id });
-    });
+    const row = tx(db, () => insertArticle(db, req, company.id, body));
     return reply.code(201).send(present(db, row, false));
   });
 

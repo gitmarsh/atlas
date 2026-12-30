@@ -62,7 +62,8 @@
     if (p.synced && !p.synced.writable) {   /* a read-only copy: only the link to an asset is Atlas's own */
       A.modal({ title: 'Edit ' + p.name, submit: 'Save', body: '<p class="note">This password is managed in Bitwarden (' + esc(p.synced.name) + '). Change it there and it updates here on the next sync.</p>' + folderField(p, cid) + assetField,
         onSubmit: function (d) {
-          Api.try(Api.put('/api/passwords/' + encodeURIComponent(p.id), { folder: d.folder.trim(), assetId: d.assetId || null }), 'Password saved').then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
+          var was = A.formStart(), body = A.changes({ folder: d.folder.trim(), assetId: d.assetId || null }, { folder: was.folder.trim(), assetId: was.assetId || null }); if (A.none(body)) return true;
+          Api.try(Api.put('/api/passwords/' + encodeURIComponent(p.id), body), 'Password saved').then(function (r) { if (!r) return; A.closeModal(); upsert('passwords', passwordRow(r)); A.render(); });
           return false;
         } });
       return;
@@ -75,12 +76,16 @@
         folderField(p, cid) + assetField + A.field('Notes', 'notes', sent.notes ? [p.notes, sent.notes].filter(Boolean).join('\n\n') : p.notes, { type: 'textarea' }) + '<p class="note">' + (done ? 'These values came in through your request link. Nothing changes until you save. ' : '') + (p.synced ? 'Saving also changes it in Bitwarden (' + esc(p.synced.name) + ') and takes a few seconds.' + (p.synced.clients > 1 ? W(' <strong>It is one login for ' + p.synced.clients + ' clients, and changes for all of them.</strong>') : '') : 'The password is encrypted on the server. On the record it stays hidden until somebody shows or copies it.') + '</p>' + (!n && !p.synced && goes ? '<label class="check"><input type="checkbox" name="atlasOnly"' + (p.atlasOnly ? ' checked' : '') + '> Keep it only in Atlas, do not send it to Bitwarden</label>' : ''),
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim(), assetId: d.assetId || null };
+        var read = function (x) { return { name: x.name.trim(), username: x.username.trim(), url: x.url.trim(), notes: x.notes.trim(), folder: x.folder.trim(), assetId: x.assetId || null, atlasOnly: !!x.atlasOnly }; }, body = read(d), was = read(A.formStart());
+        /* What came in through a request link is new, although it stood in the form from the start. */
+        ['username', 'url', 'notes'].forEach(function (k) { if (sent[k]) was[k] = (p[k] || '').trim(); });
+        if (n) delete body.atlasOnly; else body = A.changes(body, was);
         if (d.password) body.password = d.password;
         if (d.otpRemove) body.otp = ''; else if (d.otp.trim()) body.otp = d.otp.trim();
         if (d.target) { var t = JSON.parse(d.target); body.target = { integrationId: t[0], kind: t[1], id: t[2] }; }
-        if (goes && !p.synced) body.atlasOnly = n ? targets.length > 0 && !d.target : !!d.atlasOnly;
-        if (d.target || p.synced) A.toast('Saving to Bitwarden…');
+        if (n && goes) body.atlasOnly = targets.length > 0 && !d.target;
+        if (A.none(body)) { if (done) done(); return true; }
+        if (d.target || p.synced && Object.keys(body).some(function (k) { return k !== 'folder' && k !== 'assetId'; })) A.toast('Saving to Bitwarden…');
         Api.try(n ? Api.post('/api/companies/' + encodeURIComponent(cid) + '/passwords', body) : Api.put('/api/passwords/' + encodeURIComponent(p.id), body), n ? 'Password created' : 'Password saved')
               .then(function (r) { if (!r) return; UI.reveal[r.id] = false; A.forgetPassword(r.id); A.closeModal(); upsert('passwords', passwordRow(r)); A.bw.saved(r); if (n && A.oneMore(function () { passwordForm(null, cid); })) return; if (n && !done) { go('#/passwords/' + r.id); return; } A.render(); if (done) done(); });
         return false; /* the dialog closes once the server has answered */
@@ -118,8 +123,9 @@
         A.field('URL', 'url', v.url) + A.folders.field(A.db.vault, v.folder) + A.field('Notes', 'notes', v.notes, { type: 'textarea' }) + '<p class="note">Vault entries are yours alone and encrypted on the server.</p>',
       onSubmit: function (d) {
         if (!d.name.trim()) return false;
-        var body = { name: d.name.trim(), username: d.username.trim(), url: d.url.trim(), notes: d.notes.trim(), folder: d.folder.trim() };
+        var read = function (x) { return { name: x.name.trim(), username: x.username.trim(), url: x.url.trim(), notes: x.notes.trim(), folder: x.folder.trim() }; }, body = n ? read(d) : A.changes(read(d), read(A.formStart()));
         if (d.password) body.password = d.password;
+        if (A.none(body)) return true;
         Api.try(n ? Api.post('/api/vault', body) : Api.put('/api/vault/' + encodeURIComponent(v.id), body), n ? 'Vault entry created' : 'Vault entry saved').then(function (r) { if (!r) return; A.closeModal(); upsert('vault', vaultRow(r)); A.render(); });
         return false;
       } });

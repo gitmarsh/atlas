@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
-import { ApiError, parse } from '../http.js';
+import { ApiError, parse, refuseStale } from '../http.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, removeRecordMeta } from '../records.js';
 import type { SessionUser } from '../auth.js';
@@ -157,15 +157,26 @@ function setArchived(db: DB, user: SessionUser, row: CompanyRow, archived: boole
   });
 }
 
+/** Both texts at once, so that the clean-up of pictures sees what each of them still shows. */
+function saveTexts(db: DB, id: string, notes: string, portal: string, by: string): void {
+  run(db, 'UPDATE companies SET notes = ?, portal_notes = ? WHERE id = ?', notes, portal, id);
+  const n = keepInlineImages(db, notes, 'company', id, by);
+  run(db, 'UPDATE companies SET notes = ? WHERE id = ?', n, id);
+  run(db, 'UPDATE companies SET portal_notes = ? WHERE id = ?', keepInlineImages(db, portal, 'company', id, by), id);
+}
+
+/** Adds a client. Runs inside a transaction of the caller. */
+export function insertCompany(db: DB, user: SessionUser, id: string, body: CompanyInput): void {
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO companies (${COMPANY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+  ).run(id, id, body.name, body.type || 'Client', body.idNumber, body.address, body.city, body.state, body.zip, body.phone, body.fax, body.website, '', body.archived ? 1 : 0, now, now, user.name, body.nickname, body.parentId, body.address2, body.country, '');
+  saveTexts(db, id, body.notes, body.portalNotes, user.name);
+  logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name, record: { type: 'company', id }, companyId: id });
+}
+
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
-  /** Both texts at once, so that the clean-up of pictures sees what each of them still shows. */
-  const saveTexts = (id: string, notes: string, portal: string, by: string) => {
-    run(db, 'UPDATE companies SET notes = ?, portal_notes = ? WHERE id = ?', notes, portal, id);
-    const n = keepInlineImages(db, notes, 'company', id, by);
-    run(db, 'UPDATE companies SET notes = ? WHERE id = ?', n, id);
-    run(db, 'UPDATE companies SET portal_notes = ? WHERE id = ?', keepInlineImages(db, portal, 'company', id, by), id);
-  };
   const checkParent = (id: string, parentId: string | null) => {
     for (let at = parentId, i = 0; at; i++) {
       if (at === id || i > 50) throw ApiError.badRequest('Validation failed', { parentId: 'A client cannot be its own parent' });
@@ -183,17 +194,9 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.post('/api/companies', LARGE, async (req, rep: FastifyReply) => {
     const body = parse(companyInput, req.body);
-    const user = req.user!;
     const id = newId('cmp');
-    const now = nowIso();
     checkParent(id, body.parentId);
-    tx(db, () => {
-      db.prepare(
-        `INSERT INTO companies (${COMPANY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-      ).run(id, id, body.name, body.type || 'Client', body.idNumber, body.address, body.city, body.state, body.zip, body.phone, body.fax, body.website, '', body.archived ? 1 : 0, now, now, user.name, body.nickname, body.parentId, body.address2, body.country, '');
-      saveTexts(id, body.notes, body.portalNotes, user.name);
-      logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name, record: { type: 'company', id }, companyId: id });
-    });
+    tx(db, () => insertCompany(db, req.user!, id, body));
     return rep.code(201).send(companyJson(db, getCompany(db, id)));
   });
 
@@ -201,7 +204,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.put('/api/companies/:id', LARGE, async (req) => {
     const { id } = req.params as { id: string };
-    const body = parse(companyPatch, req.body);
+    const { seen, ...body } = parse(companyPatch.extend({ seen: z.string().optional() }), req.body);
     if (Object.keys(body).length === 0) throw ApiError.badRequest('Nothing to update');
     const user = req.user!;
     const row = getCompany(db, id);
@@ -209,11 +212,13 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       state: body.state ?? row.state, zip: body.zip ?? row.zip, phone: body.phone ?? row.phone, fax: body.fax ?? row.fax, website: body.website ?? row.website, nickname: body.nickname ?? row.nickname, parent_id: body.parentId === undefined ? row.parent_id : body.parentId, address2: body.address2 ?? row.address2, country: body.country ?? row.country,
       archived: body.archived === undefined ? row.archived : body.archived ? 1 : 0 };
     checkParent(id, next.parent_id);
+    if (body.notes !== undefined) refuseStale('notes', seen, row.notes, body.notes);
+    if (body.portalNotes !== undefined) refuseStale('portalNotes', seen, row.portal_notes, body.portalNotes);
     tx(db, () => {
       db.prepare(
         'UPDATE companies SET name = ?, type = ?, id_number = ?, address = ?, city = ?, state = ?, zip = ?, phone = ?, fax = ?, website = ?, nickname = ?, parent_id = ?, address2 = ?, country = ?, archived = ?, updated_at = ? WHERE id = ?',
       ).run(next.name, next.type, next.id_number, next.address, next.city, next.state, next.zip, next.phone, next.fax, next.website, next.nickname, next.parent_id, next.address2, next.country, next.archived, nowIso(), id);
-      if (body.notes !== undefined || body.portalNotes !== undefined) saveTexts(id, body.notes ?? row.notes, body.portalNotes ?? row.portal_notes, user.name);
+      if (body.notes !== undefined || body.portalNotes !== undefined) saveTexts(db, id, body.notes ?? row.notes, body.portalNotes ?? row.portal_notes, user.name);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: next.name, record: { type: 'company', id }, companyId: id });
     });
     return companyJson(db, getCompany(db, id));
@@ -244,6 +249,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const { id } = req.params as { id: string };
     const user = req.user!;
     const row = getCompany(db, id);
+    if (user.role !== 'admin') throw ApiError.forbidden('Only an administrator can delete a client for good, because its assets go with it. Archive it instead');
     if (one(db, 'SELECT id FROM passwords WHERE company_id = ? LIMIT 1', id)) requirePasswordAccess(db, user, id); // they go with the client
     tx(db, () => {
       deleteCompanyCascade(db, id);
