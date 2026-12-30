@@ -145,6 +145,10 @@
       case 'rule-del': r = rule(id); if (r) A.confirm('Delete ' + r.kind, 'Delete “' + r.name + '”?', 'Delete', function () { Api.try(Api.del('/api/admin/rules/' + id), 'Deleted ' + r.name).then(loadRules); }); return;
       case 'rule-test': A.toast('Sending…'); Api.try(Api.post('/api/admin/rules/' + id + '/test'), 'Test sent').then(loadRules); return;
       case 'do-add': var k = el.getAttribute('data-kind'); document.getElementById('rule-do').insertAdjacentHTML('beforeend', doRow({ do: 'email' }, k)); return;
+      case 'web-find': var cid = el.getAttribute('data-company'); A.toast('Looking at the domains…'); Api.try(Api.post('/api/websites/find', cid ? { companyId: cid } : {}), null).then(function (r) {
+        if (!r) return; var n = r.added.length, no = r.silent.map(function (x) { return x.domain; });
+        A.toast((n ? n + (n === 1 ? ' website' : ' websites') + ' added' : 'Nothing new') + (no.length ? '. No website at ' + no.slice(0, 3).join(', ') + (no.length > 3 ? ' and ' + (no.length - 3) + ' more' : '') : '')); reload();
+      }); return;
       case 'web-check': A.toast('Checking…'); Api.try(Api.post('/api/websites/' + enc(id) + '/check'), 'Checked').then(function () { delete S.up[id]; reload(); }); return;
       case 'web-watch': A.toast('First check…'); Api.try(Api.put('/api/websites/' + enc(id), { monitor: true }).then(function () { return Api.post('/api/websites/' + enc(id) + '/check'); }), 'Monitoring is on').then(reload); return;
       case 'note-new': noteForm(); return;

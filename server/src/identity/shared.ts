@@ -102,7 +102,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export function defaultSettings(section: string, frameSources: string[] = []): Record<string, unknown> {
   switch (section) {
     case 'general':
-      return { instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' };
+      return { instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', findWebsites: true };
     case 'security':
       return { ipControl: false, ips: [], pwnedCheck: false, sharing: true, idleMinutes: 10080, csp: { frame: true, media: true, style: true, script: true }, frames: frameSources };
     case 'portal':

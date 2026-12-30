@@ -556,6 +556,10 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,
   mapped per client. Field names were checked against the providers' API descriptions, not against live accounts.
+- **Finding websites** (`automation/find-websites.ts`, migration 139, `POST /api/websites/find`): every minute Atlas looks at the domains it knows of each client: its
+  website field, `Default domain` and `Domains` of its Cloud Accounts, or else the domain at least half of its people have. One that answers becomes a website with monitoring
+  on. `website_domains` remembers what was tried (again after a week) and what somebody deleted (never again). A domain two clients have an equal claim to is left out.
+  Off under Admin > General Settings.
 - **Locations of NinjaOne** come with the device sync: one record in the Locations layout each (`location:<id>` in `asset_links`), matched by name with one that is there. The address is one text there;
   `lib/address.ts` takes an American one apart when that is certain, else it stays whole in the first line. Devices carry the name the location has in Atlas, and the page links the
   two by that name. When NinjaOne does not answer for locations, theirs stay as they are. Their custom fields go on the same record.

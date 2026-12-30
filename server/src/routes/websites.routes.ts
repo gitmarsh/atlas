@@ -3,6 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
+import { findWebsites } from '../automation/find-websites.js';
 import { checkSite, uptime } from '../automation/monitor.js';
 import { newId, nowIso, tx, all, one, run } from '../db.js';
 import { ApiError, parse } from '../http.js';
@@ -140,6 +141,12 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   });
 
   app.get('/api/websites/:id/uptime', async (req) => uptime(db, load(db, params(req).id).id));
+
+  /** Looks for websites at the domains of the clients now, also at those that did not answer lately. */
+  app.post('/api/websites/find', async (req) => {
+    const body = parse(z.object({ companyId: z.string().min(1).optional() }), req.body ?? {});
+    return findWebsites(db, undefined, { company: body.companyId && requireCompany(db, body.companyId).id, again: true });
+  });
 
   /** A check by hand, with everything there is to know. */
   app.post('/api/websites/:id/check', async (req) => {

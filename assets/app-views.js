@@ -419,10 +419,10 @@
       ], global) });
   }
   function websitesTable(id, rows, global, cid) {
-    return A.table({ id: id, rows: rows, empty: 'Atlas can watch a website and tell you before its domain or certificate runs out.', add: cid ? btn('New Website', 'new-website', 'data-company="' + cid + '"', 'plus') : '', rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: (A.remote ? [{ label: 'Archive', act: 'archive:website' }] : []).concat([{ label: 'Delete', act: 'del:website' }]),
+    return A.table({ id: id, rows: rows, empty: 'Atlas can watch a website and tell you before its domain or certificate runs out.' + (A.remote ? ' It looks for them by itself, at the domains it knows of a client.' : ''), add: cid ? btn('New Website', 'new-website', 'data-company="' + cid + '"', 'plus') : '', rowId: function (w) { return w.id; }, filters: clientFilter(global), bulk: (A.remote ? [{ label: 'Archive', act: 'archive:website' }] : []).concat([{ label: 'Delete', act: 'del:website' }]),
       columns: withClient([
         { key: 'name', label: 'Name', html: function (w) { return link('#/websites/' + w.id, w.name); } },
-        { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">Not monitored</span>'; } },
+        { key: 'monitored', label: 'Last Monitored', html: function (w) { return w.monitored ? A.ago(w.monitored) : '<span class="muted">' + (w.monitor ? 'First check in a moment' : 'Not monitored') + '</span>'; } },
         { key: 'status', label: 'Status', html: function (w) { return (A.remote ? A.stateHtml(w) + ' ' : '') + (esc(w.status) || '<span class="muted">—</span>'); } }, { key: 'notes', label: 'Notes', clip: true },
         flagCol('website')
       ], global) });
@@ -502,7 +502,7 @@
     else if (key === 'racks') { title = 'Racks'; var racks = byCompany(db.racks, cid), newRack = serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus', 'btn--primary');
       main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:racks') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
         : listHead(base.concat([[title]]), 'glo:racks', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
-    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'glo:websites', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
+    else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'glo:websites', title, '', serverBtn('Find websites', 'web-find', C, 'search') + btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
     else if (key === 'scripts' && A.remote) { title = 'Scripts'; main = A.scriptsOf(c); }
     else if (key === 'ai' && A.remote) { title = 'AI'; main = A.aiOf(c); }
     else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'glo:expirations', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
@@ -628,7 +628,7 @@
       title = l.name; cur = 'l:' + l.id; main = listHead(base.concat([[title]]), l.icon, title, l.desc) + assetsTable('g-as-' + l.id, l, db.assets.filter(function (a) { return a.layout === l.id; }), true);
     } else {
       var m = find(said(GLOBAL_CORE)) || find(said(built(GLOBAL_TOOLS))); if (!m) return notFound('Page');
-      title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3]);
+      title = m[1]; var head = listHead(base.concat([[title]]), m[2], title, m[3], key === 'websites' ? serverBtn('Find websites', 'web-find', '', 'search') : '');
       if (key === 'passwords') main = head + (A.remote && db.passwordAccess !== 'all' ? '<p class="note" style="margin:0 0 16px">' + icon('lock', 'icon--sm') + ' ' + W(db.passwordAccess.length ? 'You see the passwords of ' + db.passwordAccess.length + (db.passwordAccess.length === 1 ? ' client' : ' clients') + '. Those of the others are hidden from you.' : 'You have no access to any client’s passwords. An administrator can give it to you through a group.') + '</p>' : '') + passwordsTable('g-pw', db.passwords, true);
       else if (key === 'networks') main = head + networksTable('g-net', db.networks, true);
       else if (key === 'racks') main = head + racksTable('g-rack', db.racks, true);

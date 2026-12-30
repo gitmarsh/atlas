@@ -206,7 +206,7 @@ describe('slice A — identity & admin', () => {
 
   it('reads the seeded settings sections and rejects unknown ones', async () => {
     const general = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/general' });
-    expect(general.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)' });
+    expect(general.json()).toEqual({ instance: 'Atlas', singular: 'Client', plural: 'Clients', weekStart: 'Sunday', timezone: '(GMT-06:00) Central Time (US & Canada)', findWebsites: true });
     const security = await t.asAdmin({ method: 'GET', url: '/api/admin/settings/security' });
     expect(security.json()).toMatchObject({ ipControl: false, ips: [], csp: { frame: true, script: true } });
     expect(security.json().frames.length).toBe(12);
