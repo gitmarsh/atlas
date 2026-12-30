@@ -43,7 +43,7 @@ export interface Provider {
 export const PROVIDERS: Provider[] = [
   {
     code: 'datto-bcdr', name: 'Datto BCDR', category: 'backup',
-    blurb: 'Document SIRIS and ALTO appliances with their systems, alerts, offsite copies, service and warranty dates, plus SaaS Protection and Endpoint Backup.',
+    blurb: 'Document SIRIS and ALTO appliances with their systems, alerts, offsite copies, service and warranty dates, plus SaaS Protection and direct-to-cloud backups.',
     baseUrl: 'https://api.datto.com',
     auth: { kind: 'apiKey', fields: [{ key: 'publicKey', label: 'Public API key' }, { key: 'secretKey', label: 'Secret API key', secret: true }] },
     syncs: [{ key: 'assets', label: 'Appliances, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
@@ -52,12 +52,12 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'slide-bcdr', name: 'Slide BCDR', category: 'backup',
-    blurb: 'Document Slide Boxes with their systems, schedule, retention, alerts, network and recovery set-up, plus Microsoft 365 backups.',
+    blurb: 'Document Slide Boxes with their systems, schedule, retention, alerts, network, subscription and recovery set-up, machines without a backup, plus Microsoft 365 backups.',
     baseUrl: 'https://api.slide.tech',
-    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'API key', secret: true }] },
+    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Account API token', secret: true, placeholder: '“Read only”; it ends after 90 days unless you choose longer' }] },
     syncs: [{ key: 'assets', label: 'Slide Boxes, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
     layoutId: 'backup',
-    docs: 'https://docs.slide.tech/api/',
+    docs: 'https://docs.slide.tech/account/',
   },
   {
     code: 'meraki', name: 'Meraki', category: 'networking',
