@@ -147,9 +147,11 @@ describe('Slide', () => {
 
   it('Microsoft 365: set-up, protected people and alerts', async () => {
     const app = (n: string, kind: string, type: string, status = 'protected') => ({ application_id: `${n}-${type}`, tenant_id: 't1', resource_id: n, resource_type: kind, resource_display_name: 'Dana Lee', type, status, last_backup_at: ago(0) });
+    // Both the list and the single answer have these.
+    const both = { tenant_id: 't1', external_id: '11111111-2222', paused_until: '2099-05-01T00:00:00Z', last_discovery_at: ago(1), discovery_attempts: [{ status: 'failed', error: 'consent of dana@example.com is gone', created_at: ago(0) }, { status: 'completed', error: '', created_at: ago(1) }] };
     Object.assign(routes, {
-      '/v1/saas/tenant': { tenants: [{ tenant_id: 't1', client_id: 'c1', display_name: 'ExampleCo', primary_domain: 'example.com', platform: 'm365', status: 'paused' }] },
-      '/v1/saas/tenant/t1': { tenant_id: 't1', external_id: '11111111-2222', timezone: 'America/Chicago', backup_schedule: '0 9,12,15,18 * * 1,2,3,4,5', paused_until: '2099-05-01T00:00:00Z', retention_years: 7, auto_protection_enabled: true, auto_protect_types: ['user'], last_discovery_at: ago(1), discovery_attempts: [{ status: 'failed', error: 'consent of dana@example.com is gone', created_at: ago(0) }, { status: 'completed', error: '', created_at: ago(1) }] },
+      '/v1/saas/tenant': { tenants: [{ ...both, client_id: 'c1', display_name: 'ExampleCo', primary_domain: 'example.com', platform: 'm365', status: 'paused' }] },
+      '/v1/saas/tenant/t1': { ...both, timezone: 'America/Chicago', backup_schedule: '0 9,12,15,18 * * 1,2,3,4,5', retention_years: 7, auto_protection_enabled: true, auto_protect_types: ['user'] },
       '/v1/saas/application': { applications: [app('r1', 'user', 'exchange'), app('r1', 'user', 'onedrive'), app('r2', 'user', 'exchange', 'paused'), app('r3', 'shared_mailbox', 'exchange'), app('r4', 'user', 'exchange', 'unprotected')] },
       '/v1/alert': page({ alert_type: 'saas_connection_failed', tenant_id: 't1', client_id: 'c1', priority: 'high', created_at: ago(1) }, { alert_type: 'saas_backup_failed', tenant_id: 't9', created_at: ago(1) }),
     });
