@@ -167,7 +167,6 @@
     t.innerHTML = String(html || '').replace(/<\/(p|li|h[1-6]|tr|div)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, '');
     return t.value.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
-  function toHtml(text) { return String(text || '').split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>'; }).join(''); }
   var HINT = '<p class="note">Saved in this browser only. Use “Reset demo data” in the account menu to start over.</p>';
 
   /* ---------- create / edit forms ---------- */
@@ -225,20 +224,7 @@
         A.log(n ? 'created' : 'updated', p.name, { type: 'password', id: p.id, company: p.company }); A.save();
       } });
   }
-  function articleForm(a, cid) {
-    var n = !a, before = n ? '' : toText(a.html); a = a || { folder: '' };
-    A.modal({ title: n ? 'New Article' : 'Edit ' + a.name, submit: n ? 'Create' : 'Save',
-      body: A.field('Title', 'name', a.name, { required: true }) + A.field('Folder', 'folder', a.folder) + A.field('Content', 'body', before, { type: 'textarea' }) +
-        '<p class="note">Plain text only here; blank lines start a new paragraph. Editing the content replaces the original formatting.</p>',
-      onSubmit: function (d) {
-        if (!d.name.trim()) return false;
-        if (n) { a = { id: A.uid('kb'), company: cid || '', created: A.now(), public: false, archived: false, html: '' }; A.db.articles.push(a); }
-        a.name = d.name.trim(); a.folder = d.folder.trim(); a.updated = A.now();
-        if (n || d.body.trim() !== before) a.html = toHtml(d.body);
-        A.log(n ? 'created' : 'updated', a.name, { type: 'article', id: a.id, company: a.company }); A.save();
-        if (n) { navigated = true; location.hash = '#/kba/' + a.id; }
-      } });
-  }
+  function articleHint() { A.toast('Articles are written on their own page, which needs the server.'); }
   function websiteForm(cid) {
     if (A.remote && A.apiD) return A.apiD.form('website', null, cid);
     A.modal({ title: 'New Website', submit: 'Create', body: A.field('URL', 'name', 'https://', { required: true }) + A.field('Notes', 'notes', '', { type: 'textarea' }) + HINT,
@@ -356,12 +342,12 @@
       case 'rec-del': closeMenus(); deleteRecord(d('type'), d('id')); break;
       case 'rec-edit':
         var i = A.info(d('type'), d('id')); if (!i) break;
-        if (i.type === 'company') clientForm(i.rec); else if (i.type === 'asset') assetForm(i.rec); else if (i.type === 'password') passwordForm(i.rec); else if (i.type === 'article') articleForm(i.rec);
+        if (i.type === 'company') clientForm(i.rec); else if (i.type === 'asset') assetForm(i.rec); else if (i.type === 'password') passwordForm(i.rec); else if (i.type === 'article') articleHint();
         break;
       case 'new-client': clientForm(null); break;
       case 'new-asset': e.preventDefault(); assetForm(null, d('layout'), d('company')); break;
       case 'new-password': e.preventDefault(); passwordForm(null, d('company')); break;
-      case 'new-article': e.preventDefault(); articleForm(null, d('company')); break;
+      case 'new-article': e.preventDefault(); articleHint(); break;
       case 'new-website': e.preventDefault(); websiteForm(d('company')); break;
       case 'new-vault': vaultForm(); break;
       case 'comment-add':
