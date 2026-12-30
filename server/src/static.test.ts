@@ -25,10 +25,12 @@ describe('static files', () => {
     expect(names.toSorted()).toEqual(files.toSorted());
     expect(names.filter((n) => core.includes(`\n    ${n}: '`))).toEqual([]);
   });
-  it('has a file for every icon of Admin', async () => {
-    const files = readdirSync(new URL('../../assets/brand/admin', import.meta.url)).map((f) => f.replace('.svg', '')), dir = new URL('../../assets/', import.meta.url);
-    const used = new Set(readdirSync(dir).filter((f) => f.endsWith('.js')).flatMap((f) => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/'adm:([\w-]+)'/g)].map((m) => m[1]!)));
-    expect([...used].filter((n) => !files.includes(n))).toEqual([]); expect(used.size).toBeGreaterThan(20);
+  it('has a file for every icon of Admin and the AI library, and none too many', async () => {
+    const dir = new URL('../../assets/', import.meta.url), code = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    for (const [prefix, folder] of [['adm', 'admin'], ['ai', 'ai']]) {
+      const used = new Set([...code.matchAll(new RegExp(`'${prefix}:([\\w-]+)'`, 'g'))].map((m) => m[1]!));
+      expect([...used].toSorted()).toEqual(readdirSync(new URL(`brand/${folder}`, dir)).map((f) => f.replace('.svg', '')).toSorted());
+    }
   });
   it('serves nothing else', async () => {
     for (const url of ['/server/package.json', '/server/src/app.ts', '/README.md', '/docs/BACKEND.md', '/assets/../server/package.json', '/assets/%2e%2e/server/package.json', '/assets/']) expect([url, [403, 404].includes(await status(url))]).toEqual([url, true]);
