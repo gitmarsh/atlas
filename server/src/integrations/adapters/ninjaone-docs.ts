@@ -19,7 +19,7 @@ const TYPES: Record<string, Type> = {
   TEXT: 'text', IDENTIFIER: 'text', IP_ADDRESS: 'text', TIME: 'text', HEALTH_STATUS: 'text', DATE_TIME: 'text', MONETARY: 'text', DROPDOWN: 'text', MULTI_SELECT: 'text',
   TEXT_MULTILINE: 'textarea', NUMERIC: 'number', DECIMAL: 'number', DATE: 'date', CHECKBOX: 'checkbox', URL: 'url', EMAIL: 'email', PHONE: 'phone', WYSIWYG: 'rich',
 };
-/** Read, but not written: how NinjaOne wants these is not documented. */
+/** Read, but not written: how NinjaOne wants these is not documented. MONETARY is (a number), but here it is text people may write a currency in. */
 const READ_ONLY = new Set(['IDENTIFIER', 'TIME', 'HEALTH_STATUS', 'DATE_TIME', 'MONETARY']);
 interface Field { fieldName?: string; fieldLabel?: string; fieldType?: string; fieldApiPermission?: string; uiElementType?: string; uiElementName?: string; uiElementValue?: string; fieldContent?: { values?: { id?: string; name?: string }[] } }
 interface Choices { name: string; type: string; values: { id?: string; name?: string }[] }
@@ -249,11 +249,14 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
 /** The custom fields of "node:12", "organization:3" or "location:4". */
 export const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
 
+export type Locations = () => Promise<Row[]>;
+/** Every location, asked for once, however often it is needed. */
+export const allLocations = (ctx: ConnectContext): Locations => { let read: Promise<Row[]> | undefined; return () => (read ??= list(ctx, '/v2/locations')); };
 /** The organization a device or a location is in right now; what Atlas remembers may be older. null: it is gone. */
-export async function homeOf(ctx: ConnectContext, id: string): Promise<string | null> {
+export async function homeOf(ctx: ConnectContext, id: string, locations = allLocations(ctx)): Promise<string | null> {
   const [scope, n] = id.split(':');
   if (scope === 'organization') return n!;
-  const at = scope === 'location' ? (await list(ctx, '/v2/locations')).find((l) => String(l.id) === n) : (await get(ctx, `/v2/device/${n}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
+  const at = scope === 'location' ? (await locations()).find((l) => String(l.id) === n) : (await get(ctx, `/v2/device/${n}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
   return at?.organizationId === undefined || at.organizationId === null ? null : String(at.organizationId);
 }
 

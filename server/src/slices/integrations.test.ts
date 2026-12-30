@@ -5,7 +5,8 @@ import { makeTestApp, type TestApp } from './test-helpers.js';
 function stubFetch(responses: Record<string, { status?: number; body: unknown }>) {
   vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => {
     const u = new URL(String(url));
-    const hit = responses[u.pathname] ?? responses[u.pathname.replace('/api/v1', '')] ?? { status: 404, body: { message: 'not found' } };
+    const hit = { ...(responses[u.pathname] ?? responses[u.pathname.replace('/api/v1', '')] ?? { status: 404, body: { message: 'not found' } }) };
+    if (u.searchParams.has('after')) hit.body = []; // NinjaOne: past the last one
     return new Response(JSON.stringify(hit.body), { status: hit.status ?? 200, headers: { 'content-type': 'application/json' } });
   }));
 }

@@ -60,7 +60,7 @@ describe('integration adapters', () => {
   });
 
   it('NinjaOne: read-only scope and the software report', async () => {
-    const calls = stub(({ url }) => (url.pathname === '/ws/oauth/token' ? { access_token: 't' } : url.pathname === '/v2/queries/software' ? { cursor: { name: 'x' }, results: [{ deviceId: 7, name: 'Chrome', version: '1' }] } : undefined));
+    const calls = stub(({ url }) => (url.pathname === '/ws/oauth/token' ? { access_token: 't' } : url.pathname === '/v2/queries/software' ? { cursor: { name: 'x' }, results: url.searchParams.has('cursor') ? [] : [{ deviceId: 7, name: 'Chrome', version: '1' }] } : undefined));
     expect(await pull(ctx('ninjaone', app('ninja')), 'software')).toEqual([['software', '7:Chrome:1', 'Chrome']]);
     expect(new URLSearchParams(calls[0]!.body).get('scope')).toBe('monitoring');
   });

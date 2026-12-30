@@ -38,36 +38,23 @@ export async function asUser(ctx: ConnectContext, token: (fresh?: boolean) => Pr
   const go = async (fresh: boolean) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(await token(fresh)), timeoutMs: TIMEOUT_MS, ...opts });
   return go(false).catch((e: ConnectError) => { if (e.status !== 401) throw e; return go(true); });
 }
-/** Warranty, owner, role and policy of a device come only when they are asked for by name, which the API description leaves
-    out. How several names are written is not said either, so the way that brings the most is found on the first page of devices. */
-export async function withReferences(ctx: ConnectContext, path: string, names: string[]): Promise<string> {
-  let best = path, most = -1;
-  for (const query of [`expand=${names.join(',')}`, names.map((n) => `expand=${n}`).join('&')]) {
-    const answer = await get(ctx, `${path}?${query}`, { pageSize: 200 }).catch((e: ConnectError) => { if (e.status === 400 || e.status === 422) return null; throw e; });
-    if (answer === null) continue;
-    // Nothing on these devices does not mean nothing on the others, so a way that is not refused is better than none.
-    const kinds = new Set(rows(answer).flatMap((r) => Object.keys((r.references as object | undefined) ?? {}))), brought = names.filter((n) => kinds.has(n)).length;
-    if (brought > most) { best = `${path}?${query}`; most = brought; }
-    if (brought === names.length) break;
-  }
-  return best;
-}
-/** Organizations, locations and devices page by the last id seen. */
+/** Organizations, locations and devices page by the last id seen. How many rows NinjaOne gives at most is not said, so a short
+    page may just be a smaller one: only an empty page is the end. */
 export function list(ctx: ConnectContext, path: string, size = PAGE) {
   let after: number | undefined;
   return collect(async () => {
     const got = rows(await get(ctx, path, { pageSize: size, after }));
     after = got.length ? Number(got[got.length - 1]!.id) : undefined;
-    return { rows: got, more: got.length === size };
+    return { rows: got, more: got.length > 0 };
   });
 }
-/** Reports page through a named server-side cursor. */
-export function report(ctx: ConnectContext, path: string, query: Record<string, string> = {}, ask: typeof get = get) {
+/** Reports page through a named server-side cursor, 1000 rows at a time unless `query.pageSize` says otherwise. */
+export function report(ctx: ConnectContext, path: string, query: Record<string, string | number> = {}, ask: typeof get = get) {
   let cursor: string | undefined;
   return collect(async () => {
-    const res = await ask(ctx, path, { ...query, pageSize: PAGE, cursor });
+    const res = await ask(ctx, path, { pageSize: PAGE, ...query, cursor });
     cursor = (res as { cursor?: { name?: string } } | null)?.cursor?.name;
     const got = rows(res, 'results');
-    return { rows: got, more: !!cursor && got.length === PAGE };
+    return { rows: got, more: !!cursor && got.length > 0 };
   });
 }
