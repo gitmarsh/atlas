@@ -228,7 +228,7 @@ it('Pax8: subscriptions become licenses with the date the commitment ends', asyn
     '/v1/subscriptions': { content: [{ id: 's1', companyId: 'co1', productName: 'Microsoft 365 Business Premium', quantity: 25, price: 22, currencyCode: 'USD', billingTerm: 'Monthly', status: 'Active', startDate: '2026-02-01', commitmentTerm: { term: '1-Year', endDate: '2027-02-01' } }, { id: 's2', companyId: 'co1', productName: 'Old', status: 'Cancelled', quantity: 1 }], page: { totalPages: 1 } },
   });
   const { assets } = await run('pax8', { clientId: 'a', clientSecret: 'b' });
-  expect(assets).toMatchObject([{ layout: 'licenses', name: 'Microsoft 365 Business Premium', 'Seats Purchased': '25', 'Renewal Date': '2027-02-01', Cost: '22.00 USD per seat', 'License Type': 'Monthly', Vendor: 'Pax8' }]);
+  expect(assets).toMatchObject([{ layout: 'licenses', name: 'Microsoft 365 Business Premium', 'Seats Purchased': '25', 'Renewal Date': '2027-02-01', 'Client price': '22.00 USD, billed monthly', 'License Type': '1-Year, billed monthly', 'Bought through': 'Pax8' }]);
 });
 
 it('Microsoft 365: licensed people and paid licenses, not shared mailboxes, guests and free add-ons', async () => {
