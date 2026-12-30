@@ -767,6 +767,10 @@ or stuck, people who sign in with only a password, and people without one. Then 
   colour icons (`A.icon('c:name')`, one file each) are in `assets/brand/`. Pages with a head of their own use `H.top`, all others `H.shell`.
 - **Racks**: `assets/app-rack.js`. A unit can say what it is (`kind`: server, switch, patch …) without being an asset, and `base`, the lowest unit of
   its piece, keeps two alike side by side apart. A label without a `kind` is a reservation. Changes are a draft in the page until “Save layout”.
+  The parts and the selected piece (`.bench__tools`) stand beside the rack. Where its card is narrower than 600 px, the parts are a strip that
+  stays above the rack, and the piece is a sheet at the lower edge.
+- **Title of a record**: `H.recordTitle(icon, type, name)` shows what the record is (“Rack”, “NAS”), never its name, so a long name cannot run into
+  the buttons. The name is the last part of the breadcrumb, two lines at most. Articles and clients keep their name as the title.
 - **Settings per person**: theme, columns, dashboard and folded parts are saved with `PUT /api/auth/prefs` and come in the workspace as `prefs`.
 - **Asset groups**: a layout has a `category` (its group in the sidebar) and a `singular` (what one record is called). Kinds without records stay
   hidden in a client's sidebar until somebody asks for them.
