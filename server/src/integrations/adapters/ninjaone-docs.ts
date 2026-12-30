@@ -26,7 +26,7 @@ interface Choices { name: string; type: string; values: { id?: string; name?: st
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 /** NinjaOne answers dots where somebody may not see a password. That is not a password. */
-const masked = (v: unknown) => typeof v === 'string' && /^[*•●]{3,}$/.test(v.trim());
+export const masked = (v: unknown) => typeof v === 'string' && /^[*•●]{3,}$/.test(v.trim());
 export const toTemplate = (t: Row, secrets = false): Template => {
   let section: string | null = null; const fields: TemplateField[] = [];
   for (const f of (t.fields ?? []) as Field[]) {
@@ -182,11 +182,12 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
   /* ---------- custom fields ---------- */
   const SCOPES = { NODE: 'node', ORGANIZATION: 'organization', LOCATION: 'location' } as const;
   type Scope = (typeof SCOPES)[keyof typeof SCOPES];
-  const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
+  let known: CustomField[] = [];
   const defined = new Map<Scope, string>(); // the names that were read, so that one entity can be read again
   const define = async (names: string[]): Promise<FieldReport['fields']> => {
     const out: FieldReport['fields'] = { node: [], organization: [], location: [] }, wanted = new Set(names.map((n) => n.toLowerCase()));
-    const all = customFieldList(await get(ctx, '/v2/device-custom-fields', { scopes: 'all' })).filter((f) => wanted.has(f.name.toLowerCase()) || wanted.has(f.label.toLowerCase()));
+    known = customFieldList(await get(ctx, '/v2/device-custom-fields', { scopes: 'all' }));
+    const all = known.filter((f) => wanted.has(f.name.toLowerCase()) || wanted.has(f.label.toLowerCase()));
     for (const s of Object.values(SCOPES)) {
       const mine = all.filter((f) => f.scopes.includes(s) && f.readable && (f.secret ? !!user : !!TYPES[f.type]));
       choices.set(s, new Map(mine.map((f) => [f.name, { name: f.name, type: f.type, values: f.values }])));
@@ -214,7 +215,7 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
     } catch (e) { say(e); }
     const organizations = fields.organization.length ? (await list(ctx, '/v2/organizations')).map((o) => ({ id: String(o.id), name: text(o.name) })) : [];
     const locations = fields.location.length ? (await list(ctx, '/v2/locations')).map((l) => ({ id: String(l.id), name: text(l.name), source: String(l.organizationId) })) : [];
-    return { fields, values, organizations, locations };
+    return { fields, known, values, organizations, locations };
   }
   async function oneEntity(id: string, source: string): Promise<Remote | null> {
     const s = id.split(':')[0] as Scope; if (!defined.has(s)) await define(String(ctx.config.customFields ?? '').split(',').map((x) => x.trim()).filter(Boolean));
@@ -233,11 +234,14 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
   return provider;
 }
 
-export interface CustomField { name: string; label: string; type: string; scopes: string[]; secret: boolean; readable: boolean; writable: boolean; values: { id?: string; name?: string }[] }
+/** The custom fields of "node:12", "organization:3" or "location:4". */
+export const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
+
+export interface CustomField { name: string; label: string; type: string; scopes: string[]; secret: boolean; readable: boolean; writable: boolean; /** Scripts may read it. */ script: boolean; values: { id?: string; name?: string }[] }
 /** The custom fields NinjaOne has, for choosing among them. */
 export function customFieldList(answer: unknown): CustomField[] {
   return rows(answer).filter((f) => f.name && (!f.entityType || f.entityType === 'NODE')).map((f) => {
     const may = text(f.apiPermission) || 'READ_WRITE', type = text(f.type), scopes = ((f.definitionScope ?? ['NODE']) as string[]).map((s) => s.toLowerCase()).filter((s) => ['node', 'organization', 'location'].includes(s));
-    return { name: text(f.name), label: (text(f.label) || text(f.name)).trim(), type, scopes, secret: isSecretType(type), readable: may === 'READ_ONLY' || may === 'READ_WRITE', writable: may === 'READ_WRITE' && !READ_ONLY.has(type), values: ((f.content as { values?: CustomField['values'] } | undefined)?.values ?? []) };
+    return { name: text(f.name), label: (text(f.label) || text(f.name)).trim(), type, scopes, secret: isSecretType(type), readable: may === 'READ_ONLY' || may === 'READ_WRITE', writable: may === 'READ_WRITE' && !READ_ONLY.has(type), script: !/^(NONE|WRITE_ONLY)$/.test(text(f.scriptPermission)), values: ((f.content as { values?: CustomField['values'] } | undefined)?.values ?? []) };
   }).filter((f) => f.scopes.length && (f.secret || TYPES[f.type]));
 }

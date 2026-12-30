@@ -17,6 +17,7 @@ import { get, list, report } from './ninjaone-api.js';
 import { docsProvider } from '../doc-providers.js';
 import { fieldsMode, wantsSecrets } from '../doc-links.js';
 import { syncFields } from '../field-sync.js';
+import { syncPasswordFields } from '../password-fields.js';
 import type { Row } from './paging.js';
 
 const DETAIL_PAGE = 250; // a detailed device is a few KB; 1000 of them time out on large tenants
@@ -108,6 +109,6 @@ const ninja: Adapter = {
   async pull(ctx) {
     return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
   },
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'passwords' ? syncPasswordFields(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
 };
 export default ninja;

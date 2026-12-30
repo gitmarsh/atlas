@@ -8,6 +8,7 @@ import { baseOf, dropLink, fieldsMode, wantsSecrets, type DocLink } from './doc-
 import { isSecret, type Values } from './doc-merge.js';
 import { createDoc, DocLayouts, readDoc, type TemplateField } from './doc-records.js';
 import { judge, newLink, settle, type Provider, type Remote, type Work } from './doc-sync.js';
+import { rememberFields } from './password-fields.js';
 import { configOf, type IntegrationRow } from './runner.js';
 import { sources } from './sources.js';
 
@@ -16,7 +17,8 @@ export const chosenFields = (row: IntegrationRow) => String(configOf(row).custom
 
 export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Promise<{ fetched: number; upserted: number; note: string | null }> {
   const mode = fieldsMode(row), names = chosenFields(row); if (!mode || !names.length) return { fetched: 0, upserted: 0, note: names.length ? null : 'no custom fields are chosen yet' };
-  const got = await p.fields(names), w: Work = { db, row, mode, p, layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
+  const got = await p.fields(names); rememberFields(db, row.id, got.known);
+  const w: Work = { db, row, mode, p, layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
   const links = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind = 'fields'", row.id).map((l) => [l.external_id, l]));
   const clientOf = new Map(sources(db, row.id).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
   const n = { added: 0, updated: 0, sent: 0, clash: 0, refused: 0 }, seen = new Set<string>(); let why = '';

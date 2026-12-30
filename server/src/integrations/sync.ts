@@ -6,6 +6,7 @@ import { checkSomePasswords } from '../slices/pwned.js';
 import { adapterFor } from './adapters/index.js';
 import { sendEdited } from './doc-sync.js';
 import { docsProvider } from './doc-providers.js';
+import { sendPasswordFields } from './password-fields.js';
 import { PROVIDERS } from './providers.js';
 import { retryWaiting, wantsRun } from './password-sync.js';
 import { configOf, contextFor, missingCredentials, nextRun, runJson, storeObjects, type IntegrationRow } from './runner.js';
@@ -82,6 +83,6 @@ export function startScheduler(db: DB, everyMs = 60_000): NodeJS.Timeout {
   return setInterval(() => {
     if (busy) return;
     busy = true;
-    void runDue(db).then(() => retryWaiting(db)).then(() => sendEdited(db, docsProvider, running)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
+    void runDue(db).then(() => retryWaiting(db)).then(() => sendPasswordFields(db, running)).then(() => sendEdited(db, docsProvider, running)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
   }, everyMs).unref();
 }

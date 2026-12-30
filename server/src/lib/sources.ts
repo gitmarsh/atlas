@@ -14,6 +14,7 @@ import { decryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
 import { plainText } from './asset-fields.js';
 import { findSecrets } from './script-secrets.js';
+import { fieldFor } from '../integrations/password-fields.js';
 import { BLANK, commandLine, insertValues, Refused, type Problem, type Syntax, type Value } from './insert.js';
 
 const id = z.string().min(1).max(100).optional(), name = z.string().trim().max(200).optional();
@@ -112,7 +113,7 @@ export function logUse(db: DB, user: SessionUser, found: Found[], what: string):
 }
 
 /* ---------- filling in ---------- */
-export const fillSchema = z.object({ companyId: z.string().nullable().default(null), values: z.record(z.string(), sourceSchema.nullable()).default({}), reveal: z.boolean().default(false) });
+export const fillSchema = z.object({ companyId: z.string().nullable().default(null), values: z.record(z.string(), sourceSchema.nullable()).default({}), reveal: z.boolean().default(false), /** It will run in NinjaOne: a secret that is a custom field there is read there, not written into it. */ ninja: z.boolean().default(false) });
 export interface Fillable { type: RecordType; id: string; companyId: string | null; name: string; syntax: Syntax; file: string; body: string; params: Param[]; /** For a text that goes to an AI provider. */ open?: boolean }
 const HIDDEN = '••••••••';
 
@@ -124,7 +125,7 @@ export function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof
   const saved = JSON.parse(one<{ choices: string }>(db, 'SELECT choices FROM fill_choices WHERE record_type = ? AND record_id = ? AND company_id = ?', r.type, r.id, cid ?? '')?.choices ?? '{}') as Record<string, Source>;
   const used: Found[] = [], values = new Map<string, Value>(), keep: Record<string, Source> = {};
   const rows = r.params.map((p) => {
-    const guarded = p.type === 'secret' || p.type === 'login', source = (p.name in b.values ? b.values[p.name] : null) ?? (p.name in b.values ? null : saved[p.name]) ?? p.source, row = { name: p.name, label: p.label, type: p.type, required: p.required, options: p.options, source, from: '', shown: '', secret: guarded, error: '' };
+    const guarded = p.type === 'secret' || p.type === 'login', source = (p.name in b.values ? b.values[p.name] : null) ?? (p.name in b.values ? null : saved[p.name]) ?? p.source, row = { name: p.name, label: p.label, type: p.type, required: p.required, options: p.options, source, from: '', shown: '', secret: guarded, error: '', read: '' };
     const blank = !source || (source.from === 'text' && source.text === '');
     if (blank && p.type !== 'switch') return p.required ? { ...row, error: 'Still missing' } : row;
     try {
@@ -133,11 +134,17 @@ export function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof
       if (p.type === 'login' && !(source!.from === 'password' && source!.part === 'password')) return { ...row, error: 'A login needs a password record' };
       if (p.type === 'choice' && !p.options.includes(found.value)) return { ...row, error: `Choose one of ${p.options.join(', ')}` };
       if (p.type === 'number' && !/^-?\d+(\.\d+)?$/.test(found.value.trim())) return { ...row, error: 'This is not a number' };
+      const record = (found as Found).record, field = b.ninja && found.secret && record && !(source!.from === 'password' && source!.part === 'otp') ? fieldFor(db, record) : null;
+      if (field?.error) return { ...row, secret: true, from: found.from, error: field.error };
+      if (field) {
+        values.set(p.name.toLowerCase(), { text: '', type: p.type === 'login' ? 'login' : 'text', read: field.name, ...((found as Found).user ? { user: (found as Found).user! } : {}) }); keep[p.name] = source!;
+        return { ...row, secret: false, from: found.from, read: `Read in NinjaOne when it runs${field.device ? `, only on ${field.place}` : ''}` };
+      }
       if (found.secret) used.push(found as Found);
       const on = /^(true|yes|on|1)$/i.test(found.value);
       values.set(p.name.toLowerCase(), { text: secret && !b.reveal ? HIDDEN : p.type === 'switch' ? String(on) : p.type === 'number' ? found.value.trim() : found.value, type: p.type === 'number' || p.type === 'switch' || p.type === 'login' ? p.type : 'text', ...(found.user ? { user: found.user } : {}) });
       if (source && !(source.from === 'text' && (secret || SECRET_NAME.test(p.name)))) keep[p.name] = source;
-      return { ...row, secret, from: found.from, shown: secret ? HIDDEN : p.type === 'switch' ? (on ? 'Yes' : 'No') : found.value };
+      return { ...row, secret, from: found.from, shown: secret ? HIDDEN : p.type === 'switch' ? (on ? 'Yes' : 'No') : found.value, read: b.ninja && found.secret ? 'Not in NinjaOne, so it is written into the script' : '' };
     } catch (e) { if (e instanceof NotFound) return { ...row, error: e.message }; throw e; }
   });
   const inBody = new Set([...r.body.matchAll(BLANK)].map((m) => m[1]!.toLowerCase())), out = insertValues(r.body, r.syntax, values), problems: Problem[] = [...out.problems];

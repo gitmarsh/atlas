@@ -1,0 +1,183 @@
+/* A password of Atlas that is a secret custom field in NinjaOne as well: of an organization, a location or a device.
+   Scripts there read the field while they run, so the password is never part of a script.
+
+   Both sides stay the same. A new password in Atlas goes to NinjaOne within a minute; one a script writes there (rotating
+   the local administrator, for example) comes back with the next run, and the old one is kept under Earlier passwords.
+   Changed on both sides, or emptied on one: a person decides. */
+import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { ApiError } from '../http.js';
+import { logActivity } from '../records.js';
+import { decryptSecret, encryptSecret, fingerprint } from '../slices/crypto.js';
+import { rememberPassword } from '../slices/password-history.js';
+import { asUser, get, list } from './adapters/ninjaone-api.js';
+import { customFieldList, masked, pathFor, type CustomField } from './adapters/ninjaone-docs.js';
+import { signedIn, userToken } from './adapters/ninjaone-user.js';
+import { refusal } from './doc-sync.js';
+import { linkOf, pushEdit } from './password-sync.js';
+import { configOf, contextFor, type IntegrationRow } from './runner.js';
+import { sources } from './sources.js';
+import { ConnectError } from './types.js';
+
+interface FieldLink { id: string; integration_id: string; password_id: string; entity: string; source_id: string; place: string; field: string; base: string; clash: number; problem: string; checked_at: string }
+interface Password { id: string; company_id: string; name: string; secret: string; archived_at: string | null }
+type Spot = Pick<FieldLink, 'entity' | 'source_id' | 'field'>;
+type Keep = 'atlas' | 'theirs';
+
+const passwordOf = (db: DB, id: string) => one<Password>(db, 'SELECT id, company_id, name, secret, archived_at FROM passwords WHERE id = ?', id);
+const rowOf = (db: DB, id: string) => one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', id)!;
+const save = (db: DB, l: FieldLink) => run(db, 'UPDATE password_fields SET base = ?, clash = ?, problem = ?, checked_at = ? WHERE id = ?', l.base, l.clash, l.problem, l.checked_at, l.id);
+const token = (db: DB, id: string) => (fresh?: boolean) => userToken(db, id, fresh);
+
+async function readField(db: DB, row: IntegrationRow, s: Spot): Promise<string> {
+  const v = ((await asUser(contextFor(row), token(db, row.id), pathFor(s.entity, s.source_id))) as Record<string, unknown> | null)?.[s.field];
+  if (masked(v)) throw new ConnectError('NinjaOne shows only dots to the person who signed in', 403);
+  return v === null || v === undefined ? '' : String(v);
+}
+const writeField = (db: DB, row: IntegrationRow, s: Spot, value: string) => asUser(contextFor(row), token(db, row.id), pathFor(s.entity, s.source_id), { method: 'PATCH', body: { [s.field]: value || null } });
+
+/** What scripts may do with a field, kept for filling in scripts without asking NinjaOne. */
+export function rememberFields(db: DB, integrationId: string, fields: Pick<CustomField, 'name' | 'label' | 'scopes' | 'script'>[]): void {
+  tx(db, () => {
+    run(db, 'DELETE FROM provider_fields WHERE integration_id = ?', integrationId);
+    for (const f of fields) run(db, 'INSERT OR REPLACE INTO provider_fields (integration_id, name, label, scopes, script) VALUES (?, ?, ?, ?, ?)', integrationId, f.name, f.label, JSON.stringify(f.scopes), f.script ? 1 : 0);
+  });
+}
+async function loadFields(db: DB, row: IntegrationRow): Promise<CustomField[]> {
+  const fields = customFieldList(await get(contextFor(row), '/v2/device-custom-fields', { scopes: 'all' }));
+  rememberFields(db, row.id, fields);
+  return fields.filter((f) => f.type === 'TEXT_ENCRYPTED' && f.readable && f.writable);
+}
+
+/* ---------- where a password can go ---------- */
+
+const orgsOf = (db: DB, row: IntegrationRow, companyId: string) => sources(db, row.id).filter((s) => s.kind === 'organization' && (s.client_id ?? row.company_id) === companyId);
+const connections = (db: DB, companyId: string) => all<IntegrationRow>(db, "SELECT * FROM integrations WHERE provider = 'ninjaone' AND status <> 'paused' ORDER BY name").filter((r) => orgsOf(db, r, companyId).length);
+export const canHaveFields = (db: DB, companyId: string) => connections(db, companyId).length > 0;
+
+interface Place { id: string; scope: string; name: string; source: string }
+export async function fieldTargets(db: DB, companyId: string) {
+  return Promise.all(connections(db, companyId).map(async (row) => {
+    if (!signedIn(row)) return { id: row.id, name: row.name, signedIn: false, fields: [], places: [] as Place[] };
+    const fields = await loadFields(db, row), orgs = orgsOf(db, row, companyId), ids = new Set(orgs.map((o) => o.external_id));
+    const locations = fields.some((f) => f.scopes.includes('location')) ? (await list(contextFor(row), '/v2/locations')).filter((l) => ids.has(String(l.organizationId))) : [];
+    const devices = all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL ORDER BY a.name COLLATE NOCASE', row.id, companyId);
+    const places: Place[] = [...orgs.map((o) => ({ id: `organization:${o.external_id}`, scope: 'organization', name: o.name, source: o.external_id })), ...locations.map((l) => ({ id: `location:${l.id}`, scope: 'location', name: String(l.name ?? ''), source: String(l.organizationId) })), ...devices.map((d) => ({ id: `node:${d.id}`, scope: 'node', name: d.name, source: d.source }))];
+    return { id: row.id, name: row.name, signedIn: true, fields: fields.map((f) => ({ name: f.name, label: f.label, scopes: f.scopes, script: f.script })), places };
+  }));
+}
+
+/** Why a script on a device cannot read this field, or nothing. */
+function unreadable(entity: string, label: string, def: { script: number | null; scopes: string | null }): string {
+  if (def.script === 0) return `NinjaOne does not let scripts read “${label}”. Set its permission for automations to read`;
+  if (def.scopes && !entity.startsWith('node:') && !(JSON.parse(def.scopes) as string[]).includes('node')) return `“${label}” is not there on devices in NinjaOne. Add “Device” to its definition scope`;
+  return '';
+}
+
+type Shown = FieldLink & { connection: string; label: string | null; script: number | null; scopes: string | null };
+export const fieldsOfPassword = (db: DB, passwordId: string) => all<Shown>(db, `SELECT f.*, i.name AS connection, p.label, p.script, p.scopes FROM password_fields f JOIN integrations i ON i.id = f.integration_id
+  LEFT JOIN provider_fields p ON p.integration_id = f.integration_id AND p.name = f.field WHERE f.password_id = ? ORDER BY f.place`, passwordId)
+  .map((l) => ({ id: l.id, connection: l.connection, place: l.place, scope: l.entity.split(':')[0]!, field: l.field, label: l.label ?? l.field, clash: l.clash === 1, problem: l.problem, unreadable: unreadable(l.entity, l.label ?? l.field, l) }));
+
+export async function addField(db: DB, passwordId: string, want: { integrationId: string; entity: string; field: string; replace?: Keep }, by: string): Promise<void> {
+  const p = passwordOf(db, passwordId)!, target = (await fieldTargets(db, p.company_id)).find((t) => t.id === want.integrationId);
+  if (!target) throw ApiError.notFound('Connection');
+  if (!target.signedIn) throw new ApiError(409, 'sign_in', 'Sign in to NinjaOne first: Admin, Integrations, “What to sync”');
+  const place = target.places.find((x) => x.id === want.entity), field = target.fields.find((f) => f.name === want.field);
+  if (!place || !field || !field.scopes.includes(place.scope)) throw ApiError.badRequest('Validation failed', { field: 'Choose a place, and a secret field that exists there' });
+  if (one(db, 'SELECT 1 AS x FROM password_fields WHERE integration_id = ? AND entity = ? AND field = ?', target.id, place.id, field.name)) throw new ApiError(409, 'conflict', 'This field already belongs to a password in Atlas');
+
+  const row = rowOf(db, target.id), spot: Spot = { entity: place.id, source_id: place.source, field: field.name };
+  const there = await readField(db, row, spot), here = decryptSecret(p.secret), take = want.replace === 'theirs' || !here;
+  if (!want.replace && there && here && there !== here) throw new ApiError(409, 'differs', 'NinjaOne has another password in this field');
+  if (take ? !there : !here) throw ApiError.badRequest(here ? 'The field in NinjaOne is empty' : 'This password is empty, and so is the field in NinjaOne');
+  // First the value, then the link: nothing is remembered about a write that did not happen.
+  if (take && there !== here) await takeOver(db, row, p, there, by); else if (there !== here) await writeField(db, row, spot, here);
+  tx(db, () => {
+    run(db, "INSERT INTO password_fields (id, integration_id, password_id, entity, source_id, place, field, base, clash, problem, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?)", newId('pf'), row.id, p.id, spot.entity, spot.source_id, place.name, spot.field, fingerprint(take ? there : here), nowIso());
+    setConfig(db, row.id, true);
+  });
+}
+/** They go their own ways from here. The value stays on both sides. */
+export function dropField(db: DB, passwordId: string, id: string): void {
+  const l = one<FieldLink>(db, 'SELECT * FROM password_fields WHERE id = ? AND password_id = ?', id, passwordId);
+  if (!l) throw ApiError.notFound('Field');
+  tx(db, () => { run(db, 'DELETE FROM password_fields WHERE id = ?', id); if (!one(db, 'SELECT 1 AS x FROM password_fields WHERE integration_id = ?', l.integration_id)) setConfig(db, l.integration_id, false); });
+}
+/** Whether a run of the connection has this to do. */
+function setConfig(db: DB, integrationId: string, on: boolean): void {
+  const { passwordFields: _, ...config } = configOf(rowOf(db, integrationId));
+  run(db, 'UPDATE integrations SET config = ? WHERE id = ?', JSON.stringify(on ? { ...config, passwordFields: true } : config), integrationId);
+}
+
+/* ---------- keeping both the same ---------- */
+
+/** The value of NinjaOne becomes the password, here and in Bitwarden when that goes both ways. */
+async function takeOver(db: DB, row: IntegrationRow, p: Password, value: string, by: string): Promise<void> {
+  const link = linkOf(db, p.id);
+  if (link) await pushEdit(db, p.id, link, { password: value }, by);
+  else tx(db, () => { rememberPassword(db, p.id, decryptSecret(p.secret), by); run(db, 'UPDATE passwords SET secret = ?, password_changed_at = ?, updated_at = ? WHERE id = ?', encryptSecret(value), nowIso(), nowIso(), p.id); });
+  logActivity(db, { actorName: by, action: `took the password from ${row.name} for`, title: p.name, record: { type: 'password', id: p.id }, companyId: p.company_id });
+}
+
+type Result = 'same' | 'sent' | 'took' | 'clash' | 'refused' | 'skipped';
+async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep): Promise<Result> {
+  const p = passwordOf(db, l.password_id); if (!p || p.archived_at) return 'skipped';
+  const done = (what: Result, more: Partial<FieldLink> = {}): Result => { save(db, Object.assign(l, { clash: 0, problem: '', checked_at: nowIso() }, more)); return what; };
+  if (!orgsOf(db, row, p.company_id).some((s) => s.external_id === l.source_id)) return done('refused', { problem: 'The organization in NinjaOne belongs to another client now. Take this away and add it anew' });
+  try {
+    const there = await readField(db, row, l), now = passwordOf(db, p.id)!, here = decryptSecret(now.secret), agreed = fingerprint(here);
+    if (here === there) return done('same', { base: agreed });
+    const mineNew = agreed !== l.base, theirsNew = fingerprint(there) !== l.base, link = linkOf(db, p.id);
+    // With Bitwarden in charge of this password nothing else may change it, so what NinjaOne has is put right.
+    const fixed = !!link && !link.writable;
+    const send = keep === 'atlas' || (!keep && here !== '' && ((mineNew && !theirsNew) || (fixed && there !== '')));
+    const take = !send && (keep === 'theirs' || (!keep && there !== '' && theirsNew && !mineNew));
+    if (send) { await writeField(db, row, l, here); return done('sent', { base: agreed }); }
+    if (take) { await takeOver(db, row, now, there, by); return done('took', { base: fingerprint(there) }); }
+    return done('clash', { clash: 1 });
+  } catch (e) { if (refusal(e)) return done('refused', { problem: e.message, clash: l.clash }); throw e; }
+}
+
+export async function syncPasswordFields(db: DB, row: IntegrationRow): Promise<{ fetched: number; upserted: number; note: string | null }> {
+  const links = all<FieldLink>(db, 'SELECT * FROM password_fields WHERE integration_id = ?', row.id), n: Record<Result, number> = { same: 0, sent: 0, took: 0, clash: 0, refused: 0, skipped: 0 }; let why = '';
+  if (links.length) await loadFields(db, row);
+  for (const l of links) { const r = await settle(db, row, l, row.name); n[r]++; if (r === 'refused') why ||= l.problem; }
+  const s = (count: number, words: string, many = words) => (count ? `${count} ${count === 1 ? words : many}` : '');
+  const text = [s(n.took, 'password taken from NinjaOne', 'passwords taken from NinjaOne'), s(n.sent, 'password sent to NinjaOne', 'passwords sent to NinjaOne'), s(n.clash, 'needs a decision', 'need a decision'), s(n.refused, `refused by NinjaOne (${why.replace(/[()]/g, '')})`)].filter(Boolean).join(', ');
+  return { fetched: links.length, upserted: n.took, note: text || null };
+}
+export async function settleField(db: DB, passwordId: string, id: string, by: string, keep?: Keep): Promise<void> {
+  const l = one<FieldLink>(db, 'SELECT * FROM password_fields WHERE id = ? AND password_id = ?', id, passwordId); if (!l) throw ApiError.notFound('Field');
+  await settle(db, rowOf(db, l.integration_id), l, by, keep);
+}
+/** Passwords that were changed in Atlas since they were last compared. */
+export async function sendPasswordFields(db: DB, busy: { has(id: string): boolean; add(id: string): void; delete(id: string): void }): Promise<void> {
+  const links = all<FieldLink>(db, "SELECT f.* FROM password_fields f JOIN passwords p ON p.id = f.password_id JOIN integrations i ON i.id = f.integration_id WHERE p.updated_at > f.checked_at AND p.archived_at IS NULL AND i.status <> 'paused' LIMIT 50");
+  for (const l of links) {
+    if (busy.has(l.integration_id)) continue;
+    busy.add(l.integration_id);
+    const row = rowOf(db, l.integration_id);
+    try { await settle(db, row, l, row.name); } catch (e) { save(db, { ...l, problem: e instanceof Error ? e.message : String(e), checked_at: nowIso() }); } finally { busy.delete(l.integration_id); }
+  }
+}
+
+/* ---------- for scripts ---------- */
+
+interface Hit { entity: string; name: string; place: string; label: string | null; scopes: string | null; script: number | null; clash?: number; problem?: string }
+/** A secret field of an asset that is itself a custom field in NinjaOne (field-sync.ts). */
+function assetHit(db: DB, assetId: string, label?: string): Hit[] {
+  const l = one<{ integration_id: string; entity: string; place: string; map: string; layout: string }>(db, `SELECT l.integration_id, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
+    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.clash = '' AND l.problem = ''`, assetId);
+  const id = l && (JSON.parse(l.layout) as { id: string; label: string }[]).find((f) => f.label === label)?.id, key = l && Object.entries(JSON.parse(l.map) as Record<string, string>).find(([k, v]) => k.startsWith('s:') && v === id)?.[0];
+  if (!l || !key) return [];
+  const def = one<Pick<Hit, 'label' | 'scopes' | 'script'>>(db, 'SELECT label, scopes, script FROM provider_fields WHERE integration_id = ? AND name = ?', l.integration_id, key.slice(2));
+  return [{ entity: l.entity, name: key.slice(2), place: l.place, label: def?.label ?? null, scopes: def?.scopes ?? null, script: def?.script ?? null }];
+}
+const WIDEST = ['organization', 'location', 'node'];
+/** The NinjaOne field a script can read this secret from. The widest place first: one device alone is little use for a client. */
+export function fieldFor(db: DB, r: { type: string; id: string; field?: string }): { name: string; place: string; error: string; device: boolean } | null {
+  const hits = r.type === 'asset' ? assetHit(db, r.id, r.field) : all<Hit>(db, "SELECT f.entity, f.field AS name, f.place, p.label, p.scopes, p.script, f.clash, f.problem FROM password_fields f LEFT JOIN provider_fields p ON p.integration_id = f.integration_id AND p.name = f.field WHERE f.password_id = ?", r.id);
+  const wide = (h: Hit) => WIDEST.indexOf(h.entity.split(':')[0]!);
+  const h = hits.map((x) => ({ ...x, error: x.clash ? 'NinjaOne has another password in its field. Decide on the password which one stays' : x.problem || unreadable(x.entity, x.label ?? x.name, x) })).sort((a, b) => Number(!!a.error) - Number(!!b.error) || wide(a) - wide(b))[0];
+  return h ? { name: h.name, place: h.place, error: h.error, device: h.entity.startsWith('node:') } : null;
+}

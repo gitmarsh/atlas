@@ -22,7 +22,7 @@ import { ConnectError } from './types.js';
 /** A document as the provider has it. A value it did not tell (a list without the texts) is missing from `values`. */
 export interface Remote { kind: DocKind; id: string; source: string; template?: string; name: string; revision: string; archived: boolean; values: Values }
 /** `values` by "node:12", "organization:3", "location:4". What has no values at all may be missing. */
-export interface FieldReport { fields: Record<'node' | 'organization' | 'location', TemplateField[]>; values: Map<string, Values>; organizations: { id: string; name: string }[]; locations: { id: string; name: string; source: string }[] }
+export interface FieldReport { /** All there are, chosen or not. */ known: { name: string; label: string; scopes: string[]; script: boolean }[]; fields: Record<'node' | 'organization' | 'location', TemplateField[]>; values: Map<string, Values>; organizations: { id: string; name: string }[]; locations: { id: string; name: string; source: string }[] }
 export interface Provider {
   name: string;
   read(sources: string[], global: boolean): Promise<{ found: Remote[]; templates: Template[]; files: number }>;

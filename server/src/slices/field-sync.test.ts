@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { sendEdited } from '../integrations/doc-sync.js';
+import { sendPasswordFields } from '../integrations/password-fields.js';
 import { decryptSecret, resetSecretKey } from './crypto.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
@@ -11,7 +12,7 @@ let t: TestApp, id: string, writes: [string, string, any][], refresh: string, pe
 let docs: Rec[], values: Record<string, Rec>, defs: Rec[];
 const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, headers: r.headers as Rec, body: r.body && r.headers['content-type']?.toString().includes('json') ? r.json() : null }; };
 const def = (name: string, label: string, type: string, definitionScope: string[], more: Rec = {}) => ({ entityType: 'NODE', name, label, type, definitionScope, apiPermission: 'READ_WRITE', ...more });
-const secret = new Set(['bitlocker', 'admin', 'wifi']);
+const secret = new Set(['bitlocker', 'admin', 'wifi', 'localAdmin', 'orgOnly', 'closed']);
 
 beforeEach(async () => {
   vi.stubEnv('ATLAS_SECRET', 'a-secret-of-this-test'); resetSecretKey();
@@ -202,5 +203,80 @@ describe('passwords', () => {
     expect((await sync('docs')).note).toContain('has ended. Sign in again');
     expect((await call('DELETE', `/api/admin/integrations/${id}/signin`)).body.signedIn).toBe(false);
     const stored = JSON.parse(decryptSecret(t.db.prepare('SELECT credentials FROM integrations WHERE id = ?').get(id)!.credentials as string)) as Rec; expect(Object.keys(stored).sort()).toEqual(['clientId', 'clientSecret', 'webClientId', 'webClientSecret']);
+  });
+});
+
+describe('a password that is a field in NinjaOne too', () => {
+  let pw: Rec;
+  const add = (entity: string, field: string, more: Rec = {}) => call('POST', `/api/passwords/${pw.id}/fields`, { integrationId: id, entity, field, ...more });
+  const change = async (password: string) => { await tick(); await call('PUT', `/api/passwords/${pw.id}`, { password }); await tick(); };
+  const now = async () => (await call('GET', `/api/passwords/${pw.id}/reveal`)).body.password as string;
+  const links = async () => (await call('GET', `/api/passwords/${pw.id}/fields`)).body.items as Rec[];
+  const script = async (language: string, body: string, params: Rec[], o: Rec = {}) => { const s = (await call('POST', '/api/scripts', { name: 'Run', language, body, params })).body; return (await call('POST', `/api/scripts/${s.id}/fill`, { companyId: 'exampleco', ninja: true, ...o })).body as Rec; };
+  const P = (name = 'Field Admin', type = 'secret') => ({ name: 'Pass', type, required: true, source: { from: 'password', name, part: 'password' } });
+  beforeEach(async () => {
+    defs.push(def('localAdmin', 'Local admin password', 'TEXT_ENCRYPTED', ['NODE', 'ORGANIZATION'], { scriptPermission: 'READ_WRITE' }), def('orgOnly', 'Organization only', 'TEXT_ENCRYPTED', ['ORGANIZATION'], { scriptPermission: 'READ_ONLY' }), def('closed', 'Closed to scripts', 'TEXT_ENCRYPTED', ['NODE'], { scriptPermission: 'NONE' }));
+    pw = (await call('POST', '/api/companies/exampleco/passwords', { name: 'Field Admin', username: "o'admin", password: 'first-1' })).body;
+  });
+
+  it('is offered with the places and secret fields of its client, after the sign-in', async () => {
+    const targets = async () => (await call('GET', `/api/passwords/${pw.id}/field-targets`)).body.items as Rec[];
+    expect((await targets()).find((x) => x.id === id)).toMatchObject({ signedIn: false, places: [] }); expect((await add('organization:10', 'localAdmin')).status).toBe(409);
+    await signIn(); const x = (await targets()).find((y) => y.id === id)!;
+    expect([x.places.map((p: Rec) => p.id), x.fields.map((f: Rec) => f.name)]).toEqual([['organization:10', 'location:100', 'node:1', 'node:2'], ['bitlocker', 'wifi', 'localAdmin', 'orgOnly', 'closed']]);
+    for (const [e, f] of [['organization:20', 'localAdmin'], ['organization:10', 'bitlocker'], ['organization:10', 'tier']]) expect((await add(e!, f!)).status, `${e} ${f}`).toBe(400);
+  });
+
+  it('stays the same on both sides, also when a script in NinjaOne changes it', async () => {
+    await signIn(); expect((await add('organization:10', 'localAdmin')).body.items).toMatchObject([{ place: 'ExampleCo', label: 'Local admin password', clash: false, problem: '', unreadable: '' }]);
+    expect(values['ORGANIZATION:10']!.localAdmin).toBe('first-1'); expect((await add('organization:10', 'localAdmin')).status).toBe(409);
+    await change('second-2'); await sendPasswordFields(t.db, new Set()); expect(values['ORGANIZATION:10']!.localAdmin).toBe('second-2');
+    values['ORGANIZATION:10']!.localAdmin = 'rotated-3';
+    const runs = (await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs as Rec[]; expect(runs.at(-1)).toMatchObject({ sync: 'passwords', status: 'ok', note: '1 password taken from NinjaOne' });
+    const past = (await call('GET', `/api/passwords/${pw.id}/history`)).body.items as Rec[]; expect([await now(), past[0]!.by]).toEqual(['rotated-3', 'Ninja']);
+    expect((await call('GET', `/api/passwords/${pw.id}/history/${past[0]!.id}/reveal`)).body.password).toBe('second-2');
+    writes = []; await sync('passwords'); await sendPasswordFields(t.db, new Set()); expect(writes).toEqual([]);
+    const dump = JSON.stringify(['password_fields', 'integrations', 'integration_runs', 'activity_log', 'provider_fields'].map((x) => t.db.prepare(`SELECT * FROM ${x}`).all())); for (const v of ['first-1', 'second-2', 'rotated-3']) expect(dump).not.toContain(v);
+  });
+
+  it('asks when both changed it or one side was emptied, and before it replaces what is there', async () => {
+    await signIn(); values['NODE:1']!.localAdmin = 'old there';
+    expect((await add('node:1', 'localAdmin')).body.error).toMatchObject({ code: 'differs' }); expect([values['NODE:1']!.localAdmin, await links()]).toEqual(['old there', []]);
+    await add('node:1', 'localAdmin', { replace: 'theirs' }); expect(await now()).toBe('old there');
+    await change('mine'); values['NODE:1']!.localAdmin = 'theirs'; expect((await sync('passwords')).note).toBe('1 needs a decision'); const [l] = await links(); expect(l!.clash).toBe(true);
+    await call('POST', `/api/passwords/${pw.id}/fields/${l!.id}`, { keep: 'atlas' }); expect([values['NODE:1']!.localAdmin, (await links())[0]!.clash]).toEqual(['mine', false]);
+    delete values['NODE:1']!.localAdmin; expect((await sync('passwords')).note).toBe('1 needs a decision'); expect(await now()).toBe('mine');
+    await call('DELETE', `/api/passwords/${pw.id}/fields/${l!.id}`); expect([await links(), (await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)]).toEqual([[], ['devices', 'software']]);
+  });
+
+  it('says why it could not be kept the same', async () => {
+    await signIn(); await add('organization:10', 'localAdmin'); await change('newer'); personSees = false; await sendPasswordFields(t.db, new Set());
+    expect((await links())[0]!.problem).toContain('only dots'); expect(await now()).toBe('newer'); personSees = true; await sync('passwords'); expect([values['ORGANIZATION:10']!.localAdmin, (await links())[0]!.problem]).toEqual(['newer', '']);
+    const kim = t.addUser('kim@example.com'); expect((await t.as(kim, { method: 'POST', url: `/api/passwords/${pw.id}/fields`, payload: { integrationId: id, entity: 'node:1', field: 'localAdmin' } })).statusCode).toBe(403);
+  });
+
+  it('is read by the script when it runs, and is not in it', async () => {
+    await signIn(); await add('organization:10', 'localAdmin'); await add('node:1', 'localAdmin');
+    const ps = await script('powershell', '$a = {{Pass}}\n$b = "x {{Pass}}"\n$c = {{Login}}', [P(), { ...P('Field Admin', 'login'), name: 'Login' }], { reveal: true });
+    expect(ps.body).toBe("$a = (Ninja-Property-Get localAdmin)\n$b = \"x $(Ninja-Property-Get localAdmin)\"\n$c = (New-Object System.Management.Automation.PSCredential('o''admin', (ConvertTo-SecureString (Ninja-Property-Get localAdmin) -AsPlainText -Force)))");
+    expect([ps.ready, ps.secrets, ps.values[0].read]).toEqual([true, 0, 'Read in NinjaOne when it runs']); expect(JSON.stringify(ps)).not.toContain('first-1');
+    const sh = await script('bash', "p={{Pass}}\ncurl -u {{Login}} \"https://x/?k={{Pass}}\"", [P(), { ...P('Field Admin', 'login'), name: 'Login' }]), cli = '"${NINJA_DATA_PATH:-/opt/NinjaRMMAgent/programdata}/ninjarmm-cli" get localAdmin';
+    expect(sh.body).toBe(`p="$(${cli})"\ncurl -u 'o'\\''admin:'"$(${cli})" "https://x/?k=$(${cli})"`);
+    expect((await script('powershell', "$a = '{{Pass}}'", [P()])).problems[0].what).toContain('double quotes'); expect((await script('python', 'a = {{Pass}}', [P()])).problems[0].what).toContain('Only PowerShell and Bash');
+    const outside = await script('powershell', 'param($Pass)', [P()]); expect([outside.ready, outside.problems[0].what]).toEqual([false, expect.stringContaining('Write {{Pass}} in the script')]);
+    const plain = await script('powershell', '$a = {{Pass}}', [P()], { ninja: false, reveal: true }); expect([plain.body, plain.secrets]).toEqual(["$a = 'first-1'", 1]);
+  });
+
+  it('is not read from a field scripts cannot see, and a password outside NinjaOne is said to be written in', async () => {
+    await signIn(); await add('organization:10', 'orgOnly'); const ask = async () => (await script('powershell', '{{Pass}}', [P()])).values[0] as Rec;
+    expect((await ask()).error).toContain('Add “Device” to its definition scope'); await add('node:1', 'closed'); expect((await links()).map((l) => !!l.unreadable)).toEqual([true, true]);
+    await add('node:2', 'localAdmin'); expect(await ask()).toMatchObject({ error: '', read: 'Read in NinjaOne when it runs, only on PC-2' });
+    await call('POST', '/api/companies/exampleco/passwords', { name: 'Only here', password: 'zzz' }); expect((await script('powershell', '{{Pass}}', [P('Only here')])).values[0]).toMatchObject({ secret: true, read: 'Not in NinjaOne, so it is written into the script' });
+  });
+
+  it('works the same for a secret custom field that is synced into an asset', async () => {
+    defs.find((d) => d.name === 'wifi')!.definitionScope = ['LOCATION', 'NODE'];
+    await set({ customFields: ALL, fields: 'both', secrets: true }); await signIn(); await sync('fields'); const hq = await asset('HQ');
+    const r = await script('powershell', '$w = {{Pass}}', [{ name: 'Pass', type: 'secret', source: { from: 'asset', id: hq.id, field: 'Wi-Fi password' } }]); expect([r.body, r.secrets]).toEqual(['$w = (Ninja-Property-Get wifi)', 0]);
   });
 });

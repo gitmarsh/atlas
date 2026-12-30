@@ -119,9 +119,68 @@
     }, function (e) { if (document.getElementById('modal-form')) A.closeModal(); A.toast(Api.words(e), true); });
   };
 
+  /* ---------- a password that is a secret field there too, so that scripts can read it ---------- */
+  var kept = {}, KIND = { organization: 'Organization', location: 'Location', node: 'Device' };
+  function furl(id, more) { return '/api/passwords/' + encodeURIComponent(id) + '/field' + (more || 's'); }
+  function took(id, r) { kept[id] = r; A.closeModal(); A.render(); }
+  D.password = function (p) {
+    if (!(A.db.integrations || []).some(function (i) { return i.provider === 'ninjaone'; })) return '';
+    var r = kept[p.id]; if (!r) { kept[p.id] = r = { items: [], possible: false }; Api.get(furl(p.id)).then(function (x) { kept[p.id] = x; if (x.items.length || x.possible) A.render(); }, function () {}); }
+    if (!r.items.length && !r.possible) return '';
+    var R = 'data-type="password" data-id="' + esc(p.id) + '"';
+    return '<div class="measure" style="margin-top:16px">' + A.h.group('ninja-fields', 'For scripts in ' + THEM, r.items.length, r.items.length ? '<ul class="rows">' + r.items.map(function (l) {
+      var trouble = l.clash ? 'Another password is in ' + THEM + ' now' : l.problem || l.unreadable, K = R + ' data-key="' + esc(l.id) + '"';
+      return '<li><div>' + icon(trouble ? 'alert' : 'check', 'icon--sm' + (trouble ? ' warn' : '')) + '<span class="grow"><span>' + esc(l.label) + '</span><span class="s">' + esc(KIND[l.scope] + ' ' + l.place) + '</span>' + (trouble ? '<span class="s warn">' + esc(trouble) + '</span>' : '<span class="s mono">' + esc(l.field) + '</span>') + '</span>' + (l.clash ? btn('Decide', 'nf-decide', K, '', 'btn--primary') : l.problem ? btn('Try again', 'nf-retry', K, 'redo') : '') +
+        (r.possible ? '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="nf-drop" ' + K + ' aria-label="Disconnect from ' + esc(l.label) + '" title="Disconnect">' + icon('x', 'icon--sm') + '</button>' : '') + '</div></li>';
+    }).join('') + '</ul>' : '<p class="muted">Keep it in a secret field of ' + THEM + ' too. Scripts there read it when they run, so it is never part of a script.</p>', r.possible ? btn('Connect a field', 'nf-add', R, 'plus', 'btn--ghost') : '') + '</div>';
+  };
+  function connect(p) {
+    A.modal({ title: 'Connect with a field in ' + THEM, cancel: 'Close', body: '<p class="muted" role="status">Asking ' + THEM + ' which fields there are…</p>' });
+    Api.get(furl(p.id, '-targets')).then(function (r) {
+      if (!document.getElementById('modal-form')) return;
+      var list = r.items.filter(function (t) { return t.signedIn; });
+      if (!list.length) { A.modal({ title: 'Connect with a field in ' + THEM, cancel: 'Close', body: '<div class="empty"><p>' + THEM + ' shows and takes passwords only from a person. Sign in there once: under <a href="#/admin/integrations">Integrations</a>, in the menu of the connection, “What to sync”, “Passwords”.</p></div>' }); return; }
+      list = list.filter(function (t) { return t.fields.length; });
+      if (!list.length) { A.modal({ title: 'Connect with a field in ' + THEM, cancel: 'Close', body: '<div class="empty"><p>' + THEM + ' has no secret custom field yet. Create one there of the type “Secure”, with the API permission “Read/Write” and the automations permission “Read”.</p></div>' }); return; }
+      var opts = function (l) { return l.map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join(''); };
+      A.modal({ title: 'Connect with a field in ' + THEM, submit: 'Connect', body: '<p style="margin-bottom:12px">“' + esc(p.name) + '” is kept the same in Atlas and in this field. When a script changes it there, Atlas gets the new one and keeps the old one under Earlier passwords.</p>' +
+          '<label class="field"' + (list.length > 1 ? '' : ' hidden') + '><span>Connection</span><select name="conn">' + opts(list.map(function (t) { return [t.id, t.name]; })) + '</select></label><label class="field"><span>Where</span><select name="entity"></select></label><label class="field"><span>Secret field</span><select name="field"></select></label><p class="note" id="nf-note"></p>',
+        onSubmit: function (v) { if (!v.field) { A.toast('Choose a field', true); return false; } put(p, { integrationId: v.conn, entity: v.entity, field: v.field }); return false; } });
+      var f = document.getElementById('modal-form').elements, say = document.getElementById('nf-note'), at = function () { return list.filter(function (t) { return t.id === f.conn.value; })[0]; };
+      var fields = function () {
+        var t = at(), scope = f.entity.value.split(':')[0]; f.field.innerHTML = opts(t.fields.filter(function (x) { return x.scopes.indexOf(scope) >= 0; }).map(function (x) { return [x.name, x.label]; })) || '<option value="">None exists for this place</option>'; note();
+      };
+      var note = function () {
+        var x = at().fields.filter(function (y) { return y.name === f.field.value; })[0], wide = f.entity.value.indexOf('node:') !== 0;
+        say.textContent = !x ? 'In ' + THEM + ', add this place to the definition scope of a secret field.' : !x.script ? 'Scripts cannot read this field yet. In ' + THEM + ', set its automations permission to “Read”.' : wide && x.scopes.indexOf('node') < 0 ? 'Scripts on devices cannot see this field. In ' + THEM + ', add “Device” to its definition scope.' : wide ? 'Scripts on every device there can read it, and so can whoever may write scripts in ' + THEM + '.' : 'Scripts on this device can read it.';
+      };
+      var places = function () { var t = at(); f.entity.innerHTML = ['organization', 'location', 'node'].map(function (s) { var l = t.places.filter(function (x) { return x.scope === s; }); return l.length ? '<optgroup label="' + KIND[s] + '">' + opts(l.map(function (x) { return [x.id, x.name]; })) + '</optgroup>' : ''; }).join(''); fields(); };
+      f.conn.onchange = places; f.entity.onchange = fields; f.field.onchange = note; places();
+    }, function (e) { if (document.getElementById('modal-form')) A.closeModal(); A.toast(Api.words(e), true); });
+  }
+  function put(p, body) {
+    Api.post(furl(p.id), body).then(function (r) { took(p.id, r); A.toast('Connected'); A.loadRemote().then(function () { A.render(); }); }, function (e) {
+      if (e.code !== 'differs') { if (!A.showErrors(e)) A.toast(Api.words(e), true); return; }
+      choose(p, 'The field already holds another password.', function (keep) { put(p, Object.assign({}, body, { replace: keep })); });
+    });
+  }
+  function choose(p, words, go) {
+    A.modal({ title: 'Which password stays?', submit: 'Take ' + THEM + '’s', extra: { label: 'Keep Atlas’s', run: function () { go('atlas'); } }, body: '<p>' + words + '</p><p class="note">The one that stays replaces the other on both sides. If ' + THEM + '’s stays, the one in Atlas is kept under Earlier passwords.</p>', onSubmit: function () { go('theirs'); return false; } });
+  }
+  function settleField(p, key, keep) { Api.try(Api.post(furl(p.id) + '/' + encodeURIComponent(key), keep ? { keep: keep } : {}), null).then(function (r) { if (!r) return; took(p.id, r); var l = r.items.filter(function (x) { return x.id === key; })[0]; if (l && l.problem) A.toast(l.problem, true); else { A.toast(keep ? 'Decided' : 'Both are the same now'); if (A.forgetPassword) A.forgetPassword(p.id); A.loadRemote().then(function () { A.render(); }); } }); }
+  var signed0 = A.setSignedIn; A.setSignedIn = function (yes) { if (!yes) kept = {}; return signed0.apply(this, arguments); };
+  window.addEventListener('hashchange', function () { kept = {}; });
+
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
-    var type = el.getAttribute('data-type'), id = el.getAttribute('data-id');
+    var type = el.getAttribute('data-type'), id = el.getAttribute('data-id'), key = el.getAttribute('data-key'), p = !act.indexOf('nf-') && A.find(A.db.passwords, id);
+    if (p) {
+      if (act === 'nf-add') connect(p);
+      if (act === 'nf-retry') settleField(p, key);
+      if (act === 'nf-decide') choose(p, '“' + esc(p.name) + '” was changed in Atlas and in ' + THEM + ', or emptied on one side.', function (keep) { settleField(p, key, keep); });
+      if (act === 'nf-drop') A.confirm('Disconnect the field', 'The password stays in Atlas and in ' + THEM + '. From then on each side keeps its own.', 'Disconnect', function () { Api.try(Api.del(furl(p.id) + '/' + encodeURIComponent(key)), 'Disconnected').then(function (r) { if (r) took(p.id, r); }); });
+      return;
+    }
     if (act === 'docs-decide' || act === 'docs-show') { decide(type, id, act === 'docs-show'); return; }
     if (act === 'docs-retry') { A.toast('Asking ' + THEM + '…'); Api.try(Api.post(url(type, id), {}), null).then(function (r) { if (!r) return; var s = type === 'asset' ? r.doc : r.synced; reload(); if (s && s.problem) A.toast(s.problem, true); else A.toast(THEM + ' has it now'); }); return; }
     return click0 && click0(act, el, e);
