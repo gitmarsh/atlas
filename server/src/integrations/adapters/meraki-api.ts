@@ -38,7 +38,7 @@ export function list(ctx: Meraki, path: string, query: Record<string, string | n
   let next: Record<string, string | number> | null = { perPage: PAGE, ...query };
   return collect(async () => {
     let link: string | null = null;
-    const got = await get(ctx, path, next!, (h) => { link = h.get('link'); }), items = Array.isArray(got) ? got : (got as { items?: unknown } | null)?.items;
+    const got = await get(ctx, path, next!, (h) => { link = h.get('link'); }), one = got as { items?: unknown; networkId?: unknown } | null, items = Array.isArray(got) ? got : one?.networkId ? [got] : one?.items;
     // Not an empty list: that would mark everything as gone.
     if (!Array.isArray(items)) throw new ConnectError('Meraki did not answer with a list');
     next = following(link);
@@ -51,3 +51,8 @@ export async function pool<T>(items: T[], n: number, work: (item: T) => Promise<
   const queue = [...items];
   await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => { for (let x = queue.shift(); x !== undefined; x = queue.shift()) await work(x); }));
 }
+
+/** The pairs of appliances of an organization. The documentation shows a single one where a list is meant, so `list` takes both. */
+export const redundancy = (ctx: Meraki): Promise<Row[]> => list(ctx, `/organizations/${ctx.org}/appliance/devices/redundancy/byNetwork`);
+/** The serial numbers of a pair, the one in charge first. Empty when there is no spare. */
+export const roles = (r: Row): string[] => (r.enabled && r.mode !== 'disabled' ? [...((r.designations ?? []) as Row[])].sort((a, b) => a.priority - b.priority).map((d) => String(d.serial)) : []);
