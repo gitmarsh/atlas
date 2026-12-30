@@ -45,7 +45,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
   /* devices: the asset is there already */
   const forDevices = mode === 'in' ? got.fields.node.filter((f) => isSecret(f.key)) : got.fields.node;
   if (forDevices.length) {
-    const devices = all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'location:%\'', row.id);
+    const devices = all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'%:%\'', row.id);
     tx(db, () => { for (const layout of new Set(devices.map((d) => d.layout_id))) w.layouts.adopt(layout, forDevices); });
     for (const d of devices) {
       const id = `node:${d.external_id}`, l = links.get(id), source = got.devices.get(d.external_id); seen.add(id);

@@ -37,7 +37,7 @@
   /* ---------- on a connection ---------- */
   D.state = function (i) {
     var c = i.config || {}, l = Array.isArray(i.docs) ? i.docs : [], way = { in: 'from ' + THEM, out: 'to ' + THEM, both: 'both ways' };
-    var said = [c.docs && 'Documentation ' + way[c.docs], c.fields && 'Custom fields ' + way[c.fields], c.secrets && i.signedIn && 'With passwords', c.scripts && 'Scripts from ' + THEM].filter(Boolean);
+    var said = [c.docs && 'Documentation ' + way[c.docs], c.fields && 'Custom fields ' + way[c.fields], c.secrets && i.signedIn && 'With passwords', c.scripts && 'Scripts from ' + THEM, c.contacts && 'Contacts from ' + THEM].filter(Boolean);
     if (i.provider !== 'ninjaone' || !said.length && !c.secrets) return '';
     return '<p class="small muted">' + said.join('<br>') + '</p>' + (c.secrets && !i.signedIn ? '<button type="button" class="btn btn--sm" data-act="docs-setup" data-id="' + esc(i.id) + '">' + icon('key', 'icon--sm') + 'Sign in for passwords</button> ' : '') + (l.length ? '<button type="button" class="btn btn--sm" data-act="docs-list" data-id="' + esc(i.id) + '">' + icon('alert', 'icon--sm') + l.length + ' to look at</button>' : '');
   };
@@ -45,7 +45,7 @@
     A.modal({ title: 'Needs a look · ' + i.name, cancel: 'Close', body: '<p style="margin-bottom:12px">These were changed in Atlas and in ' + THEM + ', or ' + THEM + ' did not accept a change.</p><ul class="rows">' + i.docs.map(function (c) {
       return '<li><div>' + icon(c.type === 'asset' ? 'circle' : 'book', 'icon--sm') + '<span class="grow"><a href="' + (c.type === 'asset' ? '#/a/' : '#/kba/') + esc(c.id) + '">' + esc(c.name) + '</a><span class="s">' + esc([c.client || 'Knowledge Base', c.problem].filter(Boolean).join(' · ')) + '</span></span></div></li>'; }).join('') + '</ul>' });
   };
-  /* What a NinjaOne connection syncs besides devices and software. `done(connection, docs changed, fields changed, scripts turned on)`. */
+  /* What a NinjaOne connection syncs besides devices and software. `done(connection, docs changed, fields changed, scripts turned on, contacts turned on)`. */
   D.setup = function (i, done) {
     var c = i.config || {}, fieldsWay = c.fields || (c.customFields ? 'in' : ''), chosen = (c.customFields || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean), list = null, templates = null, writes = true, back = location.origin + '/api/admin/integrations/signin';
     var way = function (name, value, of) { return '<label class="field"><span>Direction</span><select name="' + name + '" aria-label="Direction of the ' + of + '">' + D.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === value ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></label><div id="write-' + name + '" class="banner banner--warn" role="status" hidden>' + icon('alert') + '<div class="grow"><strong>' + THEM + ' does not let this connection write yet</strong><p class="small muted">There, open Administration › Apps › API, edit the app of this connection and add the scope “Management”. Until then, changes made in Atlas cannot get there.</p></div></div>'; };
@@ -57,20 +57,21 @@
         '<p>' + THEM + ' shows passwords only to a person, so you sign in there once.' + (i.webApp ? '' : ' In ' + THEM + ', under Administration › Apps › API, add an app for this:') + '</p>' + (i.webApp ? '' : '<ul class="setup__steps"><li>Platform <strong>Web</strong></li><li>Scopes <strong>Monitoring</strong> and <strong>Management</strong></li><li>Grant types <strong>Authorization Code</strong> and <strong>Refresh Token</strong></li><li>Redirect address <span class="copyable"><span class="mono">' + esc(back) + '</span><button type="button" class="btn btn--ghost btn--icon" data-act="copy" data-text="' + esc(back) + '" aria-label="Copy redirect address">' + icon('copy', 'icon--sm') + '</button></span></li></ul>') +
         '<div class="setup__two">' + '<label class="field"><span>Client ID of that app</span><input type="text" name="webId" autocomplete="off"' + (i.webApp ? ' placeholder="Saved"' : '') + '></label><label class="field"><span>Client secret</span><input type="password" name="webSecret" autocomplete="off"' + (i.webApp ? ' placeholder="Saved"' : '') + '></label></div>') + '</div></section>' +
       '<section class="card setup"><h3>Scripts</h3><label class="check"><input type="checkbox" name="scripts"' + (c.scripts ? ' checked' : '') + '> Bring your own scripts into the library</label><p class="small muted">With their description and variables. ' + THEM + ' does not give the code to other programs, so you paste that in once. Atlas then says when a script has changed there. The built-in scripts of ' + THEM + ' stay out.</p></section>' +
+      '<section class="card setup"><h3>Contacts</h3><label class="check"><input type="checkbox" name="contacts"' + (c.contacts ? ' checked' : '') + '> Bring contacts in as people</label><p class="small muted">' + W('With their title, email address and phone number. Somebody the client already has with the same email address is filled in, not added again. The same name alone does not count, so a person without an email address there may appear twice.') + '</p></section>' +
       '<p class="note">Nothing is ever deleted in ' + THEM + ', only archived.</p>',
       onSubmit: function (v) {
         var names = list ? list.filter(function (f, n) { return v['cf' + n]; }).map(function (f) { return f.name; }).join(', ') : c.customFields || '';
         if (v.fields && !names) { A.toast(list ? 'Choose at least one custom field, or turn them off' : 'The custom fields could not be read, so none can be chosen yet', true); return false; }
-        var conf = Object.assign({}, c, { docs: v.docs, fields: v.fields, customFields: v.fields ? names : '', secrets: !!v.secrets, scripts: !!v.scripts }), skipped = (c.docsSkip || []).join();
+        var conf = Object.assign({}, c, { docs: v.docs, fields: v.fields, customFields: v.fields ? names : '', secrets: !!v.secrets, scripts: !!v.scripts, contacts: !!v.contacts }), skipped = (c.docsSkip || []).join();
         if (templates) conf.docsSkip = templates.filter(function (t, n) { return !v['dt' + n]; }).map(function (t) { return t.id; });
         if (!(conf.docsSkip || []).length) delete conf.docsSkip;
-        ['docs', 'fields', 'customFields', 'secrets', 'scripts'].forEach(function (k) { if (!conf[k]) delete conf[k]; }); if (!conf.docs || conf.docs === 'in') delete conf.docsNew;
+        ['docs', 'fields', 'customFields', 'secrets', 'scripts', 'contacts'].forEach(function (k) { if (!conf[k]) delete conf[k]; }); if (!conf.docs || conf.docs === 'in') delete conf.docsNew;
         var sign = conf.secrets && !i.signedIn, id = (v.webId || '').trim(), key = (v.webSecret || '').trim(), U = '/api/admin/integrations/' + encodeURIComponent(i.id);
         if (sign && !i.webApp && (!id || !key)) { A.toast('Enter the client ID and secret of the Web app, or leave passwords out', true); return false; }
         Api.try(Api.put(U, { config: conf }), sign ? null : 'Saved ' + i.name).then(function (r) {
           if (!r) return;
           if (sign) return Api.try(Api.put(U + '/signin', { address: location.origin, clientId: id || undefined, clientSecret: key || undefined }), null).then(function (s) { if (s) { A.closeModal(); location.href = s.url; } });
-          A.closeModal(); done(r, !!conf.docs && (conf.docs !== (c.docs || '') || (conf.docsSkip || []).join() !== skipped), !!conf.fields && (conf.fields !== c.fields || conf.customFields !== c.customFields || !!conf.secrets !== !!c.secrets), !!conf.scripts && !c.scripts);
+          A.closeModal(); done(r, !!conf.docs && (conf.docs !== (c.docs || '') || (conf.docsSkip || []).join() !== skipped), !!conf.fields && (conf.fields !== c.fields || conf.customFields !== c.customFields || !!conf.secrets !== !!c.secrets), !!conf.scripts && !c.scripts, !!conf.contacts && !c.contacts);
         });
         return false;
       } });

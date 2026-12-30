@@ -40,10 +40,10 @@ beforeEach(async () => {
     if (entity) { const key = path.startsWith('/v2/device') ? `NODE:${entity[1]}` : entity[2] ? `LOCATION:${entity[2]}` : `ORGANIZATION:${entity[1]}`; if (method === 'PATCH') { values[key] = Object.fromEntries(Object.entries({ ...values[key], ...body }).filter(([, v]) => v !== null)); return json(null, 204); } return json(shown(values[key] ?? {})); }
     switch (`${method} ${path}`) {
       case 'GET /v2/organizations': return json(url.searchParams.get('after') ? [] : [{ id: 10, name: 'ExampleCo' }, { id: 20, name: 'Globex' }]);
-      case 'GET /v2/locations': return json([{ id: 100, name: 'HQ', organizationId: home[100] }, { id: 200, name: 'Elsewhere', organizationId: home[200] }]);
+      case 'GET /v2/locations': return json(url.searchParams.get('after') ? [] : [{ id: 100, name: 'HQ', organizationId: home[100] }, { id: 200, name: 'Elsewhere', organizationId: home[200] }]);
       case 'GET /v2/devices': return json(url.searchParams.get('after') ? [] : [1, 2].map((n) => ({ id: n, organizationId: home[n] })));
       case 'GET /v2/device/1': case 'GET /v2/device/2': return json({ id: Number(path.slice(11)), organizationId: home[path.slice(11)] });
-      case 'GET /v2/devices-detailed': return json([{ id: 1, organizationId: home[1], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-1', system: { serialNumber: 'SN-12345' } }, { id: 2, organizationId: home[2], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-2', system: { serialNumber: 'SN-67890' } }]);
+      case 'GET /v2/devices-detailed': return json(url.searchParams.get('after') ? [] : [{ id: 1, organizationId: home[1], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-1', system: { serialNumber: 'SN-12345' } }, { id: 2, organizationId: home[2], nodeClass: 'WINDOWS_WORKSTATION', approvalStatus: 'APPROVED', displayName: 'PC-2', system: { serialNumber: 'SN-67890' } }]);
       case 'GET /v2/queries/antivirus-status': case 'GET /v2/queries/software': return json({ results: [] });
       case 'GET /v2/device-custom-fields': return json(url.searchParams.get('scopes') === 'all' ? defs : defs.filter((d) => d.definitionScope.includes('NODE')));
       case 'GET /v2/queries/custom-fields': return json({ results: Object.entries(values).filter(([k]) => k.startsWith('NODE:')).map(([k, f]) => ({ deviceId: Number(k.slice(5)), fields: shown(f) })) });
