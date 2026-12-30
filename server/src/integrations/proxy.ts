@@ -52,12 +52,28 @@ async function connect(proxy: URL, host: string, port: number, signal: AbortSign
   }
 }
 
+/** Meraki sends its clients on to another of its hosts and expects them to show the key there too. These are all it has. */
+const MERAKI = /(^|\.)(meraki\.(com|ca|cn|in)|gov-meraki\.com)$/;
+const ofMeraki = (u: URL) => u.protocol === 'https:' && u.port === '' && MERAKI.test(u.hostname);
+/** May the key follow a redirect? As with fetch(), only within one origin, or between Meraki's own hosts. */
+export const keepsKey = (from: URL, to: URL) => from.origin === to.origin || ofMeraki(from) && ofMeraki(to);
+
 /** fetch() for integrations: the same answer, through the proxy where one is set for the host. */
 export async function send(target: URL, req: Request, redirects = REDIRECTS): Promise<Response> {
   const proxy = proxyFor(target);
-  if (!proxy) return fetch(target, req);
+  // fetch() follows redirects itself, but would leave the key behind.
+  const res = proxy ? await through(proxy, target, req) : await fetch(target, req.method === 'GET' && ofMeraki(target) ? { ...req, redirect: 'manual' } : req);
+  const next = res.headers.get('location');
+  if (!next || req.method !== 'GET' || ![301, 302, 303, 307, 308].includes(res.status)) return res;
+  if (!redirects) throw new Error('too many redirects');
+  const to = new URL(next, target), headers = { ...req.headers };
+  if (!keepsKey(target, to)) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'authorization') delete headers[k];
+  return send(to, { ...req, headers }, redirects - 1);
+}
+
+async function through(proxy: URL, target: URL, req: Request): Promise<Response> {
   const secure = target.protocol === 'https:', host = target.hostname, socket = await connect(proxy, host, Number(target.port || (secure ? 443 : 80)), req.signal);
-  const res = await new Promise<Response>((resolve, reject) => {
+  return new Promise<Response>((resolve, reject) => {
     const out = (secure ? https : http).request(target, {
       method: req.method, signal: req.signal, headers: { Host: target.host, 'User-Agent': 'Atlas', ...req.headers, ...(req.body === undefined ? {} : { 'Content-Length': String(Buffer.byteLength(req.body)) }) },
       createConnection: () => (secure ? tls.connect({ socket, servername: host }) : socket),
@@ -72,11 +88,4 @@ export async function send(target: URL, req: Request, redirects = REDIRECTS): Pr
     });
     out.on('error', reject).end(req.body);
   });
-  const next = res.headers.get('location');
-  if (!next || req.method !== 'GET' || ![301, 302, 303, 307, 308].includes(res.status)) return res;
-  if (!redirects) throw new Error('too many redirects');
-  const to = new URL(next, target), headers = { ...req.headers };
-  // As fetch() does it: a key goes to no other host.
-  if (to.origin !== target.origin) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'authorization') delete headers[k];
-  return send(to, { ...req, headers }, redirects - 1);
 }

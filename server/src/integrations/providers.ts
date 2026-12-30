@@ -61,12 +61,12 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'meraki', name: 'Meraki', category: 'networking',
-    blurb: 'Document firewalls, switches, access points and cameras, the date the license ends, and every network and VLAN with its gateway, DHCP and reserved addresses.',
+    blurb: 'Document firewalls, switches, access points, cameras and sensors with their set-up, end of support and licenses, and every network and VLAN with its gateway, DHCP and reserved addresses.',
     baseUrl: 'https://api.meraki.com/api/v1',
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Dashboard API key', secret: true }] },
-    syncs: [{ key: 'assets', label: 'Devices and license', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Networks and VLANs', kinds: [], mapsTo: ['network'] }],
+    syncs: [{ key: 'assets', label: 'Devices, set-up and licenses', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Networks and VLANs', kinds: [], mapsTo: ['network'] }],
     layoutId: 'network-devices',
-    docs: 'https://developer.cisco.com/meraki/api-v1/!',
+    docs: 'https://developer.cisco.com/meraki/api-v1/',
   },
   {
     code: 'cipp', name: 'CIPP', category: 'identity',

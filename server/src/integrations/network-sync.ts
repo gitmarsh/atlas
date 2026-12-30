@@ -14,7 +14,7 @@ import { sources } from './sources.js';
 import { ConnectError } from './types.js';
 
 export interface NetDetails { from: string; site: string; url: string; gateway: string; dhcp: string; dns: string; reserved: string[] }
-export interface NetAddress { address: string; name: string; status: 'Active' | 'Reserved'; mac: string; /** The asset the same connection made of it. */ device?: string }
+export interface NetAddress { address: string; name: string; status: 'Active' | 'Reserved'; mac: string; /** The asset the same connection made of it; null when it is not known this time, which leaves what is there. */ device?: string | null }
 export interface Net { /** Starts with "<site id>:". */ id: string; sourceId: string; name: string; cidr: string; vlan?: { tag: number; name: string }; details: NetDetails; /** The first one counts when two have the same address. */ addresses: NetAddress[] }
 
 export type Fields = Record<string, string>;
@@ -138,7 +138,7 @@ export function syncNetworks(db: DB, integration: IntegrationRow, provider: stri
           run(db, 'INSERT INTO ip_addresses (id, network_id, address, number, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', at.id, row.id, ipAddress(number), number, now, now);
           was.made = '1';
         }
-        const to = changes({ name: at.name, status: at.status, mac: at.mac, asset_id: at.asset_id ?? '' }, { name: a.name, status: a.status, mac: a.mac, asset_id: assetOf(n.client, a) }, was);
+        const to = changes({ name: at.name, status: at.status, mac: at.mac, asset_id: at.asset_id ?? '' }, { name: a.name, status: a.status, mac: a.mac, ...(a.device === null ? {} : { asset_id: assetOf(n.client, a) }) }, was);
         if (Object.keys(to).length) update(db, 'ip_addresses', at.id, to);
         save(key, n.sourceId, 'address', at.id, was);
       }

@@ -1,11 +1,12 @@
 /* Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure as assets. The answers have the shapes of the providers' own API
    descriptions. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PACE } from '../integrations/adapters/meraki-api.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
 let t: TestApp;
-beforeEach(async () => { t = await makeTestApp(); });
+beforeEach(async () => { PACE.perSecond = 1e6; t = await makeTestApp(); });
 afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
 const DAY = 86400e3, ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 const call = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => (await t.asAdmin({ method, url, ...(payload ? { payload } : {}) })).json();

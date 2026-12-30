@@ -1,5 +1,6 @@
 /* Networks, VLANs and addresses out of Meraki. The answers have the shapes of the Dashboard API v1. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PACE } from '../integrations/adapters/meraki-api.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -16,6 +17,7 @@ const vlan = (n: number, name: string, more: Rec = {}) => ({ id: n, networkId: '
 const notOn = (what = 'VLANs are not enabled for this network') => refused(400, what);
 
 beforeEach(async () => {
+  Object.assign(PACE, { perSecond: 1e6 });
   t = await makeTestApp(); t.db.prepare('DELETE FROM networks').run();
   routes = {
     [O]: [{ id: 'o1', name: 'ExampleCo' }, { id: 'o2', name: 'Globex' }],
@@ -27,12 +29,12 @@ beforeEach(async () => {
       vlan(10, 'Data', { fixedIpAssignments: { '00:11:22:33:44:55': { ip: '10.0.10.50', name: 'Printer' } }, reservedIpRanges: [{ start: '10.0.10.1', end: '10.0.10.49', comment: 'Servers' }] }),
       vlan(20, 'Voice', { dhcpHandling: 'Relay DHCP to another server', dhcpRelayServerIps: ['10.0.10.5'], dnsNameservers: '1.1.1.1\n9.9.9.9' })],
     [`${N}/N1/appliance/staticRoutes`]: [{ id: 'r1', name: 'Plant', subnet: '10.8.0.0/24', gatewayIp: '10.0.10.9', enabled: true }, { id: 'r2', name: 'Everything', subnet: '10.0.0.0/8', gatewayIp: '10.0.10.9', enabled: true }, { id: 'r3', name: 'Off', subnet: '10.9.0.0/24', gatewayIp: '10.0.10.9', enabled: false }],
-    [`${N}/N2/appliance/vlans`]: notOn(), [`${N}/N2/appliance/singleLan`]: { subnet: '192.168.5.0/24', applianceIp: '192.168.5.1', dhcpHandling: 'Do not respond to DHCP requests' }, [`${N}/N2/appliance/staticRoutes`]: notOn('Unsupported'),
+    [`${N}/N2/appliance/vlans`]: notOn(), [`${N}/N2/appliance/singleLan`]: { subnet: '192.168.5.0/24', applianceIp: '192.168.5.1', mandatoryDhcp: { enabled: false } }, [`${N}/N2/appliance/staticRoutes`]: notOn('Unsupported'),
   };
   vi.stubGlobal('fetch', async (u: URL | string) => { const a = routes[new URL(String(u)).pathname]; return a instanceof Response ? a.clone() : new Response(JSON.stringify(a ?? { errors: ['no such page'] }), { status: a === undefined ? 404 : 200 }); });
   id = (await call('POST', '/api/admin/integrations', { provider: 'meraki', name: 'Meraki', credentials: { apiKey: 'k' }, schedule: 'manual' })).id;
 });
-afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
+afterEach(async () => { vi.unstubAllGlobals(); Object.assign(PACE, { perSecond: 5 }); await t.close(); });
 const start = async () => { await sync(); await map('exampleco'); return sync(); };
 
 it('fills networks and VLANs of mapped clients, and only those', async () => {
@@ -54,8 +56,8 @@ it('puts the site in front when a client has several, and shares a VLAN number b
 });
 
 it('takes the single LAN of a site without VLANs, and nothing from one in passthrough mode', async () => {
-  await map('exampleco'); await start(); expect(await net('192.168.5.0/24')).toMatchObject({ name: 'Globex: LAN', vlan: '', details: { gateway: '192.168.5.1', dhcp: 'Not from Meraki' } });
-  routes[`${N}/N2/appliance/singleLan`] = notOn('Single LAN is not available for networks in passthrough mode');
+  await map('exampleco'); await start(); expect(await net('192.168.5.0/24')).toMatchObject({ name: 'Globex: LAN', vlan: '', details: { gateway: '192.168.5.1', dhcp: 'Unknown, Meraki does not tell' } });
+  routes[`${N}/N2/appliance/settings`] = { deploymentMode: 'passthrough' }; routes[`${N}/N2/appliance/vpn/siteToSiteVpn`] = { mode: 'none', hubs: [], subnets: [] };
   expect(await sync()).toMatchObject({ status: 'ok', note: expect.stringContaining('1 no longer in Meraki') });
 });
 

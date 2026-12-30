@@ -9,6 +9,8 @@ export interface FetchOptions {
   body?: unknown;
   form?: Record<string, string>;
   timeoutMs?: number;
+  /** Gets the headers of a good answer, for lists whose next page is named there. */
+  onHeaders?: (headers: Headers) => void;
 }
 
 const ATTEMPTS = 4;
@@ -52,6 +54,7 @@ export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<u
   let parsed: unknown = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
   if (!res!.ok) throw new ConnectError(describe(res!.status, parsed), res!.status);
+  opts.onHeaders?.(res!.headers);
   return parsed;
 }
 
