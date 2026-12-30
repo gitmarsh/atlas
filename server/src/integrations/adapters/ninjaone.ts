@@ -134,7 +134,7 @@ async function syncSoftware(db: DB, row: IntegrationRow) {
   const mine = new Map(links.map((l) => [l.id, l.company])), found: PulledObject[] = [];
   for (const f of filtersFor([...new Set(links.map((l) => l.source))])) for (const o of await software(contextFor(row), f)) found.push(o);
   const kept = found.filter((o) => mine.has(String(o.data.deviceId))).map((o) => ({ ...o, companyId: mine.get(String(o.data.deviceId))! }));
-  return { fetched: found.length, upserted: storeObjects(db, row.id, 'software', kept), note: mine.size ? null : 'no device belongs to a client yet' };
+  return { fetched: found.length, upserted: await storeObjects(db, row.id, 'software', kept), note: mine.size ? null : 'no device belongs to a client yet' };
 }
 
 const ninja: Adapter = {

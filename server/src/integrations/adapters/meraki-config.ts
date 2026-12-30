@@ -71,7 +71,7 @@ function portLines(ports: Row[]): string[] {
 /** What the organization knows about one device. `perDevice`: each device has a license of its own. */
 export function deviceFacts(d: Row, org: Org, perDevice: boolean): Facts {
   const out: Facts = [], serial = String(d.serial), i = org.inventory?.get(serial), date: More = { type: 'date' }, ends: More = { ...date, expiry: true };
-  if (i) out.push(tell(LIFE, 'End of Sale', dateOf(i.eox?.endOfSaleAt), ends), tell(LIFE, 'End of Support', dateOf(i.eox?.endOfSupportAt), ends), fact(LIFE, 'Claimed in Meraki', dateOf(i.claimedAt), date), fact(LIFE, 'Order Number', text(i.orderNumber)),
+  if (i) out.push(tell(LIFE, 'End of Sale', dateOf(i.eox?.endOfSaleAt), date), tell(LIFE, 'End of Support', dateOf(i.eox?.endOfSupportAt), ends), fact(LIFE, 'Claimed in Meraki', dateOf(i.claimedAt), date), fact(LIFE, 'Order Number', text(i.orderNumber)),
     // With one date for the whole organization the license has a record of its own, and every device would only repeat it.
     ...(perDevice ? [tell(LIFE, 'License Expiration', dateOf(i.licenseExpirationDate), ends)] : []),
     fact('Hardware', 'Catalyst Serial Number', text(listed(i.details)?.find((x) => /^catalyst serial$/i.test(text(x.name)))?.value)));

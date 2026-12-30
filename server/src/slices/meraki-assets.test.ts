@@ -87,7 +87,7 @@ it('says when hardware ends, and which devices nobody uses', async () => {
   expect(sw).toMatchObject({ 'End of Sale': '2026-07-29', 'End of Support': '2031-07-29', 'Claimed in Meraki': '2020-02-11', 'Catalyst Serial Number': 'FOC2234432B' });
   expect(await asset('FW-1')).toMatchObject({ 'Order Number': '4C1234567' }); expect(await asset('FW-1')).not.toHaveProperty('End of Support');
   const ends = (await call('GET', '/api/workspace')).expirations as Rec[];
-  expect(ends).toContainEqual({ asset: sw.id, type: 'End of Support', date: '2031-07-29' }); expect(ends).toContainEqual({ asset: sw.id, type: 'End of Sale', date: '2026-07-29' });
+  expect(ends).toContainEqual({ asset: sw.id, type: 'End of Support', date: '2031-07-29' }); expect(ends.some((e) => e.type === 'End of Sale')).toBe(false); // nothing to do about that one
   expect(await asset('Cisco Meraki ExampleCo')).toMatchObject({ layout: 'cloud-accounts', 'Unused devices': 'MR34 (QZ)' });
   // Meraki takes the date back.
   routes[`${O}/inventory/devices`][1].eox = null; await sync(); expect(await asset('SW-1')).not.toHaveProperty('End of Support');

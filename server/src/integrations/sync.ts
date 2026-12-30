@@ -68,7 +68,7 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
     else {
       const objects = await adapter.pull({ ...contextFor(row), only: key }, key);
       fetched = objects.length;
-      upserted = storeObjects(db, row.id, key, objects);
+      upserted = await storeObjects(db, row.id, key, objects);
     }
   } catch (e) {
     status = 'error';
