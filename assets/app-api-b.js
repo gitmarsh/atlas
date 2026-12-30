@@ -139,7 +139,7 @@
   function same(x, type, id) { return x.type === type && x.id === id; }
   function relAdd(type, id) {
     var db = A.db, me = A.info(type, id), have = db.relations.map(function (r) { return same(r.a, type, id) ? r.b : same(r.b, type, id) ? r.a : null; }).filter(Boolean);
-    A.pickRecord({ title: 'Link to ' + (me ? me.name : 'this record'), submit: 'Link', note: 'The link shows on both records.', types: ['company', 'asset', 'password', 'article', 'process', 'website', 'network', 'rack', 'script'], company: type === 'company' ? id : me && me.rec.company,
+    A.pickRecord({ title: 'Link to ' + (me ? me.name : 'this record'), submit: 'Link', note: 'The link shows on both records.', types: ['company', 'asset', 'password', 'article', 'process', 'website', 'network', 'rack', 'script', 'ai'], company: type === 'company' ? id : me && me.rec.company,
       skip: function (t, x) { return same({ type: t, id: x }, type, id) || have.some(function (h) { return same(h, t, x); }); },
       done: function (b) {
         Api.try(Api.post('/api/relations', { a: { type: type, id: id }, b: b }), 'Linked').then(function (r) {

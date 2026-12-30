@@ -19,6 +19,7 @@
     if (p[0] === 'a' && p[1]) return { type: 'asset', id: p[1] };
     if (p[0] === 'passwords' && p[1]) return { type: 'password', id: p[1] };
     if (p[0] === 'scripts' && p[1]) return { type: 'script', id: p[1] };
+    if (p[0] === 'ai' && p[1] && A.find(A.db.ai || [], p[1])) return { type: 'ai', id: p[1] };
     if (p[0] === 'kba' && p[1]) return { type: 'article', id: p[1] };
     if (p[0] === 'c' && p[1] && !p[2]) return { type: 'company', id: p[1] };
     return null;
@@ -39,6 +40,7 @@
       case 'websites': return V.website(p[1]);
       case 'networks': return V.network(p[1]);
       case 'scripts': return A.remote ? V.script(p[1]) : V.dashboard();
+      case 'ai': return A.remote ? V.ai(p[1]) : V.dashboard();
       case 'kba': return p[1] ? V.article(p[1]) : V.kb();
       case 'global': return V.global(p[1], p[2]);
       case 'vault': return V.vault();
@@ -245,6 +247,7 @@
     if (i.type === 'password') return '#/c/' + i.rec.company + '/passwords';
     if (i.type === 'article') return i.rec.company ? '#/c/' + i.rec.company + '/kb' : '#/kba';
     if (i.type === 'script') return i.rec.company ? '#/c/' + i.rec.company + '/scripts' : '#/global/scripts';
+    if (i.type === 'ai') return i.rec.company ? '#/c/' + i.rec.company + '/ai' : '#/ai/' + A.aiKind(i.rec).toLowerCase() + 's';
     return '#/dashboard';
   }
   function deleteRecord(type, id) {

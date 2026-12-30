@@ -4,9 +4,9 @@
   'use strict';
   var A = window.App, V = A.views, UI = A.ui, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
   function reload() { return A.loadRemote().then(function () { A.render(); }); }
-  var KIND = { company: 'Client', asset: 'Asset', password: 'Password', article: 'Article', process: 'Process', website: 'Website', network: 'Network', rack: 'Rack', script: 'Script' };
-  var HREF = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/' };
-  var COLL = { asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', company: 'companies' };
+  var KIND = { company: 'Client', asset: 'Asset', password: 'Password', article: 'Article', process: 'Process', website: 'Website', network: 'Network', rack: 'Rack', script: 'Script', ai: 'AI asset' };
+  var HREF = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/', ai: '#/ai/' };
+  var COLL = { asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai', company: 'companies' };
   function rec(type, id) { return A.find(A.db[COLL[type]] || [], id); }
   function select(label, name, cur, list) { return A.field(label, name, cur, { type: 'select', options: list }); }
   function people(none) { return [['', none]].concat(A.db.people.map(function (p) { return [p.id, p.name]; })); }
@@ -56,6 +56,7 @@
     var r = rec(type, id); if (!r) return;
     var list = A.db.companies.filter(function (c) { return !c.archived && c.id !== r.company; }).map(function (c) { return [c.id, c.name]; });
     if (type === 'article' && r.company) list.unshift(['', W('Knowledge Base (every client)')]);
+    if (type === 'ai' && r.company) list.unshift(['', W('The AI library (every client)')]);
     if (type === 'script' && r.company) list.unshift(['', W('The script library (every client)')]);
     var says = { asset: 'Its passwords, addresses and rack place stay with the old client and no longer point to it.', network: 'Its subnets and addresses go along.', password: 'It loses its link to an asset.' }[type];
     if (!list.length) { A.toast(W('There is no other client')); return; }

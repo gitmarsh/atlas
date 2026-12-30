@@ -39,7 +39,7 @@
   function notFound(what) { return { nav: '', title: 'Not found', html: '<div class="page"><div class="card"><div class="empty"><h2>' + esc(what) + ' not found</h2><p>' + link('#/dashboard', 'Back to the dashboard') + '</p></div></div></div>' }; }
 
   /* ================= header ================= */
-  var NAV = [['c', 'Clients', '#/c', 'store'], ['global', 'Global', '#/global', 'globe'], ['kba', 'Knowledge Base', '#/kba', 'book'], ['vault', 'My Vault', '#/vault', 'lock'], ['admin', 'Admin', '#/admin', 'gear']];
+  var NAV = [['c', 'Clients', '#/c', 'store'], ['global', 'Global', '#/global', 'globe'], ['kba', 'Knowledge Base', '#/kba', 'book'], ['ai', 'AI', '#/ai', 'sparkle'], ['vault', 'My Vault', '#/vault', 'lock'], ['admin', 'Admin', '#/admin', 'gear']];
   function recordItems(refs, emptyText) {
     var items = refs.map(function (r) { return A.info(r.type, r.id); }).filter(Boolean);
     if (!items.length) return '<p class="menu__empty">' + esc(emptyText) + '</p>';
@@ -54,7 +54,7 @@
   function expiringSoon() { return A.db.expirations.filter(function (e) { return expOf(e) && A.daysUntil(e.date) <= 30; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }); }
   V.header = function (nav) {
     var db = A.db, s = UI.search, sc = A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0] || A.SCOPES[0];
-    var navLinks = function () { return NAV.filter(function (n) { return (n[0] !== 'admin' || A.isAdmin()) && !off(n[0]); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(W(n[1])) + '</a>'; }).join(''); };
+    var navLinks = function () { return NAV.filter(function (n) { return (n[0] !== 'admin' || A.isAdmin()) && (n[0] !== 'ai' || A.remote) && !off(n[0]); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(W(n[1])) + '</a>'; }).join(''); };
     var dark = db.prefs.theme === 'dark';
     var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? '<a class="menu__item" href="' + expHref(e) + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type) + ' · ' + A.daysHtml(e.date) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
@@ -233,8 +233,9 @@
       { key: 'racks', name: 'Racks', icon: 'rack', href: base + '/racks', count: n(db.racks) },
       { key: 'websites', name: 'Websites', icon: 'globe', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
       { key: 'scripts', name: 'Scripts', icon: 'code', href: base + '/scripts', count: n(db.scripts || []), quick: 'data-act="scr-new" data-company="' + cid + '"' },
+      { key: 'ai', name: 'AI', icon: 'sparkle', href: base + '/ai', count: n(db.ai || []) },
       { key: 'expirations', name: 'Expirations', icon: 'calendar', href: base + '/expirations' }
-    ].filter(function (x) { return !off(x.key) && (A.remote || x.key !== 'scripts'); });
+    ].filter(function (x) { return !off(x.key) && (A.remote || (x.key !== 'scripts' && x.key !== 'ai')); });
     var used = {}, hidden = 0; db.assets.forEach(function (a) { if (a.company === cid) used[a.layout] = (used[a.layout] || 0) + 1; });
     var item = function (o) { o.current = o.key === cur; return sideItem(o); };
     var groups = A.layoutGroups().map(function (gr) {
@@ -264,10 +265,10 @@
   var NOT_BUILT = { 'password-folders': 1, 'external-apps': 1, bridge: 1, license: 1 };
   function built(items) { return items.filter(function (x) { return A.remote ? !NOT_BUILT[x[0]] : x[0] !== 'portal'; }); }
   var ADMIN = [
-    ['Basic Setup', [['general', 'General Settings', 'gear', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'lock', 'Enhance the security of the workspace'], ['design', 'Design', 'palette', 'Customize the design'], ['users', 'Users', 'user', 'Invite and manage your users'], ['groups', 'Groups', 'users', 'Add security groups for easy user management'], ['labels', 'Labels', 'tag', 'Create custom labels to better organize records'], ['lists', 'Lists', 'menu', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'alert', 'Set up alerts when events occur'], ['flags', 'Flags', 'flag', 'Create flags for documentation review'], ['workflows', 'Workflows', 'sync', 'Set up automatic workflows when events occur']]],
-    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'check', 'Create reusable global templates for processes'], ['ipam', 'Networks', 'network', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'rack', 'Manage rack storage roles'], ['portal', 'Client Portal', 'eye', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'grid', 'Categorize your documentation']]],
-    ['Apps & Services', [['integrations', 'Integrations', 'plug', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'sparkle', 'Configure the assistant with your preferred AI provider']]],
-    ['Account Administration', [['import', 'Import Data', 'upload', 'Get data in'], ['export', 'Export Data', 'download', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'key', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'eye', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'mail', 'Manage your mailer settings']]]
+    ['Basic Setup', [['general', 'General Settings', 'adm:general-settings', 'Configure instance defaults and turn core features on/off'], ['security', 'Security', 'adm:security', 'Enhance the security of the workspace'], ['design', 'Design', 'adm:design', 'Customize the design'], ['users', 'Users', 'adm:users', 'Invite and manage your users'], ['groups', 'Groups', 'adm:groups', 'Add security groups for easy user management'], ['labels', 'Labels', 'adm:labels', 'Create custom labels to better organize records'], ['lists', 'Lists', 'adm:lists', 'Create useful lists for documentation'], ['alerts', 'Alerts', 'adm:alerts', 'Set up alerts when events occur'], ['flags', 'Flags', 'adm:flags', 'Create flags for documentation review'], ['workflows', 'Workflows', 'adm:workflows', 'Set up automatic workflows when events occur']]],
+    ['Core', [['password-folders', 'Password Folders', 'folder', 'Organize and secure your passwords'], ['process-templates', 'Process Templates', 'adm:process-templates', 'Create reusable global templates for processes'], ['ipam', 'Networks', 'adm:networks', 'The statuses and roles that networks and addresses can have (IPAM)'], ['racks', 'Racks', 'adm:racks', 'Manage rack storage roles'], ['portal', 'Client Portal', 'adm:client-portal', 'Choose what your clients see of their documentation'], ['asset-layouts', 'Asset Layouts', 'adm:asset-layouts', 'Categorize your documentation']]],
+    ['Apps & Services', [['integrations', 'Integrations', 'adm:integrations', 'Integrate with other tools and services'], ['external-apps', 'External Apps', 'external', 'Configure external app access'], ['bridge', 'Bridge', 'network', 'Connect instances together'], ['ai', 'AI', 'adm:ai', 'Configure the assistant with your preferred AI provider']]],
+    ['Account Administration', [['import', 'Import Data', 'adm:import-data', 'Get data in'], ['export', 'Export Data', 'adm:export-data', 'Get data out in the format of your choice'], ['api-keys', 'API Keys', 'adm:api-keys', 'Extend with a simple REST API'], ['activity-logs', 'Activity Logs', 'adm:activity-logs', 'View activity across the workspace'], ['license', 'License Key', 'key', 'Enter the license key'], ['email', 'Email Setup', 'adm:email-setup', 'Manage your mailer settings']]]
   ];
   function adminSidebar(cur) {
     return '<aside class="sidebar" aria-label="Admin navigation"><nav>' + ADMIN.map(function (g, i) {
@@ -374,6 +375,7 @@
 
   /* ---------- list pages (shared by the client workspace and Global) ---------- */
   function listHead(crumbList, ic, title, desc, buttons) {
+    if (crumbList[0][1] === '#/admin') ADMIN.forEach(function (g) { g[1].forEach(function (x) { if (x[1] === title) ic = x[2]; }); });
     return crumbs(crumbList) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon(ic) + '</span><h1>' + esc(title) + '</h1></div><div class="btn-group">' + (buttons || '') + '</div></div>' +
       (desc ? '<p class="page-desc">' + esc(desc) + '</p>' : '');
   }
@@ -502,6 +504,7 @@
         : listHead(base.concat([[title]]), 'rack', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
     else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'globe', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
     else if (key === 'scripts' && A.remote) { title = 'Scripts'; main = A.scriptsOf(c); }
+    else if (key === 'ai' && A.remote) { title = 'AI'; main = A.aiOf(c); }
     else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');
@@ -704,5 +707,5 @@
   };
 
   /* helpers shared with app-more.js */
-  A.h = { globalSidebar: globalSidebar, link: link, crumbs: crumbs, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, clientSidebar: clientSidebar, adminSidebar: adminSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
+  A.h = { flagCol: flagCol, labelFilter: labelFilter, globalSidebar: globalSidebar, link: link, crumbs: crumbs, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, adminSidebar: adminSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
 })();

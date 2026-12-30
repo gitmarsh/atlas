@@ -11,8 +11,8 @@ const ws = async () => (await get(t, '/api/workspace')).json() as Rec;
 const MINE = '/api/companies/exampleco/scripts';
 
 it('keeps a library and the scripts of each client', async () => {
-  const lib = await make({ folder: 'Reports' }), own = await make({ name: 'Map drives', language: 'bash', body: 'mount -a' }, MINE);
-  expect(lib).toMatchObject({ company: '', language: 'powershell', folder: 'Reports', versions: 0, secrets: [], updatedBy: 'Marshall Hearn' });
+  const lib = await make({ category: 'Reports' }), own = await make({ name: 'Map drives', language: 'bash', body: 'mount -a' }, MINE);
+  expect(lib).toMatchObject({ company: '', language: 'powershell', category: 'Reports', versions: 0, secrets: [], updatedBy: 'Marshall Hearn' });
   expect((await get(t, '/api/scripts')).json().items.map((s: Rec) => s.name)).toEqual(['Disk space']);
   expect((await get(t, MINE)).json().items.map((s: Rec) => s.id)).toEqual([own.id]);
   expect((await get(t, '/api/global/scripts')).json().items).toHaveLength(2);
@@ -90,7 +90,7 @@ it('asks the assistant with the script, and never with its secrets', async () =>
   expect(r).toEqual({ text: 'It now reports free space.\n\n\n\nTake the password out.', code: '$Password = "Sup3r-S3cret"\nGet-Volume | Sort-Object SizeRemaining', sources: [], hidden: 1 });
   expect(JSON.stringify(sent)).not.toContain('Sup3r');
   expect(sent[0]!.system).toMatch(/PowerShell script in Atlas/); expect(sent[0]!.system).toContain('belongs to the client ExampleCo');
-  expect(sent[0]!.messages.at(-1).content).toMatch(/<script>\n\$Password = "HIDDEN_SECRET_1"[\s\S]*<selection>\nGet-Volume\n<\/selection>[\s\S]*Request: Sort it\. The password is HIDDEN_SECRET_1/);
+  expect(sent[0]!.messages.at(-1).content).toMatch(/<current>\n\$Password = "HIDDEN_SECRET_1"[\s\S]*<selection>\nGet-Volume\n<\/selection>[\s\S]*Request: Sort it\. The password is HIDDEN_SECRET_1/);
   await ask({ companyId: null, language: 'bash', body: '' });
   expect(sent[1]!.system).toContain('has to work for every client'); expect(sent[1]!.messages.at(-1).content).toContain('is empty');
   expect((await ask({ body: 'x'.repeat(130_000) })).statusCode).toBe(400);

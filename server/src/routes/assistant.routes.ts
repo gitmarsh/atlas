@@ -1,10 +1,14 @@
 /* The assistant (Admin > AI, #/assistant) and the MCP server for assistants outside Atlas. */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { aiParams, type AiRow } from '../ai/kinds.js';
 import type { RequestContext } from '../app.js';
 import { ask } from '../assistant/ask.js';
 import { aiSettings, DEFAULT_MODEL, type AiSettings } from '../assistant/chat.js';
 import { Lookup, TOOLS } from '../assistant/tools.js';
+import { all } from '../db.js';
+import { insertValues } from '../lib/insert.js';
+import { Mask } from '../lib/script-secrets.js';
 import { ApiError, parse } from '../http.js';
 import { saveSettings } from '../identity/shared.js';
 import { requireAdmin } from '../lib/record-lookup.js';
@@ -35,18 +39,27 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   /* ---------- MCP: JSON-RPC over HTTP, without sessions or streams ---------- */
   type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
+  /** The prompts of the library, for assistants that offer them as commands. */
+  const prompts = (scope: string | null | undefined) => all<AiRow>(db, "SELECT * FROM ai_assets WHERE kind = 'prompt' AND status = 'active' AND archived_at IS NULL ORDER BY name COLLATE NOCASE").filter((r) => (scope ? r.company_id === scope : true));
   app.get('/api/mcp', async (_req, rep) => rep.code(405).header('Allow', 'POST').send({ error: { code: 'method_not_allowed', message: 'This server does not stream. Send POST requests', details: null } }));
   app.post('/api/mcp', async (req, rep) => {
     const m = (req.body ?? {}) as Rpc, fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: m.id ?? null, error: { code, message } }), ok = (result: object) => ({ jsonrpc: '2.0', id: m.id, result });
     if (Array.isArray(req.body) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return fail(-32600, 'Send one JSON-RPC 2.0 request');
     if (m.id === undefined || m.id === null) return rep.code(202).send(); // a notification
     switch (m.method) {
-      case 'initialize': return ok({ protocolVersion: VERSIONS.includes(String(m.params?.protocolVersion)) ? m.params!.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'atlas', version: '1' }, instructions: 'IT documentation of a managed service provider: clients and their assets, articles, networks and logins (without passwords). Search first, then read.' });
+      case 'initialize': return ok({ protocolVersion: VERSIONS.includes(String(m.params?.protocolVersion)) ? m.params!.protocolVersion : VERSIONS[0], capabilities: { tools: {}, prompts: {} }, serverInfo: { name: 'atlas', version: '1' }, instructions: 'IT documentation of a managed service provider: clients and their assets, articles, networks and logins (without passwords). Search first, then read.' });
       case 'ping': return ok({});
       case 'tools/list': return ok({ tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema, annotations: { readOnlyHint: true, openWorldHint: false } })) });
       case 'tools/call': {
         if (!TOOLS.some((t) => t.name === m.params?.name)) return fail(-32602, 'Unknown tool');
         try { return ok({ content: [{ type: 'text', text: new Lookup(db, req.user!).run(String(m.params!.name), (m.params!.arguments ?? {}) as Record<string, unknown>) }] }); } catch (e) { return ok({ content: [{ type: 'text', text: (e as Error).message }], isError: true }); }
+      }
+      case 'prompts/list': return ok({ prompts: prompts(req.user!.scope).map((r) => ({ name: r.id, title: r.name, description: r.description || r.name, arguments: aiParams(r).map((p) => ({ name: p.name, description: p.label || p.name, required: p.required })) })) });
+      case 'prompts/get': {
+        const r = prompts(req.user!.scope).find((x) => x.id === m.params?.name || x.slug === m.params?.name), given = (m.params?.arguments ?? {}) as Record<string, unknown>;
+        if (!r) return fail(-32602, 'Unknown prompt');
+        const values = new Map(aiParams(r).filter((p) => given[p.name] !== undefined).map((p) => [p.name.toLowerCase(), { text: String(given[p.name]), type: 'text' as const }]));
+        return ok({ description: r.description || r.name, messages: [{ role: 'user', content: { type: 'text', text: insertValues(new Mask().hide(r.body), 'text', values).body } }] });
       }
       default: return fail(-32601, `Unknown method ${m.method}`);
     }

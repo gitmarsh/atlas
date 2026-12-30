@@ -168,12 +168,14 @@
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>', sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', up: '<path d="M7 14l5-5 5 5"/>', left: '<path d="M14 7l-5 5 5 5"/>', right: '<path d="M10 7l5 5-5 5"/>', first: '<path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/>', last: '<path d="M6 7l5 5-5 5M12 7l5 5-5 5"/>',
+    chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/>', bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', puzzle: '<path d="M4 8h4a2.2 2.2 0 114 0h4v4a2.2 2.2 0 110 4v4h-4a2.2 2.2 0 10-4 0H4z"/>', chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>', robot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M12 3h.01M9 13v1M15 13v1M10 17h4M2 13v3M22 13v3"/>',
     download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M4 20h16"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14a6.5 6.5 0 013.5 6"/>', palette: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2C13 17 14 16 15.5 16H18a3 3 0 003-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>'
   };
   /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
   App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email environment-sensors file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
   var icon = App.icon = function (name, cls) {
+    if (name.slice(0, 4) === 'adm:') return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/admin/' + name.slice(4) + '.svg" alt="">'; /* the pages of Admin */
     if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
@@ -193,7 +195,7 @@
   App.layout = function (id) { return App.find(App.db.layouts, id); };
   App.asset = function (id) { return App.find(App.db.assets, id); };
   App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };
-  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
+  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai' };
   App.info = function (type, id) {
     var list = App.db[COLL[type]]; if (!list) return null;
     var r = App.find(list, id); if (!r) return null;
@@ -208,6 +210,7 @@
     else if (type === 'network') { o.icon = 'network'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
     else if (type === 'rack') { o.icon = 'rack'; o.href = '#/racks/' + id; }
     else if (type === 'script') { o.icon = 'code'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
+    else if (type === 'ai') { o.icon = App.aiIcon(r); o.kind = App.aiKind(r); o.href = '#/ai/' + id; if (!c) o.companyName = 'AI library'; }
     return o;
   };
   App.flagsFor = function (type, id) { return App.db.flags.filter(function (f) { return f.type === type && f.record === id; }); };
@@ -485,7 +488,7 @@
   App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
 
   /* ---------- search ---------- */
-  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack'], ['script', 'Scripts', 'code']];
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack'], ['script', 'Scripts', 'code'], ['ai', 'AI library', 'sparkle']];
   /* Finds a text in the names first, then in everything a record says: fields, notes, addresses, serial numbers. What
      was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
   var plain = {}; /* the words of an article, kept until it changes */
@@ -528,7 +531,8 @@
     look('website', db.websites, function (w) { return [w.name]; }, function (w) { return [['Notes', w.notes]]; });
     look('network', db.networks, function (n) { return [n.name, n.cidr]; }, function (n) { return [['VLAN', n.vlan], ['Description', n.description], ['Notes', n.notes]].concat((n.addresses || []).map(function (x) { return ['Address', x.address + (x.name ? ' ' + x.name : '')]; })); });
     look('rack', db.racks, function (k) { return [k.name]; }, function (k) { return [['Serial number', k.serial], ['Asset tag', k.assetTag], ['Description', k.description]]; });
-    look('script', db.scripts || [], function (s) { return [s.name]; }, function (s) { return [['Folder', s.folder], ['Description', s.description], ['Script', s.body]]; });
+    look('script', db.scripts || [], function (s) { return [s.name]; }, function (s) { return [['Category', s.category], ['Label', App.labelNames ? App.labelNames('script', s.id).join(', ') : ''], ['Description', s.description], ['Script', s.body]]; });
+    look('ai', db.ai || [], function (s) { return [s.name]; }, function (s) { return [['Category', s.category], ['Label', App.labelNames ? App.labelNames('ai', s.id).join(', ') : ''], ['Description', s.description], ['Model', s.data.provider ? s.data.provider + ' ' + s.data.model : ''], ['Address', s.data.url], ['Text', s.body]]; });
     return out;
   };
 })();

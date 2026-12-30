@@ -12,7 +12,7 @@ describe('workspace — identity & admin collections (slice A)', () => {
     expect(ws.users.length).toBe(1);
     expect(ws.users[0]).toMatchObject({ name: 'Marshall Hearn', email: 'admin@ariat.local', role: 'Super admin', roleId: 'admin', groups: '', groupIds: [] });
     expect(ws.groups).toEqual([{ id: 'grp-default', name: 'Default Group', members: 0, memberIds: [], type: 'Allow', allClients: false, clientIds: [], created: '2026-05-30' }]);
-    expect(ws.lists.length).toBe(28);
+    expect(ws.lists.length).toBe(30);
     expect(ws.lists[0]).toMatchObject({ id: 'list-0', name: 'Access System Types', items: 7, created: '2026-05-30' });
     expect(ws.apiKeys).toEqual([]);
   });

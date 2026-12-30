@@ -6,7 +6,7 @@ import { ApiError } from '../http.js';
 import { isRecordType, RECORD_TABLES } from '../records.js';
 
 /** First part of a route with a record's :id -> where to find its client. */
-const TABLES: Record<string, string> = { assets: 'assets', passwords: 'passwords', articles: 'articles', processes: 'processes', websites: 'websites', networks: 'networks', racks: 'racks', scripts: 'scripts', vlans: 'vlans', 'vlan-zones': 'vlan_zones', 'photo-folders': 'photo_folders' };
+const TABLES: Record<string, string> = { assets: 'assets', passwords: 'passwords', articles: 'articles', processes: 'processes', websites: 'websites', networks: 'networks', racks: 'racks', scripts: 'scripts', ai: 'ai_assets', vlans: 'vlans', 'vlan-zones': 'vlan_zones', 'photo-folders': 'photo_folders' };
 /** No client data, or cut down to the key's client by the handler itself. */
 const OPEN = new Set(['/api/asset-layouts', '/api/labels', '/api/auth/me', '/api/openapi.json', '/api/search', '/api/companies', '/api/mcp', '/api/password-targets', '/api/global/passwords']);
 
