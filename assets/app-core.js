@@ -175,8 +175,8 @@
   /* Colour icons for the asset layouts, one file each in assets/brand/icons/. A layout uses the name of its file. */
   App.colorIcons = 'active-directory-identity api-secrets applications backup cellular-backup cloud-accounts computer-assets contracts-slas databases door-access-systems email environment-sensors file-sharing firewalls hyper-visor insurance-policies isp-wan-circuits lan licenses locations mobile-devices nas network-devices people phone-systems-voip printing requests-for-change security security-cameras special-role-devices switches ups-pdu vendors virtual-machines voip-phones wireless'.split(' ');
   var icon = App.icon = function (name, cls) {
-    var set = /^(adm|ai):(.+)$/.exec(name); /* the pages of Admin, and the AI library */
-    if (set) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/' + (set[1] === 'ai' ? 'ai' : 'admin') + '/' + set[2] + '.svg" alt="">';
+    var set = /^(adm|glo|ai):(.+)$/.exec(name); /* the pages of Admin and Global, and the AI library */
+    if (set) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/' + { adm: 'admin', glo: 'global', ai: 'ai' }[set[1]] + '/' + set[2] + '.svg" alt="">';
     if (App.colorIcons.indexOf(name) >= 0) return '<img class="icon icon--color ' + (cls || '') + '" src="assets/brand/icons/' + name + '.svg" alt="">';
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || I.circle) + '</svg>';
   };
