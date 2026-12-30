@@ -100,9 +100,9 @@ export function createDoc(db: DB, layouts: DocLayouts, kind: DocKind, company: s
   run(db, 'INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', id, company, layoutId, name, now, now, by);
   return { type: 'asset', id };
 }
-/** Writes some values. Returns the names of fields whose value does not fit the type an admin gave the field. */
-export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string, values: Values, by: string): string[] {
-  const now = nowIso(), bad: string[] = [];
+/** Writes some values. Returns those that do not fit the type an admin gave the field, by key and name. */
+export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string, values: Values, by: string): Map<string, string> {
+  const now = nowIso(), bad = new Map<string, string>();
   if (type === 'article') {
     const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', id)!;
     const html = values.html === undefined ? r.html : keepInlineImages(db, values.html, 'article', id, by);
@@ -111,13 +111,14 @@ export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: strin
   }
   const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.forLayout(r.layout_id)!.fields, previous = all<FieldRow>(db, ROWS, id);
   const next = new Map(previous.filter((p) => p.field_id).map((p) => [p.field_id!, p.html ?? p.value])), secret = new Map<string, string>();
+  const untouched = new Set(next.keys());
   for (const [k, v] of Object.entries(values)) {
     const field = layout.fields.find((f) => f.id === map[k]); if (!field || (field.type === 'secret') !== isSecret(k)) continue;
-    if (isSecret(k)) { secret.set(field.id, v); continue; }
-    try { next.set(field.id, coerceFieldValue(field, v)); } catch { bad.push(field.label); }
+    if (isSecret(k)) { secret.set(field.id, v); untouched.delete(field.id); continue; }
+    try { next.set(field.id, coerceFieldValue(field, v)); untouched.delete(field.id); } catch { bad.set(k, field.label); }
   }
   // A secret that is not named here stays as it is.
-  storeFields(db, id, layout, layout.fields.filter((f) => (f.type === 'secret' ? secret : next).has(f.id)).map((f) => ({ fieldId: f.id, value: (f.type === 'secret' ? secret : next).get(f.id)! })), previous);
+  storeFields(db, id, layout, layout.fields.filter((f) => (f.type === 'secret' ? secret : next).has(f.id)).map((f) => ({ fieldId: f.id, value: (f.type === 'secret' ? secret : next).get(f.id)! })), previous, untouched);
   run(db, 'UPDATE assets SET name = ?, updated_at = ?, updated_by = ? WHERE id = ?', values.name || r.name, now, by, id);
   return bad;
 }

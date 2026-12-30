@@ -12,8 +12,8 @@ import { ApiError } from '../http.js';
 import { isImage, readFile, sniff, type FileRow } from '../lib/files.js';
 import { logActivity } from '../records.js';
 import { leaveClient } from '../slices/moving.js';
-import { baseOf, docsMode, dropLink, kindMode, wantsSecrets, linkOf, type DocKind, type DocLink, type DocRecord } from './doc-links.js';
-import { alike, decide, hash, isSecret, type Base, type Decision, type Mode, type Values } from './doc-merge.js';
+import { baseOf, clashOf, docsMode, dropLink, kindMode, wantsSecrets, linkOf, type DocKind, type DocLink, type DocRecord } from './doc-links.js';
+import { alike, decide, hash, HELD, isSecret, type Base, type Decision, type Mode, type Values } from './doc-merge.js';
 import { archiveDoc, createDoc, DocLayouts, looseDocs, readDoc, writeDoc, type LocalDoc, type Template, type TemplateField } from './doc-records.js';
 import { configOf, type IntegrationRow } from './runner.js';
 import { sources } from './sources.js';
@@ -54,11 +54,11 @@ export const refusal = (e: unknown): e is ConnectError => e instanceof ConnectEr
 /* ---------- links ---------- */
 
 export function saveLink(db: DB, l: DocLink): void {
-  run(db, `INSERT INTO doc_links (integration_id, kind, external_id, source_id, record_type, record_id, name, revision, base, clash, problem, pictures, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET source_id = excluded.source_id, name = excluded.name, revision = excluded.revision, base = excluded.base, clash = excluded.clash, problem = excluded.problem, pictures = excluded.pictures, checked_at = excluded.checked_at`,
-    l.integration_id, l.kind, l.external_id, l.source_id, l.record_type, l.record_id, l.name, l.revision, l.base, l.clash, l.problem, l.pictures, l.checked_at);
+  run(db, `INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, name, revision, base, clash, problem, pictures, resting, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET source_id = excluded.source_id, company_id = excluded.company_id, resting = excluded.resting, name = excluded.name, revision = excluded.revision, base = excluded.base, clash = excluded.clash, problem = excluded.problem, pictures = excluded.pictures, checked_at = excluded.checked_at`,
+    l.integration_id, l.kind, l.external_id, l.source_id, l.company_id, l.record_type, l.record_id, l.name, l.revision, l.base, l.clash, l.problem, l.pictures, l.resting, l.checked_at);
 }
-export const newLink = (i: IntegrationRow, r: Remote, recordId: string): DocLink => ({ integration_id: i.id, kind: r.kind, external_id: r.id, source_id: r.source, record_type: recordType(r.kind), record_id: recordId, name: r.name, revision: r.revision, base: '{}', clash: '', problem: '', pictures: '{}', checked_at: nowIso() });
+export const newLink = (i: IntegrationRow, r: Remote, recordId: string, company: string | null): DocLink => ({ integration_id: i.id, kind: r.kind, external_id: r.id, source_id: r.source, company_id: company, record_type: recordType(r.kind), record_id: recordId, name: r.name, revision: r.revision, base: '{}', clash: '', problem: '', pictures: '{}', resting: 0, checked_at: nowIso() });
 const wasArchived = (l: DocLink) => baseOf(l).archived?.[0] === '1';
 function markArchived(db: DB, l: DocLink, on: boolean): void {
   const base = baseOf(l); base.archived = on ? ['1', '1'] : ['0', '0'];
@@ -117,20 +117,32 @@ const outgoing = (db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_
 /* ---------- one document ---------- */
 
 export interface Work { db: DB; row: IntegrationRow; mode: Mode; p: Provider; layouts: DocLayouts }
+/** What is compared. An asset for custom fields has a name of its own, which the provider knows nothing about. */
+const compared = (l: DocLink, mine: LocalDoc): [string, string][] => Object.entries(mine.values).filter(([k]) => l.kind !== 'fields' || k !== 'name');
+/** What both sides agreed on. What was typed for one client and not sent yet does not go to the next one by itself. */
+function agreed(l: DocLink, mine: LocalDoc): Base {
+  const base = baseOf(l);
+  if (l.company_id !== mine.company) for (const [k, v] of compared(l, mine)) if (base[k] ? base[k][0] !== hash(v) : v !== '') base[k] = [HELD, HELD];
+  return base;
+}
 export function judge(w: Work, l: DocLink, r: Remote, mine: LocalDoc): Decision {
-  const part = w.p.part(r), values = part ? Object.fromEntries(Object.entries(mine.values).filter(([k]) => part.has(k))) : mine.values;
-  const d = decide(w.mode, baseOf(l), values, r.values, w.p.fixed(r));
+  const part = w.p.part(r), values = Object.fromEntries(compared(l, mine).filter(([k]) => !part || part.has(k)));
+  const d = decide(w.mode, agreed(l, mine), values, r.values, w.p.fixed(r));
   // Their text lost pictures on the way there. It must not come back over the one that has them.
   if (w.mode === 'both' && lossy(l) && d.take.includes('html')) { d.take = d.take.filter((k) => k !== 'html'); d.clash.push('html'); }
+  // A decision that is open stays open while nobody can see the other version.
+  d.clash.push(...clashOf(l).filter((k) => d.unread.includes(k)));
   return d;
 }
 
-/** Brings both versions of a linked document together. `keep` is a person's decision about what both sides changed. */
-export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 'theirs'): Promise<{ took: boolean; sent: boolean; clash: boolean; refused: string }> {
+/** Brings both versions of a linked document together. `keep` is a person's decision about what both sides changed;
+    `may` hears what that is about, and throws when it is not for this person. */
+export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<{ took: boolean; sent: boolean; clash: boolean; refused: string }> {
   const { db, p, layouts } = w, done = { took: false, sent: false, clash: false, refused: '' };
   const start = readDoc(db, layouts, l.record_type, l.record_id); if (!start) return done;
-  const first = judge(w, l, r, start);
-  if ([...first.take, ...(keep === 'theirs' ? first.clash : [])].some((k) => r.values[k] === undefined)) r = (await p.one(r.kind, r.id, r.source)) ?? r;
+  let first = judge(w, l, r, start);
+  if (first.unread.length) { r = (await p.one(r.kind, r.id, r.source)) ?? r; first = judge(w, l, r, start); }
+  if (keep) may?.(first.clash);
   const incoming: Values = {};
   for (const k of [...first.take, ...(keep === 'theirs' ? first.clash : [])]) if (r.values[k] !== undefined) incoming[k] = r.values[k]!.includes('<img') ? await withPictures(p, r, r.values[k]!) : r.values[k]!;
 
@@ -138,24 +150,26 @@ export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 't
   let toSend: Values = {}, sentFrom: Values = {};
   tx(db, () => {
     const mine = readDoc(db, layouts, l.record_type, l.record_id); if (!mine) return;
-    const d = judge(w, l, r, mine), base = baseOf(l);
-    if (keep) { (keep === 'atlas' ? d.send : d.take).push(...d.clash.filter((k) => keep === 'atlas' || incoming[k] !== undefined)); d.clash = keep === 'atlas' ? [] : d.clash.filter((k) => incoming[k] === undefined); }
+    const d = judge(w, l, r, mine), base = agreed(l, mine);
+    if (keep) { may?.(d.clash); const seen = (k: string) => (keep === 'atlas' ? r.values[k] : incoming[k]) !== undefined; (keep === 'atlas' ? d.send : d.take).push(...d.clash.filter(seen)); d.clash = d.clash.filter((k) => !seen(k)); }
     const take = Object.fromEntries(d.take.filter((k) => incoming[k] !== undefined).map((k) => [k, incoming[k]!]));
-    l.problem = '';
+    l.problem = d.unread.length && w.mode !== 'in' ? `What was changed here could not be compared with ${p.name}, so it was not sent` : '';
+    const agree = [...d.agree];
     if (Object.keys(take).length) {
       const bad = writeDoc(db, layouts, l.record_type, l.record_id, take, w.row.name);
-      if (bad.length) l.problem = `The value of ${bad.map((b) => `“${b}”`).join(', ')} does not fit the type this field has in Atlas`;
-      done.took = true;
-      logActivity(db, { actorName: w.row.name, action: 'updated', title: take.name || mine.name, record: { type: l.record_type, id: l.record_id }, companyId: mine.company });
+      if (bad.size) l.problem = unfit(bad);
+      // What did not fit is not agreed on: it comes again, until the field can take it.
+      const took = Object.keys(take).filter((k) => !bad.has(k)); agree.push(...took); done.took = took.length > 0;
+      if (done.took) logActivity(db, { actorName: w.row.name, action: 'updated', title: take.name || mine.name, record: { type: l.record_type, id: l.record_id }, companyId: mine.company });
     }
     const now = readDoc(db, layouts, l.record_type, l.record_id)!;
-    for (const k of [...Object.keys(take), ...d.agree]) base[k] = [hash(now.values[k]!), hash(r.values[k]!)];
+    for (const k of agree) base[k] = [hash(now.values[k]!), hash(r.values[k]!)];
     if (take.html !== undefined) l.pictures = pictureMap(db, r.values.html!, now.values.html!);
     base.archived ??= ['0', '0'];
     for (const k of d.send) sentFrom[k] = now.values[k]!;
     toSend = outgoing(db, l, sentFrom);
     done.clash = d.clash.length > 0;
-    Object.assign(l, { base: JSON.stringify(base), clash: d.clash.length ? JSON.stringify(d.clash) : '', name: now.name, source_id: r.source, revision: r.revision, checked_at: nowIso() });
+    Object.assign(l, { base: JSON.stringify(base), clash: d.clash.length ? JSON.stringify(d.clash) : '', name: now.name, source_id: r.source, company_id: now.company, resting: 0, revision: r.revision, checked_at: nowIso() });
     saveLink(db, l);
   });
   if (!Object.keys(toSend).length) return done;
@@ -168,6 +182,7 @@ export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 't
   }
   return done;
 }
+const unfit = (bad: Map<string, string>) => `The value of ${[...bad.values()].map((b) => `“${b}”`).join(', ')} does not fit the type this field has in Atlas`;
 /** After a write: what was sent, and what the provider made of it, is what both sides agree on. */
 function agree(w: Work, l: DocLink, sent: Values, saved: Remote, html?: string, isNew = false): void {
   const base = baseOf(l); base.archived ??= ['0', '0'];
@@ -240,7 +255,7 @@ function plan(w: Work, found: Remote[], files: number): { todo: Todo[]; report: 
     }
     const twins = mineByName.get(remoteKey(r, client)) ?? [], twin = twins.length === 1 && theirsByName.get(remoteKey(r, client)) === 1 ? twins[0]! : undefined;
     if (twin) {
-      const d = judge(w, newLink(row, r, twin.id), r, twin);
+      const d = judge(w, newLink(row, r, twin.id, twin.company), r, twin);
       // A one-way copy may not swallow what somebody wrote here: it joins only a record that says the same or nothing.
       if (mode !== 'in' || Object.entries(twin.values).every(([k, v]) => v === '' || r.values[k] === undefined || alike(v, r.values[k]!))) { met.add(twin.id); todo.push({ do: 'meet', r, id: twin.id }); if (d.clash.length) report.clashes.push(entry(r.name, client)); else if (d.send.length) report.there.changed.push(entry(r.name, client)); continue; }
     }
@@ -271,10 +286,11 @@ function plan(w: Work, found: Remote[], files: number): { todo: Todo[]; report: 
   return { todo, report };
 }
 
-/** Everything there. An article whose text the list left out is asked for when it is new or was changed. */
+/** Everything there. An article whose text the list left out is asked for when it is new, or was changed on either side. */
 async function readAll(db: DB, row: IntegrationRow, p: Provider) {
-  const got = await p.read(wanted(db, row), !row.company_id), known = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind = 'article'", row.id).map((l) => [l.external_id, l.revision]));
-  for (const [i, r] of got.found.entries()) if (r.kind === 'article' && r.values.html === undefined && (known.get(r.id) !== r.revision || !r.revision)) got.found[i] = (await p.one(r.kind, r.id, r.source)) ?? r;
+  const got = await p.read(wanted(db, row), !row.company_id), known = new Map(all<DocLink & { html: string | null }>(db, "SELECT l.*, a.html FROM doc_links l LEFT JOIN articles a ON a.id = l.record_id WHERE l.integration_id = ? AND l.kind = 'article'", row.id).map((l) => [l.external_id, l]));
+  const same = (r: Remote) => { const l = known.get(r.id); return !!l && !!r.revision && l.revision === r.revision && !l.clash && (l.html === null || baseOf(l).html?.[0] === hash(l.html)); };
+  for (const [i, r] of got.found.entries()) if (r.kind === 'article' && r.values.html === undefined && !same(r)) got.found[i] = (await p.one(r.kind, r.id, r.source)) ?? r;
   return got;
 }
 /** The organizations whose documentation is read. */
@@ -313,7 +329,7 @@ export async function syncDocs(db: DB, row: IntegrationRow, p: Provider): Promis
       continue;
     }
     let l: DocLink, r: Remote;
-    if (t.do === 'meet') { l = newLink(row, t.r, t.id); r = t.r; if (linkOf(db, l.record_type, t.id)) continue; } else if (t.do === 'settle' || t.do === 'show') { l = t.l; r = t.r!; move(w, l, t.client ?? null); } else continue;
+    if (t.do === 'meet') { l = newLink(row, t.r, t.id, clientsBySource(db, row)(t.r.source) ?? null); r = t.r; if (linkOf(db, l.record_type, t.id)) continue; } else if (t.do === 'settle' || t.do === 'show') { l = t.l; r = t.r!; move(w, l, t.client ?? null); } else continue;
     const res = await settle(w, l, r);
     if (res.took) n.updated++; if (res.sent) n.sent++; if (res.refused) refuse(res.refused);
   }
@@ -331,10 +347,10 @@ async function bring(w: Work, r: Remote, client: string | null): Promise<void> {
   const { db, layouts } = w;
   const values: Values = {}; for (const [k, v] of Object.entries(r.values)) values[k] = v.includes('<img') ? await withPictures(w.p, r, v) : v;
   tx(db, () => {
-    const made = createDoc(db, layouts, r.kind, client, r.name || 'Untitled', r.template, w.row.name), bad = writeDoc(db, layouts, made.type, made.id, values, w.row.name), now = readDoc(db, layouts, made.type, made.id)!, l = newLink(w.row, r, made.id), base: Base = { archived: ['0', '0'] };
-    for (const [k, v] of Object.entries(r.values)) if (now.values[k] !== undefined) base[k] = [hash(now.values[k]!), hash(v)];
+    const made = createDoc(db, layouts, r.kind, client, r.name || 'Untitled', r.template, w.row.name), bad = writeDoc(db, layouts, made.type, made.id, values, w.row.name), now = readDoc(db, layouts, made.type, made.id)!, l = newLink(w.row, r, made.id, client), base: Base = { archived: ['0', '0'] };
+    for (const [k, v] of Object.entries(r.values)) if (now.values[k] !== undefined && !bad.has(k)) base[k] = [hash(now.values[k]!), hash(v)];
     if (r.values.html) l.pictures = pictureMap(db, r.values.html, now.values.html!);
-    if (bad.length) l.problem = `The value of ${bad.map((b) => `“${b}”`).join(', ')} does not fit the type this field has in Atlas`;
+    if (bad.size) l.problem = unfit(bad);
     saveLink(db, { ...l, base: JSON.stringify(base), checked_at: nowIso() });
   });
 }
@@ -352,7 +368,7 @@ async function make(w: Work, doc: LocalDoc, source: string): Promise<string> {
   const values = outgoing(db, { pictures: '{}', record_type: doc.type, record_id: doc.id }, mine);
   let made: Remote;
   try { made = await w.p.create(kind, source, doc.templateId, values); } catch (e) { if (refusal(e)) return e.message; throw e; }
-  agree(w, newLink(w.row, made, doc.id), mine, made, values.html, true);
+  agree(w, newLink(w.row, made, doc.id, now.company), mine, made, values.html, true);
   return '';
 }
 
@@ -370,7 +386,8 @@ export async function previewDocs(db: DB, row: IntegrationRow, p: Provider): Pro
 export type Connect = (db: DB, row: IntegrationRow) => Provider;
 async function open(db: DB, type: DocRecord, id: string, connect: Connect) {
   const l = linkOf(db, type, id), row = l && one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id), mode = row && kindMode(row, l.kind);
-  if (!l || !row || !mode) throw ApiError.notFound('Synced document');
+  if (!l || !row || !mode || l.resting) throw ApiError.notFound('Synced document');
+  if (row.status === 'paused') throw new ApiError(409, 'conflict', `“${row.name}” is paused. Resume it first: Admin, Integrations`);
   const w: Work = { db, row, mode, p: connect(db, row), layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
   const r = await w.p.one(l.kind, l.external_id, l.source_id);
   if (!r || r.archived) throw new ApiError(409, 'conflict', `It is no longer in ${w.p.name}. The next sync takes care of that`);
@@ -379,14 +396,15 @@ async function open(db: DB, type: DocRecord, id: string, connect: Connect) {
 }
 /** What differs, for the person who decides. */
 export async function docClash(db: DB, type: DocRecord, id: string, connect: Connect, reveal = false) {
-  const { l, w, r } = await open(db, type, id, connect), mine = readDoc(db, w.layouts, type, id)!, keys = judge(w, l, r, mine).clash;
+  const { l, w, r } = await open(db, type, id, connect), mine = readDoc(db, w.layouts, type, id)!, d = judge(w, l, r, mine), keys = d.clash;
+  if (keys.some((k) => d.unread.includes(k))) throw new ApiError(409, 'conflict', `${w.p.name} does not show its version right now${w.p.trouble() ? `: ${w.p.trouble()}` : ''}`);
   const map = mine.templateId ? w.layouts.of(mine.templateId)!.fields : {}, layout = type === 'asset' ? (JSON.parse(one<{ f: string }>(db, 'SELECT l.fields AS f FROM asset_layouts l JOIN assets a ON a.layout_id = l.id WHERE a.id = ?', id)!.f) as { id: string; label: string; type: string }[]) : [];
   const label = (k: string) => ({ name: 'Title', folder: 'Folder', html: 'Text' })[k] ?? layout.find((f) => f.id === map[k])?.label ?? k;
   return { provider: w.p.name, fields: keys.map((k) => ({ field: k, label: label(k), rich: k === 'html' || layout.find((f) => f.id === map[k])?.type === 'rich', secret: isSecret(k), atlas: isSecret(k) && !reveal ? '' : mine.values[k]!, theirs: isSecret(k) && !reveal ? '' : r.values[k] ?? '' })) };
 }
-export async function settleDoc(db: DB, type: DocRecord, id: string, connect: Connect, keep?: 'atlas' | 'theirs'): Promise<void> {
+export async function settleDoc(db: DB, type: DocRecord, id: string, connect: Connect, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<void> {
   const { l, w, r } = await open(db, type, id, connect);
-  await settle(w, l, r, keep);
+  await settle(w, l, r, keep, may);
 }
 
 /** Sends what was edited in Atlas since it was last compared. `busy` keeps it off a connection that is syncing. */
@@ -394,7 +412,7 @@ export async function sendEdited(db: DB, connect: Connect, busy: { has(id: strin
   for (const row of all<IntegrationRow>(db, "SELECT * FROM integrations WHERE status <> 'paused'")) {
     if (busy.has(row.id) || ![docsMode(row), kindMode(row, 'fields')].some((m) => m === 'out' || m === 'both')) continue;
     const edited = all<DocLink>(db, `SELECT l.* FROM doc_links l LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id AND a.archived = 0 LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id AND s.archived_at IS NULL
-      WHERE l.integration_id = ? AND COALESCE(a.updated_at, s.updated_at) > l.checked_at LIMIT 50`, row.id);
+      WHERE l.integration_id = ? AND l.resting = 0 AND COALESCE(a.updated_at, s.updated_at) > l.checked_at LIMIT 50`, row.id);
     if (!edited.length) continue;
     busy.add(row.id);
     try {
@@ -402,7 +420,7 @@ export async function sendEdited(db: DB, connect: Connect, busy: { has(id: strin
       for (const l of edited) {
         const mode = kindMode(row, l.kind), mine = readDoc(db, layouts, l.record_type, l.record_id), base = baseOf(l);
         // Touched, but not in what is synced: a device was seen again, or a field of Atlas's own was filled in.
-        if (!mode || mode === 'in' || !mine || Object.entries(mine.values).every(([k, v]) => !base[k] || base[k][0] === hash(v))) { saveLink(db, { ...l, checked_at: nowIso() }); continue; }
+        if (!mode || mode === 'in' || !mine || compared(l, mine).every(([k, v]) => (base[k] ? base[k][0] === hash(v) : v === ''))) { saveLink(db, { ...l, checked_at: nowIso() }); continue; }
         const w: Work = { db, row, mode, p, layouts };
         const r = await w.p.one(l.kind, l.external_id, l.source_id);
         if (r && !r.archived && strayed(db, row, r, mine)) saveLink(db, { ...l, problem: STRAYED(p.name), checked_at: nowIso() });

@@ -134,6 +134,19 @@ describe('custom fields', () => {
     await set({ customFields: ALL }); await sync('devices'); expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)).toEqual(['devices', 'software']);
   });
 
+  it('picks up the same assets again when fields are chosen again, and lets go of them meanwhile', async () => {
+    await set({ customFields: ALL, fields: 'both' }); await sync('devices'); await sync('fields'); const hq = await asset('HQ');
+    await set({ customFields: 'tier', fields: 'both' }); await sync('fields'); expect((await asset('HQ')).doc).toBeNull();
+    await tick(); await edit('HQ', { 'Alarm company': 'typed meanwhile' }); await sendEdited(t.db, docsProvider, new Set()); expect(values['LOCATION:100']!.alarm).toBe('Acme Alarms');
+    await set({ customFields: ALL, fields: 'both' }); await sync('fields');
+    expect((t.db.prepare("SELECT id FROM assets WHERE name = 'HQ'").all() as Rec[]).map((r) => r.id)).toEqual([hq.id]); expect([values['LOCATION:100']!.alarm, (await asset('HQ')).doc.mode]).toEqual(['typed meanwhile', 'both']);
+  });
+
+  it('are ordinary again as soon as none is chosen', async () => {
+    await set({ customFields: ALL, fields: 'in' }); await sync('fields'); await set({ customFields: '', fields: 'in' }); await sync('fields');
+    expect([(await asset('HQ')).doc, (await edit('HQ', { 'Alarm company': 'x' })).status]).toEqual([null, 200]);
+  });
+
   it('keeps an archived or deleted one out, and a device can still be archived', async () => {
     await set({ customFields: ALL, fields: 'both' }); await sync('devices'); await sync('fields');
     await call('DELETE', `/api/assets/${(await asset('ExampleCo')).id}`); await sync('fields'); expect(await asset('ExampleCo')).toBeUndefined();
@@ -180,6 +193,28 @@ describe('passwords', () => {
     expect((await sync('docs')).note).toContain('only dots'); expect(await revealed('Firewall', 'Admin password')).toBe('hunter2'); expect(writes).toEqual([]);
   });
 
+  it('are never sent over one that cannot be seen', async () => {
+    await set({ docs: 'both', customFields: ALL, fields: 'both', secrets: true }); await signIn(); await sync('devices'); await sync('fields'); await sync('docs'); await tick();
+    personSees = false; values['LOCATION:100']!.wifi = 'rotated there'; await edit('Firewall', { 'Admin password': 'ours' }); await edit('HQ', { 'Wi-Fi password': 'ours' });
+    await sendEdited(t.db, docsProvider, new Set()); await sync('docs'); await sync('fields');
+    expect([docs[0]!.fields.find((f: Rec) => f.name === 'admin').value, values['LOCATION:100']!.wifi, writes]).toEqual(['hunter2', 'rotated there', []]);
+    for (const n of ['Firewall', 'HQ']) expect((await asset(n)).doc.problem, n).toContain('could not be compared');
+    personSees = true; await sync('docs'); await sync('fields');
+    expect([docs[0]!.fields.find((f: Rec) => f.name === 'admin').value, values['LOCATION:100']!.wifi, (await asset('Firewall')).doc.problem, (await asset('HQ')).doc.clash]).toEqual(['ours', 'rotated there', '', 1]);
+  });
+
+  it('reach a field that was still empty in NinjaOne', async () => {
+    delete values['LOCATION:100']!.wifi; await set({ customFields: ALL, fields: 'both', secrets: true }); await signIn(); await sync('devices'); await sync('fields'); await tick();
+    await edit('HQ', { 'Wi-Fi password': 'first' }); await edit('PC-2', { 'BitLocker key': '333' }); await sendEdited(t.db, docsProvider, new Set()); expect([values['LOCATION:100']!.wifi, values['NODE:2']?.bitlocker]).toEqual(['first', '333']);
+  });
+
+  it.each(['both', 'in'])('that were emptied in NinjaOne do not stay unnoticed (%s)', async (mode) => {
+    await set({ customFields: ALL, fields: mode, secrets: true }); await signIn(); await sync('devices'); await sync('fields');
+    delete values['LOCATION:100']!.wifi; delete values['NODE:1']!.bitlocker; await sync('fields'); const has = [await revealed('HQ', 'Wi-Fi password'), await revealed('PC-1', 'BitLocker key')], clash = [(await asset('HQ')).doc.clash, (await asset('PC-1')).doc.clash];
+    expect([has, clash]).toEqual(mode === 'in' ? [['', ''], [0, 0]] : [['guest1234', '111-222'], [1, 1]]);
+    expect(writes).toEqual([]);
+  });
+
   it('that a new document could not take are sent once somebody is signed in', async () => {
     await set({ docs: 'both', docsNew: true, secrets: true }); await sync('docs');
     const l = await layoutOf(await asset('Firewall')), of = (label: string) => l.fields.find((f: Rec) => f.label === label).id;
@@ -199,6 +234,10 @@ describe('passwords', () => {
     const kim = (method: 'GET' | 'POST', url: string, payload?: object) => t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
     expect([login.statusCode, (await kim('GET', `/api/assets/${a.id}/sync?reveal=1`)).statusCode, (await kim('POST', `/api/assets/${a.id}/sync`, { keep: 'theirs' })).statusCode]).toEqual([200, 403, 403]);
     await call('POST', `/api/assets/${a.id}/sync`, { keep: 'theirs' }); expect(await revealed('Firewall', 'Admin password')).toBe('theirs');
+    // Atlas does not know of this one yet. What counts is what is decided, not what was known.
+    await tick(); await edit('Firewall', { 'Admin password': 'ours 2' }); docs[0]!.fields.find((f: Rec) => f.name === 'admin').value = 'theirs 2'; writes = [];
+    expect((await asset('Firewall')).doc.clash).toBe(0); for (const keep of ['atlas', 'theirs']) expect((await kim('POST', `/api/assets/${a.id}/sync`, { keep })).statusCode, keep).toBe(403);
+    expect([await revealed('Firewall', 'Admin password'), writes]).toEqual(['ours 2', []]);
   });
 
   it('refuse a sign-in that is not the one that was begun, and say when it has ended', async () => {
@@ -237,6 +276,16 @@ describe('something that goes to another client', () => {
     expect(writes).toEqual([]);
     await sync('devices'); await sync('fields'); await sync('docs');
     for (const n of ['HQ', 'Firewall', 'PC-1']) expect([clientOf(n), (await asset(n)).doc.problem], n).toEqual([other, '']);
+  });
+
+  it('never gets what was typed for the old client, not even after its asset moved', async () => {
+    await set({ docs: 'both', customFields: ALL, fields: 'both', secrets: true }); await sync('devices'); await sync('fields'); await sync('docs'); await tick();
+    await edit('PC-1', { 'BitLocker key': 'typed' }); await edit('HQ', { 'Wi-Fi password': 'typed' }); await edit('Firewall', { 'Admin password': 'typed' }); await edit('PC-2', { 'BitLocker key': 'typed first' });
+    const other = await newClient('Other'); await map('10', other); writes = [];
+    for (const run of [1, 2]) { await sync('devices'); await sync('fields'); await sync('docs'); await sendEdited(t.db, docsProvider, new Set()); for (const n of ['PC-1', 'PC-2', 'HQ', 'Firewall']) expect([n, run, clientOf(n), (await asset(n)).doc.clash]).toEqual([n, run, other, 1]); }
+    expect(writes).toEqual([]);
+    await call('POST', `/api/assets/${(await asset('PC-1')).id}/sync`, { keep: 'theirs' }); expect(await revealed('PC-1', 'BitLocker key')).toBe('111-222');
+    await call('POST', `/api/assets/${(await asset('HQ')).id}/sync`, { keep: 'atlas' }); expect(values['LOCATION:100']!.wifi).toBe('typed'); // now somebody said so
   });
 
   it('leaves a device alone that moved, until its asset did too', async () => {
@@ -307,6 +356,15 @@ describe('a password that is a field in NinjaOne too', () => {
     for (const keep of ['atlas', 'theirs']) await call('POST', `/api/passwords/${pw.id}/fields/${l.id}`, { keep }); expect([values[key]!.localAdmin, await now()]).toEqual(['of the other', 'second-2']);
   });
 
+  it('is not written into a field that was made anew as plain text, and not by a paused connection', async () => {
+    await signIn(); await add('organization:10', 'localAdmin'); const d = defs.find((x) => x.name === 'localAdmin')!; d.type = 'TEXT'; writes = [];
+    await change('second-2'); await sendPasswordFields(t.db, new Set()); expect([writes, (await links())[0]!.problem]).toEqual([[], expect.stringContaining('no longer a secret field')]);
+    await sync('passwords'); await call('POST', `/api/passwords/${pw.id}/fields/${(await links())[0]!.id}`, { keep: 'atlas' }); expect([writes, await now()]).toEqual([[], 'second-2']);
+    expect((await script('powershell', '{{Pass}}', [P()])).ready).toBe(false);
+    d.type = 'TEXT_ENCRYPTED'; await call('PUT', `/api/admin/integrations/${id}`, { status: 'paused' });
+    expect([(await call('POST', `/api/passwords/${pw.id}/fields/${(await links())[0]!.id}`, { keep: 'atlas' })).status, writes]).toEqual([409, []]);
+  });
+
   it('follows a device that moves within its client, and is not put on one that has just left', async () => {
     await signIn(); await add('node:1', 'localAdmin'); await map('20', 'exampleco'); home[1] = 20; await change('second-2'); await sendPasswordFields(t.db, new Set());
     expect([values['NODE:1']!.localAdmin, (await links())[0]!.problem]).toEqual(['second-2', '']);
@@ -336,5 +394,11 @@ describe('a password that is a field in NinjaOne too', () => {
     defs.find((d) => d.name === 'wifi')!.definitionScope = ['LOCATION', 'NODE'];
     await set({ customFields: ALL, fields: 'both', secrets: true }); await signIn(); await sync('fields'); const hq = await asset('HQ');
     const r = await script('powershell', '$w = {{Pass}}', [{ name: 'Pass', type: 'secret', source: { from: 'asset', id: hq.id, field: 'Wi-Fi password' } }]); expect([r.body, r.secrets]).toEqual(['$w = (Ninja-Property-Get wifi)', 0]);
+    // Not the same on both sides: the script waits, instead of carrying the password in plain text.
+    const ask = async () => { const x = await script('powershell', '$w = {{Pass}}', [{ name: 'Pass', type: 'secret', source: { from: 'asset', id: hq.id, field: 'Wi-Fi password' } }]); return [x.ready, x.values[0].error]; };
+    await tick(); await edit('HQ', { 'Wi-Fi password': 'ours' }); expect(await ask()).toEqual([false, expect.stringContaining('not the one in NinjaOne yet')]);
+    values['LOCATION:100']!.wifi = 'theirs'; await sync('fields'); expect(await ask()).toEqual([false, expect.stringContaining('Decide')]);
+    await call('POST', `/api/assets/${hq.id}/sync`, { keep: 'atlas' }); expect(await ask()).toEqual([true, '']);
+    t.db.prepare("UPDATE doc_links SET problem = 'Something is wrong' WHERE record_id = ?").run(hq.id); expect(await ask()).toEqual([false, 'Something is wrong']);
   });
 });

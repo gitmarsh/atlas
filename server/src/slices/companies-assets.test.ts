@@ -150,6 +150,21 @@ describe('companies, layouts, assets', () => {
     expect((await t.asAdmin({ method: 'PUT', url: '/api/assets/nope', payload: { name: 'x' } })).statusCode).toBe(404);
   });
 
+  it('keeps what a field held that was taken out of the layout, and shows a date under Expirations as soon as the field counts', async () => {
+    const f = (id: string, label: string, type: string, expiry = false) => ({ id, label, section: null, type, wide: false, expiry });
+    const put = (fields: object[]) => t.asAdmin({ method: 'PUT', url: `/api/admin/asset-layouts/${lid}`, payload: { name: 'Boxes', fields } });
+    const lid = (await t.asAdmin({ method: 'POST', url: '/api/admin/asset-layouts', payload: { name: 'Boxes', fields: [f('a', 'Model', 'text'), f('b', 'Ends', 'date'), f('c', 'Key', 'secret')] } })).json().id as string;
+    const id = (await t.asAdmin({ method: 'POST', url: '/api/companies/exampleco/assets', payload: { layoutId: lid, name: 'Box', fields: [{ fieldId: 'a', value: 'X1' }, { fieldId: 'b', value: '2031-05-06' }, { fieldId: 'c', value: 'k3y' }] } })).json().id as string;
+    const expires = async () => ((await t.asAdmin({ method: 'GET', url: '/api/expirations' })).json().items as { asset: string; date: string }[]).filter((x) => x.asset === id).map((x) => x.date);
+    const save = async (fields: object[]) => { const r = await t.asAdmin({ method: 'PUT', url: `/api/assets/${id}`, payload: { fields } }); expect(r.statusCode).toBe(200); return r.json().fields as { l: string; v: string }[]; };
+    expect(await expires()).toEqual([]); await put([f('a', 'Model', 'text'), f('b', 'Ends', 'date', true), f('c', 'Key', 'secret')]); expect(await expires()).toEqual(['2031-05-06']);
+    await put([f('a', 'Model', 'text')]); expect(await expires()).toEqual([]);
+    for (const v of ['X2', 'X3']) expect((await save([{ fieldId: 'a', value: v }])).map((x) => [x.l, x.v])).toEqual([['Model', v], ['Ends', '2031-05-06']]); // and the secret is not shown
+    await put([f('a', 'Model', 'text'), f('b', 'Ends', 'date', true), f('c', 'Key', 'secret')]); expect(await expires()).toEqual(['2031-05-06']);
+    expect((await t.asAdmin({ method: 'GET', url: `/api/assets/${id}/fields/c/reveal` })).json().value).toBe('k3y');
+    expect((await save([{ fieldId: 'a', value: '' }, { fieldId: 'b', value: '' }])).filter((x) => x.v)).toEqual([]);
+  });
+
   it('adds and removes comments', async () => {
     const id = '7fdf133bf0ef';
     const r = await t.asAdmin({ method: 'POST', url: `/api/assets/${id}/comments`, payload: { text: ' Swapped the drive ' } });

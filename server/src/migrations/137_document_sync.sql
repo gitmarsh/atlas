@@ -7,6 +7,7 @@ CREATE TABLE doc_links (
   kind TEXT NOT NULL,                      -- article | document
   external_id TEXT NOT NULL,
   source_id TEXT NOT NULL,                 -- organization there, or "global"
+  company_id TEXT,                         -- client of the record when both sides were last compared
   record_type TEXT NOT NULL,               -- article | asset
   record_id TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
@@ -15,6 +16,7 @@ CREATE TABLE doc_links (
   clash TEXT NOT NULL DEFAULT '',
   problem TEXT NOT NULL DEFAULT '',
   pictures TEXT NOT NULL DEFAULT '{}',     -- file here -> address there
+  resting INTEGER NOT NULL DEFAULT 0,      -- its fields are not chosen at the moment
   checked_at TEXT NOT NULL,
   PRIMARY KEY (integration_id, kind, external_id)
 );
