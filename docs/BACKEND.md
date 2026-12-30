@@ -444,6 +444,22 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   `settings.standards`: the average over the rules of how much of each is there, one to five stars.
 - **Wording**: `App.words` replaces "client" in the interface's own texts, never in names. New interface texts with that word go through it.
 
+## Scripts (migration 135)
+
+- `scripts` without a client are the library (Global > Scripts); the others belong to a client. `POST /api/scripts/:id/copy {companyId}`
+  gives a client a copy of its own. `from_id` and `from_at` tell later that the library's version has changed; saving with
+  `current: true` says that the copy is up to date again. **Atlas keeps scripts, it never runs one.**
+- **Saving** sends `was`, the `updated` of the version that was edited; when somebody saved in between the answer is 409 and the page
+  compares both. Each save keeps the text before it (`script_versions`, the last 50).
+- **Download**: PowerShell gets a BOM and Windows line ends, because Windows PowerShell 5.1 misreads UTF-8 without one.
+- **Editor** (`assets/app-scripts.js`): a text field exactly over a coloured copy of the text, without a package. It is kept outside
+  the page's own drawing (`A.beforeRender`, `A.afterRender`), so undo, caret and scrolling survive. Unsaved work lasts as long as the tab,
+  also over a session that ended; `A.unsaved()` holds back the reload after an update.
+- **Assistant** (`assistant/scripts.ts`, `POST /api/assistant/script`): the provider of Admin > AI with other instructions and the same
+  read-only look-ups. A complete script comes in a block marked `script`; nothing is changed before the person takes it.
+- **Secrets** (`lib/script-secrets.ts`): what looks like a password, key or token is pointed out, and replaced by a stand-in before a script goes
+  to the provider, to the assistant's look-ups or through MCP. It goes back into the script that comes from the assistant. This is a guess, not a guarantee.
+
 ## In and out (migrations 126 to 129)
 
 - **Provider assets** (`integrations/adapters/assets.ts`): Meraki, Datto, Slide, Pax8, Microsoft 365 and Azure write into the same layouts as NinjaOne,

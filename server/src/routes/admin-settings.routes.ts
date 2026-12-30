@@ -22,7 +22,7 @@ export const generalSchema = z.object({
   /** IANA name for everybody who has not chosen one; empty: each browser's own. */
   timeZone: z.string().max(60).refine((v) => { if (!v) return true; try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }, 'Unknown time zone').optional(),
   /** Core tools that are not shown. Their records stay. */
-  hidden: z.array(z.enum(['passwords', 'processes', 'kb', 'photos', 'networks', 'racks', 'websites', 'expirations', 'vault'])).optional(),
+  hidden: z.array(z.enum(['passwords', 'processes', 'kb', 'photos', 'networks', 'racks', 'websites', 'scripts', 'expirations', 'vault'])).optional(),
   /** The address people open Atlas with; used in mails and for single sign-on. */
   publicUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://').optional(),
 });

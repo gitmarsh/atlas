@@ -58,7 +58,8 @@ async function openai(s: AiSettings, prompt: string, turns: Turn[], lookup: Look
   return 'This needed too many look-ups. Ask about one client or one thing at a time.';
 }
 
-export async function answer(db: DB, person: string, turns: Turn[], lookup: Lookup): Promise<string> {
-  const s = aiSettings(db), prompt = system(getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person, new Date().toISOString().slice(0, 10));
+/** `own` replaces the instructions, for another job than answering questions. */
+export async function answer(db: DB, person: string, turns: Turn[], lookup: Lookup, own?: string): Promise<string> {
+  const s = aiSettings(db), prompt = own ?? system(getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person, new Date().toISOString().slice(0, 10));
   return s.provider === 'anthropic' ? anthropic(s, prompt, turns, lookup) : openai(s, prompt, turns, lookup);
 }

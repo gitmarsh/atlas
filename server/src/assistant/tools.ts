@@ -6,17 +6,20 @@ import { all, one, type DB } from '../db.js';
 import { recordFilter } from '../identity/access.js';
 import { plainText } from '../lib/asset-fields.js';
 import { assetFields } from '../routes/assets.routes.js';
+import { Mask } from '../lib/script-secrets.js';
 import { networkJson, type NetworkRow } from '../slices/networks.js';
 
+import { LANGUAGES, type Language } from './scripts.js';
+
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[] } }
-const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack'] as const;
+const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack', 'script'] as const;
 type Type = (typeof TYPES)[number];
-const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks' };
+const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
 const alive = (t: Type) => (t === 'client' || t === 'article' ? 'archived = 0' : 'archived_at IS NULL');
 const client = { type: 'string', description: 'Name or id of a client, to look only there' }, type = { type: 'string', enum: [...TYPES] };
 
 export const TOOLS: Tool[] = [
-  { name: 'search', description: 'Finds records of the IT documentation by words in their name or content: clients, assets (computers, servers, licenses, contacts, vendors and so on), knowledge base articles, processes, websites, networks, racks, and the names of logins. Start here unless you already have an id. Returns up to 25 hits with type and id.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few words. Every word has to occur' }, client, type }, required: ['query'] } },
+  { name: 'search', description: 'Finds records of the IT documentation by words in their name or content: clients, assets (computers, servers, licenses, contacts, vendors and so on), knowledge base articles, processes, websites, networks, racks, scripts, and the names of logins. Start here unless you already have an id. Returns up to 25 hits with type and id.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few words. Every word has to occur' }, client, type }, required: ['query'] } },
   { name: 'read', description: 'Returns one record in full by its type and id from a search or list. For a login it gives name, user name and address, never the password.', input_schema: { type: 'object', properties: { type, id: { type: 'string' } }, required: ['type', 'id'] } },
   { name: 'list', description: 'Lists the records of one type, for one client or for all. For assets, the kind (for example "Firewalls") narrows it. Returns up to 100 names with ids.', input_schema: { type: 'object', properties: { type, client, kind: { type: 'string', description: 'Asset kind, as named in Atlas' } }, required: ['type'] } },
   { name: 'expiring', description: 'Warranties, licenses, contracts, domains and certificates that end within a number of days, soonest first.', input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Default 90' }, client }, required: [] } },
@@ -53,6 +56,7 @@ export class Lookup {
       case 'password': return `${r.username} ${r.url}`;
       case 'process': return `${r.description} ${r.tasks}`;
       case 'network': return `${r.cidr} ${r.description} ${r.vlan} ${r.notes} ${all<{ x: string }>(this.db, "SELECT address || ' ' || name || ' ' || mac AS x FROM ip_addresses WHERE network_id = ?", r.id).map((a) => a.x).join(' ')}`;
+      case 'script': return `${r.folder} ${r.description} ${new Mask().hide(String(r.body))}`;
       default: return `${r.notes ?? ''} ${r.description ?? ''}`;
     }
   }
@@ -104,6 +108,7 @@ export class Lookup {
       case 'process': return [v('Description', r.description), ...(JSON.parse(String(r.tasks)) as { name: string; desc?: string; subs: string[] }[]).map((x, i) => `${i + 1}. ${x.name}${x.desc ? `: ${x.desc}` : ''}${x.subs.map((s) => `\n   - ${s}`).join('')}`)];
       case 'website': return [v('State', r.status), v('Domain until', r.domain_expires), v('Certificate until', r.ssl_expires), v('Notes', r.notes)];
       case 'network': { const n = networkJson(this.db, r as unknown as NetworkRow); return [v('Range', n.cidr), v('Status', n.status), v('Role', n.role), v('VLAN', n.vlan), v('Description', n.description), `In use: ${n.assigned} of ${n.usable}, next free ${n.firstFree ?? 'none'}`, ...n.subnetItems.map((s) => `Subnet ${s.cidr} ${s.name}`), ...n.addresses.map((a) => `${a.address} ${a.name} ${a.status} ${a.mac}`.trim()), v('Notes', n.notes)]; }
+      case 'script': return [v('Language', LANGUAGES[r.language as Language]), v('Folder', r.folder), v('Description', r.description), `Last change: ${r.updated_at}`, '', new Mask().hide(String(r.body))];
       case 'rack': return [v('Height', `${r.height}U`), v('Role', r.role), v('Description', r.description), ...all<{ unit: number; asset: string | null; label: string | null }>(this.db, 'SELECT u.unit, a.name AS asset, u.label FROM rack_units u LEFT JOIN assets a ON a.id = u.asset_id WHERE u.rack_id = ? ORDER BY u.unit', r.id).map((u) => `Unit ${u.unit}: ${u.asset ?? `reserved for ${u.label}`}`)];
     }
   }

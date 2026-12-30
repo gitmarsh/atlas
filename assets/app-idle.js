@@ -14,14 +14,14 @@
   }
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(function (t) { document.addEventListener(t, active, { passive: true, capture: true }); });
   function forget() {
-    A.db = Object.assign(A.db, { companies: [], assets: [], passwords: [], articles: [], vault: [], processes: [], networks: [], racks: [], websites: [], activity: [], flags: [], recents: [], favorites: [] });
+    A.db = Object.assign(A.db, { companies: [], assets: [], passwords: [], articles: [], vault: [], processes: [], networks: [], racks: [], websites: [], scripts: [], activity: [], flags: [], recents: [], favorites: [] });
   }
   A.forget = forget;
   /* The session is over, here or because it was ended elsewhere. Nothing of the workspace stays on the screen or in
      memory; only a form somebody was filling in waits behind a cover until they are back. */
   A.sessionEnded = function (why) {
     if (!A.signedIn() || document.getElementById('again')) return;
-    var keep = A.modalDirty() && A.db.user && A.db.user.email, email = keep; warning = false;
+    var keep = (A.modalDirty() || A.unsaved && A.unsaved()) && A.db.user && A.db.user.email, email = keep; warning = false;
     if (!keep) { A.closeModal(); A.setSignedIn(false, true); forget(); A.render(); A.toast(why, true); return; }
     forget(); document.getElementById('app').innerHTML = '';
     var d = document.createElement('dialog'); d.id = 'again'; d.className = 'again';

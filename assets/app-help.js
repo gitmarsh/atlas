@@ -22,6 +22,8 @@
       ['Decide who sees which passwords', W('Make a ') + to('#/admin/groups', 'group') + W(', choose the clients it opens, and put people in it. Administrators see all of them.'), 1],
       ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
       [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
+      ['Keep scripts for one client or for all', 'Under Global › ' + to('#/global/scripts', 'Scripts') + W(' is the library for every client. Each client has scripts of its own, and can get a copy of any in the library. Atlas keeps earlier versions. It does not run scripts.')],
+      ['Have a script written or explained', 'Open a script and ask the assistant beside the editor. Mark some lines to ask about those. Nothing changes until you press “Use it”, and passwords it finds in the script are not sent.'],
       ['Keep passwords the same in Atlas and Bitwarden', 'Edit the Bitwarden connection under ' + to('#/admin/integrations', 'Integrations') + ' and choose “Both ways”. Atlas first shows what would happen. When somebody changes the same password on both sides, the password asks which version stays.', 1],
       ['Connect NinjaOne, CIPP, Bitwarden and others', 'Under ' + to('#/admin/integrations', 'Integrations') + W(', connect the provider, then choose which of its customers is which client. Nothing is imported before that.'), 1],
       ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],

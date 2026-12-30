@@ -2,7 +2,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
-import { aiSettings, answer, DEFAULT_MODEL, type AiSettings, type Turn } from '../assistant/chat.js';
+import { ask } from '../assistant/ask.js';
+import { aiSettings, DEFAULT_MODEL, type AiSettings } from '../assistant/chat.js';
 import { Lookup, TOOLS } from '../assistant/tools.js';
 import { ApiError, parse } from '../http.js';
 import { saveSettings } from '../identity/shared.js';
@@ -16,7 +17,6 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const out = (s: AiSettings) => ({ provider: s.provider, baseUrl: s.baseUrl, model: s.model, hasKey: s.key !== '', defaultModel: DEFAULT_MODEL });
-  const busy = new Set<string>();
 
   app.get('/api/admin/ai', async (req) => { requireAdmin(req); return out(aiSettings(db)); });
   app.put('/api/admin/ai', async (req) => {
@@ -30,15 +30,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return out(next);
   });
 
-  const ask = async (req: { user: import('../auth.js').SessionUser | null }, turns: Turn[]) => {
-    const user = req.user!, lookup = new Lookup(db, user);
-    if (aiSettings(db).provider === 'off') throw ApiError.badRequest('The assistant is off. An administrator can set it up under Admin › AI');
-    if (busy.has(user.id)) throw new ApiError(429, 'busy', 'Your last question is still being answered');
-    busy.add(user.id);
-    try { return { text: await answer(db, user.name, turns, lookup), sources: lookup.sources.slice(0, 12) }; } catch (e) { throw new ApiError(502, 'provider', (e as Error).message); } finally { busy.delete(user.id); }
-  };
-  app.post('/api/assistant', async (req) => ask(req, parse(askSchema, req.body).turns));
-  app.post('/api/admin/ai/test', async (req) => { requireAdmin(req); return ask(req, [{ role: 'user', text: 'How many clients are documented? Answer in one short sentence.' }]); });
+  app.post('/api/assistant', async (req) => ask(db, req.user!, parse(askSchema, req.body).turns));
+  app.post('/api/admin/ai/test', async (req) => { requireAdmin(req); return ask(db, req.user!, [{ role: 'user', text: 'How many clients are documented? Answer in one short sentence.' }]); });
 
   /* ---------- MCP: JSON-RPC over HTTP, without sessions or streams ---------- */
   type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };

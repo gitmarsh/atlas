@@ -6,7 +6,7 @@ import { ApiError } from '../http.js';
 import { isRecordType, RECORD_TABLES } from '../records.js';
 
 /** First part of a route with a record's :id -> where to find its client. */
-const TABLES: Record<string, string> = { assets: 'assets', passwords: 'passwords', articles: 'articles', processes: 'processes', websites: 'websites', networks: 'networks', racks: 'racks', vlans: 'vlans', 'vlan-zones': 'vlan_zones', 'photo-folders': 'photo_folders' };
+const TABLES: Record<string, string> = { assets: 'assets', passwords: 'passwords', articles: 'articles', processes: 'processes', websites: 'websites', networks: 'networks', racks: 'racks', scripts: 'scripts', vlans: 'vlans', 'vlan-zones': 'vlan_zones', 'photo-folders': 'photo_folders' };
 /** No client data, or cut down to the key's client by the handler itself. */
 const OPEN = new Set(['/api/asset-layouts', '/api/labels', '/api/auth/me', '/api/openapi.json', '/api/search', '/api/companies', '/api/mcp', '/api/password-targets', '/api/global/passwords']);
 
@@ -22,7 +22,7 @@ export function requireScope(db: DB, req: FastifyRequest): void {
     if (route.startsWith('/api/addresses/:id')) return one<{ c: string }>(db, 'SELECT n.company_id AS c FROM ip_addresses a JOIN networks n ON n.id = a.network_id WHERE a.id = ?', p.id!)?.c === scope;
     if (route.startsWith('/api/files/:id')) { const f = one<{ t: string; i: string }>(db, 'SELECT record_type AS t, record_id AS i FROM files WHERE id = ?', p.id!); return !!f && isRecordType(f.t) && (f.t === 'company' ? f.i : company(RECORD_TABLES[f.t], f.i)) === scope; }
     const m = /^\/api\/([\w-]+)\/:id/.exec(route);
-    return !!m && !!TABLES[m[1]!] && company(TABLES[m[1]!]!, p.id!) === scope;
+    return !!m && !route.endsWith('/copy') && !!TABLES[m[1]!] && company(TABLES[m[1]!]!, p.id!) === scope;
   };
   if (!fine()) throw ApiError.forbidden('This API key is limited to one client');
 }

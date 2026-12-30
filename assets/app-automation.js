@@ -33,7 +33,7 @@
 
   /* ================= Admin > Alerts and Workflows ================= */
   var EVENTS = [['record', 'A record is created or changed'], ['expiration', 'A date comes closer'], ['website', 'A website goes down or comes back'], ['leaked', 'A password turns up in a leak'], ['integration', 'A connection fails'], ['account', 'Somebody signs in, or accounts and settings change']];
-  var TYPES = [['company', 'Clients'], ['asset', 'Assets'], ['password', 'Passwords'], ['article', 'Articles'], ['process', 'Processes'], ['website', 'Websites'], ['network', 'Networks'], ['rack', 'Racks']];
+  var TYPES = [['company', 'Clients'], ['asset', 'Assets'], ['password', 'Passwords'], ['article', 'Articles'], ['process', 'Processes'], ['website', 'Websites'], ['network', 'Networks'], ['rack', 'Racks'], ['script', 'Scripts']];
   var DONE = [['created', 'Created'], ['updated', 'Changed'], ['deleted', 'Deleted'], ['archived', 'Archived'], ['restored', 'Restored'], ['revealed', 'Password looked at'], ['flagged', 'Flagged'], ['labelled', 'Labelled'], ['commented', 'Commented']];
   var ACCOUNT = [['signed in', 'Signed in'], ['created user', 'User created'], ['invited user', 'User invited'], ['deleted user', 'User deleted'], ['updated user', 'User changed'], ['updated group', 'Group changed'], ['updated settings', 'Settings changed'], ['created api key', 'API key created'], ['refused a single sign-on', 'Single sign-on refused'], ['reset two-factor for', 'Two-factor reset']];
   function word(list, v) { var x = list.filter(function (o) { return o[0] === v; })[0]; return x ? x[1] : v; }

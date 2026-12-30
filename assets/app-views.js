@@ -232,8 +232,9 @@
       { key: 'networks', name: 'Networks', icon: 'network', href: base + '/networks', count: n(db.networks) },
       { key: 'racks', name: 'Racks', icon: 'rack', href: base + '/racks', count: n(db.racks) },
       { key: 'websites', name: 'Websites', icon: 'globe', href: base + '/websites', count: n(db.websites), quick: 'data-act="new-website" data-company="' + cid + '"' },
+      { key: 'scripts', name: 'Scripts', icon: 'code', href: base + '/scripts', count: n(db.scripts || []), quick: 'data-act="scr-new" data-company="' + cid + '"' },
       { key: 'expirations', name: 'Expirations', icon: 'calendar', href: base + '/expirations' }
-    ].filter(function (x) { return !off(x.key); });
+    ].filter(function (x) { return !off(x.key) && (A.remote || x.key !== 'scripts'); });
     var used = {}, hidden = 0; db.assets.forEach(function (a) { if (a.company === cid) used[a.layout] = (used[a.layout] || 0) + 1; });
     var item = function (o) { o.current = o.key === cur; return sideItem(o); };
     var groups = A.layoutGroups().map(function (gr) {
@@ -249,12 +250,12 @@
       '<nav>' + sideGroup('c-core', 'Core', core.map(item)) + groups + '</nav>' +
       '<div class="sidebar__foot">' + A.menu('kinds', icon('plus', 'icon--sm') + 'Add an asset', 'class="btn btn--block"', pick, true) + (hidden || all ? '<button type="button" class="btn btn--ghost btn--block" data-act="show-empty" aria-pressed="' + all + '">' + icon(all ? 'eyeoff' : 'eye', 'icon--sm') + (all ? 'Hide empty kinds' : 'Show ' + hidden + ' empty kinds') + '</button>' : '') + '</div></aside>';
   }
-  var GLOBAL_CORE = [['passwords', 'Passwords', 'key', 'View all passwords across all clients'], ['networks', 'Networks', 'network', 'View all networks across all clients'], ['racks', 'Racks', 'rack', 'View all racks across all clients'], ['websites', 'Websites', 'globe', 'View all websites across all clients'], ['expirations', 'Expirations', 'calendar', 'View and sort all expirations across all clients']];
+  var GLOBAL_CORE = [['passwords', 'Passwords', 'key', 'View all passwords across all clients'], ['networks', 'Networks', 'network', 'View all networks across all clients'], ['racks', 'Racks', 'rack', 'View all racks across all clients'], ['websites', 'Websites', 'globe', 'View all websites across all clients'], ['scripts', 'Scripts', 'code', 'A library for every client, and the scripts each client has'], ['expirations', 'Expirations', 'calendar', 'View and sort all expirations across all clients']];
   var GLOBAL_TOOLS = [['flag-review', 'Flag Review', 'flag', 'Review flags across the account to improve documentation'], ['process-completion', 'Process Completion', 'check', 'View all processes and their overall completion'], ['documentation-quality', 'Documentation Quality', 'star', 'See how much is documented for each client'], ['gold-standards', 'Gold Standards', 'star', 'View all examples of high-quality documentation'], ['leaderboard', 'Leaderboard', 'chart', 'Track user engagement with documentation scores']];
   /* The fixed pages, in the words of this installation and without the tools that are switched off. */
-  function said(list) { return list.filter(function (x) { return !off(x[0]); }).map(function (x) { return [x[0], W(x[1]), x[2], W(x[3])]; }); }
+  function said(list) { return list.filter(function (x) { return !off(x[0]) && (A.remote || x[0] !== 'scripts'); }).map(function (x) { return [x[0], W(x[1]), x[2], W(x[3])]; }); }
   function globalSidebar(cur) {
-    var db = A.db, cnt = { passwords: db.passwords.length, networks: db.networks.length, racks: db.racks.length, websites: db.websites.length };
+    var db = A.db, cnt = { passwords: db.passwords.length, networks: db.networks.length, racks: db.racks.length, websites: db.websites.length, scripts: (db.scripts || []).length };
     var none = A.remote && db.passwordAccess !== 'all' && !db.passwordAccess.length, mk = function (x) { var shut = none && x[0] === 'passwords'; return sideItem({ name: x[1], icon: x[2], href: '#/global/' + x[0], locked: shut, count: shut ? null : cnt[x[0]], current: cur === x[0] }); };
     return '<aside class="sidebar" aria-label="Global navigation"><nav>' + sideGroup('g-core', 'Core', said(GLOBAL_CORE).map(mk)) + sideGroup('g-tools', 'Documentation Tools', said(built(GLOBAL_TOOLS)).map(mk)) +
       A.layoutGroups().map(function (gr) { return sideGroup('g-' + slug(gr[0]), gr[0], gr[1].map(function (l) { return sideItem({ name: l.name, icon: l.icon, href: '#/global/l/' + l.id, count: db.assets.filter(function (a) { return a.layout === l.id; }).length, current: cur === 'l:' + l.id }); })); }).join('') + '</nav></aside>';
@@ -500,6 +501,7 @@
       main = racks.length === 1 ? crumbs(base.concat([['Racks'], [racks[0].name]])) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('rack') + '</span><h1>' + esc(racks[0].name) + '</h1></div><div class="btn-group">' + editButtons('rack', racks[0].id, newRack) + '</div></div>' + rackView(racks[0])
         : listHead(base.concat([[title]]), 'rack', title, '', newRack) + (racks.length ? racksTable('rack-' + cid, racks) : '<div class="card"><div class="empty"><p>Draw a rack, put the devices in it, and see at a glance what is free.</p>' + serverBtn('New Rack', 'mut-new', C + ' data-kind="rack"', 'plus') + '</div></div>'); }
     else if (key === 'websites') { title = 'Websites'; main = listHead(base.concat([[title]]), 'globe', title, '', btn('New', 'new-website', C, 'plus', 'btn--primary')) + websitesTable('web-' + cid, byCompany(db.websites, cid), false, cid); }
+    else if (key === 'scripts' && A.remote) { title = 'Scripts'; main = A.scriptsOf(c); }
     else if (key === 'expirations') { title = 'Expirations'; main = listHead(base.concat([[title]]), 'calendar', title, '') + expirationsTable('exp-' + cid, db.expirations.filter(function (e) { var a = expOf(e); return a && a.company === cid; })); }
     else if (key === 'l') {
       var l = A.layout(sub); if (!l) return notFound('Asset layout');

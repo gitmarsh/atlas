@@ -167,7 +167,7 @@
     logout: '<path d="M10 4H5v16h5"/><path d="M15 8l4 4-4 4M19 12H9"/>',
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
-    sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', up: '<path d="M7 14l5-5 5 5"/>', left: '<path d="M14 7l-5 5 5 5"/>', right: '<path d="M10 7l5 5-5 5"/>', first: '<path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/>', last: '<path d="M6 7l5 5-5 5M12 7l5 5-5 5"/>',
+    code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>', sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', up: '<path d="M7 14l5-5 5 5"/>', left: '<path d="M14 7l-5 5 5 5"/>', right: '<path d="M10 7l5 5-5 5"/>', first: '<path d="M12 7l-5 5 5 5M18 7l-5 5 5 5"/>', last: '<path d="M6 7l5 5-5 5M12 7l5 5-5 5"/>',
     download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>', upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M4 20h16"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14a6.5 6.5 0 013.5 6"/>', palette: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 1.6-2.2C13 17 14 16 15.5 16H18a3 3 0 003-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>'
   };
@@ -193,7 +193,7 @@
   App.layout = function (id) { return App.find(App.db.layouts, id); };
   App.asset = function (id) { return App.find(App.db.assets, id); };
   App.flagType = function (id) { return App.find(App.db.flagTypes, id) || { name: id, color: 'blue' }; };
-  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks' };
+  var COLL = { company: 'companies', asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
   App.info = function (type, id) {
     var list = App.db[COLL[type]]; if (!list) return null;
     var r = App.find(list, id); if (!r) return null;
@@ -207,6 +207,7 @@
     else if (type === 'website') { o.icon = 'globe'; o.href = '#/websites/' + id; }
     else if (type === 'network') { o.icon = 'network'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
     else if (type === 'rack') { o.icon = 'rack'; o.href = '#/racks/' + id; }
+    else if (type === 'script') { o.icon = 'code'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
     return o;
   };
   App.flagsFor = function (type, id) { return App.db.flags.filter(function (f) { return f.type === type && f.record === id; }); };
@@ -281,7 +282,7 @@
   App.hideToast = function () { document.getElementById('toast').hidden = true; undo = null; };
   /* A newer Atlas is there: offered at once, and loaded with the next page when nothing is open or half done. */
   App.updated = function () { App.toast('Atlas was updated', { undo: function () { location.reload(); }, label: 'Reload' }); };
-  App.loadUpdate = function () { if (!Api.outdated || Api.active || document.getElementById('modal-root').firstChild || !App.signedIn()) return false; location.reload(); return true; };
+  App.loadUpdate = function () { if (!Api.outdated || Api.active || App.unsaved && App.unsaved() || document.getElementById('modal-root').firstChild || !App.signedIn()) return false; location.reload(); return true; };
   App.undoToast = function () { var f = undo; App.hideToast(); if (f) f(); };
   App.demo = function (what) { App.toast('Demo only: ' + what + ' needs the real server and is not part of this prototype.'); };
 
@@ -484,7 +485,7 @@
   App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
 
   /* ---------- search ---------- */
-  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack']];
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack'], ['script', 'Scripts', 'code']];
   /* Finds a text in the names first, then in everything a record says: fields, notes, addresses, serial numbers. What
      was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
   var plain = {}; /* the words of an article, kept until it changes */
@@ -527,6 +528,7 @@
     look('website', db.websites, function (w) { return [w.name]; }, function (w) { return [['Notes', w.notes]]; });
     look('network', db.networks, function (n) { return [n.name, n.cidr]; }, function (n) { return [['VLAN', n.vlan], ['Description', n.description], ['Notes', n.notes]].concat((n.addresses || []).map(function (x) { return ['Address', x.address + (x.name ? ' ' + x.name : '')]; })); });
     look('rack', db.racks, function (k) { return [k.name]; }, function (k) { return [['Serial number', k.serial], ['Asset tag', k.assetTag], ['Description', k.description]]; });
+    look('script', db.scripts || [], function (s) { return [s.name]; }, function (s) { return [['Folder', s.folder], ['Description', s.description], ['Script', s.body]]; });
     return out;
   };
 })();
