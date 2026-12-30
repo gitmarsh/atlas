@@ -134,7 +134,7 @@
     return '<span class="btn-group"><button type="button" class="btn btn--ghost btn--icon" data-act="' + kind + '-edit" data-id="' + esc(r.id) + '" aria-label="Edit ' + esc(name) + '">' + icon('edit', 'icon--sm') + '</button>' + (del === false ? '' : '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="' + kind + '-del" data-id="' + esc(r.id) + '" aria-label="Delete ' + esc(name) + '">' + icon('trash', 'icon--sm') + '</button>') + '</span>';
   }
   function listsPage() {
-    return page('lists', 'Lists', 'menu', 'The choices behind drop-down fields. Use a list in a layout under Asset Layouts.', btn('New list', 'list-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-lists', rows: A.db.lists, rowId: function (l) { return l.id; },
+    return page('lists', 'Lists', 'menu', 'The choices behind drop-down fields. Use a list in a layout under Asset Layouts.', btn('New list', 'list-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-lists', phone: ['show'], rows: A.db.lists, rowId: function (l) { return l.id; },
       columns: [{ key: 'name', label: 'Name' }, { key: 'items', label: 'Items' }, { key: 'show', label: 'Choices', clip: true, get: function (l) { return l.entries.map(function (e) { return e.name; }).join(', '); } },
         { key: 'use', label: 'Used by', clip: true, get: function (l) { return l.builtin ? 'Atlas' : A.db.layouts.filter(function (x) { return x.fields.some(function (f) { return f.listId === l.id; }); }).map(function (x) { return x.name; }).join(', '); } },
         { key: 'act', label: '', sort: false, hide: false, html: function (l) { return actions('list', l, l.name, !l.builtin); } }] }));
@@ -174,16 +174,16 @@
   }
   function labelForm(l) { simpleForm(l ? 'Edit ' + l.name : 'New label', '/api/admin/labels', l, A.field('Name', 'name', l && l.name, { required: true }) + colorField(l ? l.color : '#2f80ed'), 'Label saved'); }
   function labelsPage() {
-    return page('labels', 'Labels', 'tag', 'Colored words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'A label is a word in a color, like “Leased” or “End of life”. Put it on any record and filter lists by it.', add: btn('New Label', 'label-new', '', 'plus'),
-      columns: [{ key: 'name', label: 'Label', html: chip }, { key: 'used', label: 'Records', get: function (l) { return A.db.recordLabels.filter(function (r) { return r.label === l.id; }).length; } }, { key: 'created', label: 'Created', html: function (l) { return A.date(l.created); } }, { key: 'act', label: '', sort: false, hide: false, html: function (l) { return actions('label', l, l.name); } }] }));
+    return page('labels', 'Labels', 'tag', 'Colored words you can put on any record, to sort and filter by.', btn('New Label', 'label-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-labels', phone: ['used'], rows: A.db.labels || [], rowId: function (l) { return l.id; }, empty: 'A label is a word in a color, like “Leased” or “End of life”. Put it on any record and filter lists by it.', add: btn('New Label', 'label-new', '', 'plus'),
+      columns: [{ key: 'name', label: 'Label', html: chip }, { key: 'used', label: 'Records', tell: true, get: function (l) { return A.db.recordLabels.filter(function (r) { return r.label === l.id; }).length; } }, { key: 'created', label: 'Created', html: function (l) { return A.date(l.created); } }, { key: 'act', label: '', sort: false, hide: false, html: function (l) { return actions('label', l, l.name); } }] }));
   }
 
   /* ================= flags ================= */
   var COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'].map(function (c) { return [c, c.charAt(0).toUpperCase() + c.slice(1)]; });
   function flagTypeForm(f) { simpleForm(f ? 'Edit ' + f.name : 'New flag', '/api/admin/flag-types', f, A.field('Name', 'name', f && f.name, { required: true }) + A.field('Color', 'color', f ? f.color : 'blue', { type: 'select', options: COLORS }), 'Flag saved'); }
   function flagsPage() {
-    return page('flags', 'Flags', 'flag', 'Flags mark records that need attention. Review them under Global › Flag Review.', btn('New Flag', 'flagtype-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-flags', rows: A.db.flagTypes, rowId: function (f) { return f.id; }, search: false, empty: 'No flags yet',
-      columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'used', label: 'In use', get: function (f) { return A.db.flags.filter(function (x) { return x.flag === f.id; }).length; } }, { key: 'act', label: '', sort: false, hide: false, html: function (f) { return actions('flagtype', f, f.name); } }] }));
+    return page('flags', 'Flags', 'flag', 'Flags mark records that need attention. Review them under Global › Flag Review.', btn('New Flag', 'flagtype-new', '', 'plus', 'btn--primary'), A.table({ id: 'ad-flags', phone: ['used'], rows: A.db.flagTypes, rowId: function (f) { return f.id; }, search: false, empty: 'No flags yet',
+      columns: [{ key: 'name', label: 'Flag', html: function (f) { return A.flagPills([{ flag: f.id }]); } }, { key: 'used', label: 'In use', tell: true, get: function (f) { return A.db.flags.filter(function (x) { return x.flag === f.id; }).length; } }, { key: 'act', label: '', sort: false, hide: false, html: function (f) { return actions('flagtype', f, f.name); } }] }));
   }
   function flagEdit(id) {
     var f = A.find(A.db.flags, id); if (!f) return;

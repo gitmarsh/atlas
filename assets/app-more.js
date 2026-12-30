@@ -92,7 +92,7 @@
     var db = A.db, cid = c.id, base = [[W('Clients'), '#/c'], [c.name, '#/c/' + cid]], C = 'data-company="' + cid + '"', main;
     if (key === 'kb') {
       var arts = H.byCompany(db.articles, cid).filter(function (a) { return !a.archived; });
-      var newBtn = btn('New Article', 'new-article', C, 'plus', 'btn--primary');
+      var newBtn = btn('New Article', 'new-article', C + (sub ? ' data-folder="' + esc(sub) + '"' : ''), 'plus', 'btn--primary');
       if (sub) {
         main = H.listHead(base.concat([['Knowledge Base', '#/c/' + cid + '/kb'], [sub]]), 'folder', sub, '', btn('Edit', 'kbf-rename', C + ' data-key="' + esc(sub) + '"', 'edit') + newBtn) +
           H.articlesTable('kbf-' + cid + '-' + sub.replace(/[^a-z0-9]+/gi, '-'), arts.filter(function (a) { return a.folder === sub; }));

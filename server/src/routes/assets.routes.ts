@@ -95,7 +95,8 @@ export function assetJson(db: DB, row: AssetRow, withCompany = true) {
   };
 }
 
-export const fieldsInput = z.array(z.object({ fieldId: z.string().min(1), value: z.union([z.string(), z.number(), z.boolean()]).optional() }));
+/** `was`: what the field held when the sender opened the record. Somebody else's change since then is not written over. */
+export const fieldsInput = z.array(z.object({ fieldId: z.string().min(1), value: z.union([z.string(), z.number(), z.boolean()]).optional(), was: z.string().optional() }));
 
 export const assetCreate = z.object({
   layoutId: z.string().min(1, 'Choose a layout'),
@@ -120,6 +121,9 @@ function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layou
   if (input.some((f) => secret.has(f.fieldId) && !(isNew && String(f.value ?? '') === ''))) requirePasswordAccess(db, user, companyId);
 }
 
+/** What is stored for a field. Older rows know only the label. */
+const storedIn = (rows: FieldRow[], f: { id: string; label: string }) => rows.find((r) => r.field_id === f.id) ?? rows.find((r) => r.heading === null && r.field_id === null && r.label === f.label);
+
 /** `untouched`: these keep what they have, also when an admin gave the field another type since. */
 function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[], untouched?: ReadonlySet<string>) {
   const details: Record<string, string> = {};
@@ -130,7 +134,7 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     given.set(f.fieldId, String(f.value ?? ''));
   });
   const prevById = new Map<string, FieldRow>();
-  previous?.forEach((p) => { if (p.field_id !== null) prevById.set(p.field_id, p); });
+  for (const f of layout.fields) { const p = storedIn(previous ?? [], f); if (p) prevById.set(f.id, p); }
 
   const rows = templateRows(layout.fields);
   const out: Array<{ position: number; heading: string | null; label: string | null; value: string; full: number; href: string | null; html: string | null; fieldId: string | null; expiry: string | null }> = [];
@@ -173,9 +177,25 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
   for (const r of out) ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
 }
 
+const storedFields = (db: DB, assetId: string) => all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
+
+/** Refuses when somebody else changed one of these fields since the sender opened the asset. Secrets are left out: nobody was shown them. */
+function refuseStaleFields(db: DB, assetId: string, layout: Layout, input: z.infer<typeof fieldsInput>): void {
+  const stored = storedFields(db, assetId), details: Record<string, string> = {};
+  for (const i of input) {
+    const f = layout.fields.find((x) => x.id === i.fieldId);
+    if (!f || f.type === 'secret' || i.was === undefined) continue;
+    const r = storedIn(stored, f), now = r?.html ?? r?.value ?? '', mine = String(i.value ?? '');
+    if (now === i.was || now === mine || (r?.value ?? '') === mine) continue;
+    const said = f.type === 'asset' ? one<{ name: string }>(db, 'SELECT name FROM assets WHERE id = ?', r?.value ?? '')?.name ?? '' : (r?.value ?? '').replace(/\s+/g, ' ');
+    details[`fields.${f.id}`] = `Somebody else ${said ? `changed this to “${said.length > 80 ? said.slice(0, 80) + '…' : said}”` : 'emptied this'} while you had it open. Save again to put yours in its place`;
+  }
+  if (Object.keys(details).length) throw new ApiError(409, 'conflict', 'Somebody else changed this asset while you had it open', details);
+}
+
 /** Changes these fields and leaves the others as they are, secrets included. */
 export function patchFields(db: DB, assetId: string, layout: Layout, changes: Map<string, string>): void {
-  const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId), others = previous.map((p) => p.field_id ?? '').filter((id) => id && !changes.has(id));
+  const previous = storedFields(db, assetId), others = layout.fields.map((f) => f.id).filter((id) => !changes.has(id));
   storeFields(db, assetId, layout, [...changes].map(([fieldId, value]) => ({ fieldId, value })), previous, new Set(others));
 }
 
@@ -240,13 +260,11 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const layout = layoutFields(db, row.layout_id);
     const user = req.user!;
     requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
+    refuseStaleFields(db, id, layout, body.fields ?? []);
     tx(db, () => {
       changeAsset(db, id, () => {
         if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
-        if (body.fields !== undefined) {
-          const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', id);
-          storeFields(db, id, layout, body.fields, previous);
-        }
+        if (body.fields?.length) patchFields(db, id, layout, new Map(body.fields.map((f) => [f.fieldId, String(f.value ?? '')])));
       });
       run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), user.name, id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name ?? row.name, record: { type: 'asset', id }, companyId: row.company_id });
@@ -282,6 +300,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const { id } = req.params as { id: string };
     const row = getAsset(db, id);
     const user = req.user!;
+    if (user.role !== 'admin') throw ApiError.forbidden('Only an administrator can delete an asset for good. Archive it instead');
     tx(db, () => {
       removeRecordMeta(db, 'asset', id);
       run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', id);
@@ -358,12 +377,12 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const shown = new Map<string, string>();
     head.forEach((h, j) => shown.set(h, rows[0]![j] ?? h));
     const problems: Record<string, string> = {};
-    const parsed: Array<{ name: string; values: Array<{ fieldId: string; value: string }> }> = [];
+    const parsed: Array<{ row: number; name: string; values: Array<{ fieldId: string; value: string }> }> = [];
     rows.slice(1).forEach((r, i) => {
       const cells = new Map<string, string>();
       head.forEach((h, j) => cells.set(h, byLabel.get(h)?.type === 'secret' ? r[j] ?? '' : (r[j] ?? '').trim())); // a secret keeps its spaces
       const name = cells.get('name') ?? '';
-      if (!name) return;
+      if (!name) { problems[`row${i + 2}.name`] = 'Name is required'; return; }
       const values: Array<{ fieldId: string; value: string }> = [];
       for (const [h, v] of cells) {
         if (h === 'name' || !v) continue;
@@ -372,7 +391,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
         try { coerceFieldValue(f, v); } catch (e) { problems[`row${i + 2}.${shown.get(h) ?? h}`] = (e as Error).message; }
         values.push({ fieldId: f.id, value: v });
       }
-      parsed.push({ name, values });
+      parsed.push({ row: i + 2, name, values });
     });
     if (Object.keys(problems).length) throw ApiError.badRequest('Some rows do not match the layout', problems);
     if (!parsed.length) throw ApiError.badRequest('No rows with a name were found', { csv: 'No rows with a name were found' });
@@ -383,8 +402,12 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       for (const p of parsed) {
         const id = newId('ast');
         db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, cid, layout.id, p.name, now, now, user.name);
-        storeFields(db, id, layout, p.values);
+        try { storeFields(db, id, layout, p.values); } catch (e) {
+          if (!(e instanceof ApiError) || !e.details) throw e;
+          for (const [k, v] of Object.entries(e.details)) { const label = layout.fields.find((f) => k === `fields.${f.id}`)?.label ?? k; problems[`row${p.row}.${shown.get(label.toLowerCase()) ?? label}`] = v; }
+        }
       }
+      if (Object.keys(problems).length) throw ApiError.badRequest('Some rows do not match the layout', problems); // and none is kept
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'imported', title: `${parsed.length} ${layout.name} rows`, companyId: cid });
     });
     return { imported: parsed.length };

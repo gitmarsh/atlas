@@ -33,6 +33,16 @@ describe('writing in an article', () => {
     expect((await call('GET', `/api/articles/${id}/versions/av_none`)).status).toBe(404);
   });
 
+  it('knows from the start who wrote an imported article, and keeps that text on the first change', async () => {
+    expect((await call('POST', '/api/companies/exampleco/articles/import', { csv: 'name,content\nBackups,Every night\n' }, dana)).body).toEqual({ imported: 1 });
+    id = one<{ id: string }>(t.db, "SELECT id FROM articles WHERE name = 'Backups'")!.id;
+    expect((await call('GET', `/api/articles/${id}`)).body).toMatchObject({ rev: 1, textBy: 'dana' });
+    await save({ html: '<p>Every hour</p>', rev: 1 });
+    const [v] = await versions();
+    expect((await call('GET', `/api/articles/${id}/versions/${v!.id}`)).body).toMatchObject({ html: '<p>Every night</p>', by: 'dana' });
+    expect((await save({ html: '<p>Never</p>', rev: 1 })).status).toBe(409);
+  });
+
   it('makes no version when only the folder or the portal switch changed, or nothing', async () => {
     await save({ folder: 'Network' }); await save({ public: true }); await save({ html: '<p>one</p>' });
     expect(await versions()).toEqual([]);

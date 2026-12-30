@@ -14,7 +14,7 @@
 
   /* o: { side: 'right' | 'left', at: 0 (top) to 1 (bottom), moved(side, at) }. */
   window.App.orb = function (shell, orb, card, o) {
-    var side = o.side === 'left' ? 'left' : 'right', at = o.at >= 0 && o.at <= 1 ? o.at : 1, x = { v: 0, speed: 0, to: 0 }, y = { v: 0, speed: 0, to: 0 }, frame = 0, last = 0, dragged = false, end = null, calm = matchMedia('(prefers-reduced-motion: reduce)');
+    var side = o.side === 'left' ? 'left' : 'right', at = o.at >= 0 && o.at <= 1 ? o.at : 1, x = { v: 0, speed: 0, to: 0 }, y = { v: 0, speed: 0, to: 0 }, frame = 0, last = 0, dragged = false, end = null, calm = matchMedia('(prefers-reduced-motion: reduce)'), phone = matchMedia('(max-width: 760px)');
     function zoom() { return parseFloat(getComputedStyle(document.body).zoom) || 1; }
     function room() { return { x: shell.clientWidth - orb.offsetWidth - EDGE, y: shell.clientHeight - orb.offsetHeight - EDGE }; }
     function write() { orb.style.transform = 'translate3d(' + x.v.toFixed(2) + 'px,' + y.v.toFixed(2) + 'px,0)'; }
@@ -31,6 +31,7 @@
     /* To its place at the edge, and the conversation beside it: level with the orb as far as there is room for it. */
     function settle(quick) {
       if (end || !shell.clientHeight) return;
+      EDGE = phone.matches ? 6 : 16; /* the margin the page keeps for it: app.css */
       var r = room(), h = shell.clientHeight, ty = EDGE + at * Math.max(0, r.y - EDGE), least = Math.min(TALL, h - 2 * EDGE), low = at >= 0.5;
       var gap = clamp(low ? h - ty - orb.offsetHeight : ty, EDGE, h - EDGE - least);
       go(side === 'right' ? r.x : EDGE, ty, quick);

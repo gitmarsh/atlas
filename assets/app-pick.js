@@ -53,7 +53,10 @@
     });
   }
   /* One dialog for all of it: what goes, what goes with it, and the way that can be undone. */
+  /* An asset, and a client with all its assets, only an administrator can delete for good. Everybody can archive them. */
+  A.canDelete = function (type) { return !A.remote || A.isAdmin() || type !== 'asset' && type !== 'company'; };
   A.askDelete = function (type, ids, back) {
+    if (!A.canDelete(type)) { A.toast('Only an administrator can delete this for good. Archive it instead', true); return; }
     var recs = ids.map(function (id) { return A.info(type, id); }).filter(Boolean); if (!recs.length) return;
     var one = recs.length === 1 && recs[0], link = one && one.rec.synced && typeof one.rec.synced === 'object' ? one.rec.synced : null, body = '', typed = '';
     if (link && !link.writable) { A.toast('This password is managed in Bitwarden. Delete it there', true); return; }

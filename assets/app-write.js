@@ -17,19 +17,38 @@
   function mine() { return w.page.parts(); }
 
   /* ================= beginning and ending ================= */
-  function start(id, at) {
+  function start(id, at, fresh) {
     var a = find(id); if (!a || copyOf(a) || !A.remote) return;
     if (w && w.id === id) return;
-    if (w) { end().then(function (ok) { if (ok) start(id, at); else A.toast('“' + w.title.value + '” is not saved yet. Atlas keeps trying', true); }); return; }
+    if (w) { end().then(function (ok) { if (ok) start(id, at, fresh); else A.toast('“' + w.title.value + '” is not saved yet. Atlas keeps trying', true); }); return; }
     var el = D.createElement('div'); el.className = 'write';
-    el.innerHTML = '<div class="write__ask" hidden></div>' + A.editorBox('', '', ' ed--page"', true);
+    el.innerHTML = about(a) + '<div class="write__ask" hidden></div>' + A.editorBox('', '', ' ed--page"', true);
     var title = D.createElement('textarea'); title.className = 'write__title'; title.id = 'write-title'; title.rows = 1; title.maxLength = 300; title.value = a.name; title.setAttribute('aria-label', 'Title'); title.placeholder = 'Title';
     w = { id: id, el: el, box: el.querySelector('.ed'), title: title, base: parts(a.html), name: a.name, rev: a.rev || 0, dirty: false, saving: null, timer: 0, since: 0, state: '', others: [], clash: null };
     w.page = A.pageEditor(w.box, el.querySelector('.ed__place'), a.html, { label: 'Text of the article', change: edited, upload: upload });
     title.addEventListener('input', function () { grow(); edited(); });
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter' || (e.key === 'ArrowDown' && title.selectionStart === title.value.length)) { e.preventDefault(); w.page.focus(); } });
     A.render(); look();
+    if (fresh) { title.focus(); title.select(); return; }
     if (at) { var to = w.page.caret(at.n); window.scrollBy(0, (to.top + to.bottom) / 2 - at.y); } else w.page.focus(); /* the text stays under the pointer */
+  }
+  /* ================= folder and client portal ================= */
+  function portalBox(a) { return '<label class="check"><input type="checkbox" data-act="write-portal" data-id="' + esc(a.id) + '"' + (a.public ? ' checked' : '') + '>' + A.words('Show it in the client portal') + '</label>'; }
+  function about(a) {
+    var names = {}; A.db.articles.forEach(function (x) { if ((x.company || '') === (a.company || '') && x.folder) names[x.folder] = 1; });
+    return '<div class="write__about"><label class="write__folder">' + icon('folder', 'icon--sm') + '<span>Folder</span><input class="input" type="text" maxlength="200" list="write-folders" placeholder="None" data-act="write-folder" data-id="' + esc(a.id) + '" value="' + esc(a.folder) + '"></label><datalist id="write-folders">' +
+      Object.keys(names).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist>' + portalBox(a) + '</div>';
+  }
+  /* Only the one that was changed is sent, so what somebody else changed stays. */
+  function keep(id, body) {
+    var a = find(id), k = Object.keys(body)[0]; if (!a || a[k] === body[k]) return Promise.resolve();
+    return Api.try(Promise.resolve(w && w.id === id && w.saving).then(function () { return Api.put(url(id), body); }), null).then(function (r) { if (r) A.apiC.keepArticle(r); same(); A.render(); });
+  }
+  /* What the fields say follows the article, but not while somebody is typing in one. */
+  function same() {
+    var a = w && find(w.id); if (!a) return;
+    var f = w.el.querySelector('[data-act=write-folder]'), p = w.el.querySelector('[data-act=write-portal]');
+    if (D.activeElement !== f) f.value = a.folder; p.checked = a.public;
   }
   /* Where a click into the finished text is: behind how many letters, which are the same in the editor. */
   function spot(root, x, y) {
@@ -41,7 +60,8 @@
   /* Saves what is left and closes the editor. False when that did not work: then it stays, and goes on trying. */
   function end() {
     var me = w; if (!me) return Promise.resolve(true);
-    return save(true).then(function () {
+    var folder = me.el.querySelector('[data-act=write-folder]').value.trim();
+    return save(true).then(function () { return me.gone ? null : keep(me.id, { folder: folder }); }).then(function () {
       if (w !== me) return true;
       if ((me.dirty || me.clash) && !me.gone) return false;
       Api.post(url(me.id, '/editing'), { tab: TAB, done: true }).catch(function () {});
@@ -108,7 +128,7 @@
     }).catch(function () {});
   }
   function take(r, theirs, text) {
-    w.page.put(text); outline(); w.clash = null; w.rev = r.rev; w.base = theirs; w.name = r.name; A.apiC.keepArticle(r);
+    w.page.put(text); outline(); w.clash = null; w.rev = r.rev; w.base = theirs; w.name = r.name; A.apiC.keepArticle(r); same();
     w.dirty = mine().join('') !== theirs.join('') || w.title.value.trim() !== r.name; w.since = Date.now();
     ask(); if (w.dirty) soon(); say();
   }
@@ -156,9 +176,11 @@
     on: function (id) { return !!w && w.id === id; },
     can: function (a) { return A.remote && !copyOf(a); },
     start: start,
+    /* On an article that is written elsewhere, this is the one thing to decide here. */
+    portal: function (a) { return A.remote && copyOf(a) ? '<div class="write__about">' + portalBox(a) + '</div>' : ''; },
     buttons: function (a) {
       if (!A.remote) return '';
-      return (w && w.id === a.id ? btn('Done', 'write-end', a.id, 'check', 'btn--primary') : '') + btn('Details', 'write-about', a.id, 'folder') + btn('History', 'write-past', a.id, 'clock');
+      return (w && w.id === a.id ? btn('Done', 'write-end', a.id, 'check', 'btn--primary') : '') + btn('History', 'write-past', a.id, 'clock');
     }
   };
 
@@ -167,7 +189,7 @@
   A.beforeRender = function () {
     if (before0) before0.apply(this, arguments);
     had = null; if (!w || !w.el.isConnected) return;
-    var t = w.title; had = { title: D.activeElement === t ? [t.selectionStart, t.selectionEnd] : null, text: w.page.view.hasFocus() };
+    var t = w.title; had = { title: D.activeElement === t ? [t.selectionStart, t.selectionEnd] : null, text: w.page.view.hasFocus(), field: w.el.querySelector('.write__about').contains(D.activeElement) ? D.activeElement : null };
   };
   A.afterRender = function () {
     if (after0) after0.apply(this, arguments);
@@ -177,6 +199,7 @@
     slot.replaceWith(w.el); D.getElementById('write-name').replaceWith(w.title); grow(); say(); outline();
     if (!had) return;
     if (had.title) { w.title.focus({ preventScroll: true }); w.title.setSelectionRange(had.title[0], had.title[1]); }
+    if (had.field) had.field.focus({ preventScroll: true });
     if (had.text) w.page.focus();
   };
   var unsaved0 = A.unsaved; A.unsaved = function () { return !!w && (w.dirty || !!w.saving) || !!(unsaved0 && unsaved0()); };
@@ -230,7 +253,6 @@
     var id = el.getAttribute('data-id');
     switch (act) {
       case 'write-end': end().then(function (ok) { if (ok) A.render(); else if (w && !w.clash) A.toast(w.failed || 'Not saved yet', true); }); return true;
-      case 'write-about': A.apiC.articleForm(find(id)); return true;
       case 'write-jump': var to = heads()[+id]; if (to) to.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return true;
       case 'write-past': history(id); return true;
       case 'write-version': version(id); return true;
@@ -239,6 +261,13 @@
       case 'write-theirs': settle('theirs'); return true;
     }
     return click0 ? click0.apply(this, arguments) : false;
+  };
+  var change0 = A.extraChange;
+  A.extraChange = function (act, el) {
+    var id = el.getAttribute('data-id');
+    if (act === 'write-folder') { keep(id, { folder: el.value.trim() }); return true; }
+    if (act === 'write-portal') { keep(id, { public: el.checked }); return true; }
+    return change0 ? change0.apply(this, arguments) : false;
   };
   /* A plain click into the text begins writing at that place. Marking text, links and pictures stay what they are. */
   var down = null;
