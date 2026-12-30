@@ -43,6 +43,8 @@ export interface Device {
   importable: boolean;
   /** An empty value says nothing, unless it is `known`: then there is none any more. */
   facts: { spec: FieldSpec; value: string; known?: boolean }[];
+  /** What the status field says instead of "Active", for one that the provider still lists although it is over. */
+  over?: string;
 }
 
 interface LinkRow { external_id: string; source_id: string; asset_id: string | null; synced: string }
@@ -84,7 +86,7 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
       } else if (!link) count.linked++;
 
       const synced = link ? (JSON.parse(link.synced) as Record<string, string>) : {};
-      const facts = [...d.facts, { spec: status, value: 'Active' }];
+      const facts = [...d.facts, { spec: status, value: d.over || 'Active' }];
       const others = isNew ? [] : claims(db, id, asset.id), shared = others.length > 0;
       const changed = fill(db, layouts, asset, facts, synced, isNew, others);
       if (!shared && asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }

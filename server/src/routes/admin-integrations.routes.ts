@@ -131,8 +131,8 @@ const integrations: RoutePlugin = (app, ctx) => {
     if (missing.length) result = { ok: false, message: `Missing ${missing.join(', ')}` };
     else {
       try {
-        await adapterFor(row.provider).test(contextFor(row));
-        result = { ok: true, message: 'Connected' };
+        const said = await adapterFor(row.provider).test(contextFor(row));
+        result = { ok: true, message: typeof said === 'string' ? said : 'Connected' };
       } catch (e) {
         result = { ok: false, message: e instanceof Error ? e.message : String(e) };
       }

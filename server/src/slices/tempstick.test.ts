@@ -15,7 +15,7 @@ beforeEach(async () => {
   t = await makeTestApp(); seen = [];
   api = {
     '/sensors/all': { groups: [], items: [
-      sensor('TS00DEF456', 'ExampleCo Server Room', { last_temp: 28.4, nist: { url: 'https://files.mytempstick.com/c.pdf', uploaded_at: '2026-01-02 12:00:00', expires_at: '2028-01-02 12:00:00' }, location_notes: 'Top of rack 1', zip_code: '78701' }),
+      sensor('TS00DEF456', 'ExampleCo Server Room', { last_temp: 28.4, nist: { url: 'https://files.mytempstick.com/c.pdf', uploaded_at: '2026-01-02 12:00:00', expires_at: '2028-01-02 12:00:00' }, location_notes: 'Top of rack 1', zip_code: '78701', zip_code_source: 'user' }),
       sensor('EX00ABC123', 'Server Room', { type: 'EX', last_tcTemp: '4.4', last_pwr: '1', last_voltage: '2.35', battery_pct: 7, use_log_mode: '1', rssi: '-80' }), sensor('TS00OLD001', '', { version: '1200', last_tcTemp: 'n', last_voltage: '0', battery_pct: 100 })] },
     '/user': { temp_pref: 'F', timezone: 'America/Chicago', email: 'owner@example.com' },
     '/alerts/all': [rule({ sensors: ['TS00DEF456'] }), rule({ reading_type: 'connection', reading_condition: 'lost', reading_value: '0.00', sensors_global: '1' }), rule({ reading_type: 'humidity', reading_condition: 'below', reading_value: '20.00', sensors_global: '1', always_active: '0' }), rule({ enabled: '0', reading_value: '1', sensors_global: '1' })],

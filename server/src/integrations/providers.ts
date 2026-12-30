@@ -153,6 +153,7 @@ export const PROVIDERS: Provider[] = [
     code: 'bitwarden', name: 'Bitwarden', category: 'secrets',
     blurb: 'Keep client passwords in step with Bitwarden or Vaultwarden, one way or both, per collection or folder.',
     baseUrl: 'https://vault.bitwarden.com',
+    regions: [{ name: 'United States', url: 'https://vault.bitwarden.com' }, { name: 'Europe', url: 'https://vault.bitwarden.eu' }],
     auth: { kind: 'clientSecret', fields: [
       { key: 'clientId', label: 'Personal API key: client ID', placeholder: 'user.…' },
       { key: 'clientSecret', label: 'Personal API key: client secret', secret: true },
