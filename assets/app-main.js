@@ -314,7 +314,7 @@
       case 'modal-back': if (e.target === el) A.leaveModal(); break;
       case 'modal-close': A.leaveModal(); break;
       case 'mobile-nav': UI.mobileNav = !UI.mobileNav; A.render(); break;
-      case 'theme': db.prefs.theme = A.dark() ? 'light' : 'dark'; A.save(); A.render(); break;
+      case 'theme': A.spread(el, function () { db.prefs.theme = A.dark() ? 'light' : 'dark'; A.save(); A.render(); }); break;
       case 'compact': db.prefs.compact = !db.prefs.compact; A.save(); A.render(); break;
       case 'signout': remember(''); A.hideToast(); A.setSignedIn(false); if (A.forget) A.forget(); navigated = true; location.hash = '#/login'; break;
       case 'reset': closeMenus(); A.confirm('Reset demo data', 'Discard every change made in this browser and restore the sample records?', 'Reset', function () { A.reset(); }); break;

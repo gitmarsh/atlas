@@ -29,7 +29,13 @@
     }
     return list;
   }
-  function state(r) { var s = draft[r.id]; if (!s || !s.dirty && s.of !== r) s = draft[r.id] = { of: r, items: read(r), side: s ? s.side : 'front', sel: null, arm: null, target: null, note: '' }; return s; }
+  /* Read anew after saving or a sync: what still stands where it stood stays the same piece, so only what is new moves. */
+  function state(r) {
+    var s = draft[r.id]; if (s && (s.dirty || s.of === r)) return s;
+    var items = read(r); if (s) items.forEach(function (x) { var o = s.items.filter(function (y) { return y.u === x.u && y.h === x.h; })[0]; if (o) x.id = o.id; });
+    return draft[r.id] = { of: r, items: items, side: s ? s.side : 'front', sel: null, arm: null, target: null, note: '' };
+  }
+  function stale(id) { var s = draft[id]; if (s) { s.dirty = false; s.of = null; } }
   function fits(r, s, u, h, skip) { return u >= r.start && u + h - 1 <= top(r) && !s.items.some(function (x) { return x.id !== skip && u < x.u + x.h && x.u < u + h; }); }
   function taken(r, s, but) {
     var on = {}; A.db.racks.forEach(function (o) { if (o.id !== r.id) Object.keys(o.units).forEach(function (u) { if (o.units[u].a) on[o.units[u].a] = 1; }); });
@@ -48,7 +54,7 @@
     }
     var gear = s.items.map(function (x) {
       var f = look(x), rear = s.side === 'rear' && !/^(blank|shelf|cable|reserved)$/.test(f), t = (f === 'reserved' && !/^reserved/i.test(x.n) ? 'Reserved: ' : '') + name(x);
-      return '<button type="button" class="gear face f-' + f + (rear ? ' f-rear' : '') + '" data-act="rk-gear" ' + R + ' data-key="' + x.id + '"' + (may ? ' draggable="true"' : '') + ' style="--at:' + floor(r, x.u, x.h) + ';--h:' + x.h + '" aria-pressed="' + (s.sel === x.id) + '" aria-label="' + esc(t + ', ' + span(x.u, x.h)) + '"><span>' + esc(t) + '</span></button>';
+      return '<button type="button" class="gear face f-' + f + (rear ? ' f-rear' : '') + '" data-act="rk-gear" ' + R + ' data-key="' + x.id + '"' + (may ? ' draggable="true"' : '') + ' data-live="gear ' + esc(r.id) + ':' + x.id + '" data-is="' + floor(r, x.u, x.h) + '" style="--at:' + floor(r, x.u, x.h) + ';--h:' + x.h + '" aria-pressed="' + (s.sel === x.id) + '" aria-label="' + esc(t + ', ' + span(x.u, x.h)) + '"><span>' + esc(t) + '</span></button>';
     }).join('');
     var says = arm ? 'Pick a free unit for ' + (arm.move || arm.a ? arm.n : 'the ' + (arm.n === arm.n.toUpperCase() ? arm.n : arm.n.toLowerCase())) + ' (' + arm.h + 'U).' : s.target ? 'U' + s.target + ' picked. Choose what goes there.' : s.note || (!may ? 'What stands where.' : TOUCH.matches ? 'Pick a part, then a free unit.' : 'Drag equipment into the rack, or pick a part and then a unit.');
     var left = devices(r, s), pairs = function (l) { return '<dl class="pairs">' + l.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>'; };
@@ -62,8 +68,8 @@
         (may && look(sel) !== 'reserved' ? '<label class="nudge"><span>Power draw in watts</span><input class="input" type="number" min="0" max="100000" id="rk-watts" data-act="rk-watts" ' + R + ' style="width:104px" value="' + (sel.w || '') + '"></label>' : '') +
         '<div class="btn-group">' + (sel.a && A.asset(sel.a) ? '<a class="btn" href="#/a/' + esc(sel.a) + '">Open record</a>' : '') + (may ? btn('Remove from rack', 'rk-out', R, '', 'btn--ghost btn--danger') : '') + '</div></section>';
     return (r.description ? '<p class="page-desc">' + esc(r.description) + '</p>' : '') + '<div class="bench"><section class="panel bench__main" aria-label="Rack"><div class="bench__in"><div class="bench__tools">' + add + piece + '</div><div class="bench__rack"><div class="bench__top"><div class="seg" role="group" aria-label="Side">' + [['front', 'Front'], ['rear', 'Rear']].map(function (x) { return '<button type="button" data-act="rk-side" ' + R + ' data-key="' + x[0] + '" aria-pressed="' + (s.side === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
-      '<div class="rack' + (may ? '' : ' rack--fixed') + '" data-rack="' + esc(r.id) + '"><div class="rack__bay" style="--n:' + n + '"><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__in">' + slots + gear + '<div class="ghost" aria-hidden="true" hidden></div></div></div></div></div></div></section>' +
-      '<div class="bench__side"><section class="panel">' + A.gauge(used / n, Math.round(used / n * 100) + '%', used + ' of ' + n + ' units used') + '<p class="muted" style="margin-top:14px;text-align:center"><strong style="color:var(--text)">' + (n - used) + '</strong> units free, largest gap <strong style="color:var(--text)">' + gap + 'U</strong></p></section>' +
+      '<div class="turn"><div class="rack' + (may ? '' : ' rack--fixed') + '" data-rack="' + esc(r.id) + '" data-live="rack ' + esc(r.id) + '" data-is="' + s.side + '"><div class="rack__bay" style="--n:' + n + '"><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__rail" aria-hidden="true">' + nums + '</div><div class="rack__in">' + slots + gear + '<div class="ghost" aria-hidden="true" hidden></div></div></div></div></div></div></div></section>' +
+      '<div class="bench__side"><section class="panel">' + A.gauge(used / n, Math.round(used / n * 100) + '%', used + ' of ' + n + ' units used', 'rack:' + r.id) + '<p class="muted" style="margin-top:14px;text-align:center"><strong style="color:var(--text)">' + (n - used) + '</strong> units free, largest gap <strong style="color:var(--text)">' + gap + 'U</strong></p></section>' +
       '<section class="panel"><h2>Details</h2>' + pairs(facts) + (may && blank.length ? '<p class="muted small" style="margin-top:10px">Not filled in: ' + blank.join(', ') + '. <button type="button" class="linklike" style="min-height:0;padding:0;text-decoration:underline" data-act="mut-edit" data-kind="rack" ' + R + '>Add details</button></p>' : '') + '</section>' + (may ? A.filesGroup('rack', r.id) : '') + '</div></div>';
   }
   A.rackPage = function (c, r) {
@@ -90,7 +96,7 @@
     var units = {}, bare = s.items.filter(function (x) { return !x.a && !x.n.trim(); })[0];
     if (bare) { s.sel = bare.id; s.note = 'Give ' + span(bare.u, bare.h) + ' a name first.'; A.render(); var f = D.getElementById('rk-name'); if (f) f.focus(); return; }
     s.items.forEach(function (x) { for (var i = 0; i < x.h; i++) { var e = units[x.u + i] = x.a ? { assetId: x.a } : { label: x.n.trim() }; e.base = x.u; if (x.k) e.kind = x.k; if (!i && x.w) e.watts = x.w; } });
-    Api.try(Api.put('/api/racks/' + encodeURIComponent(r.id) + '/units', { units: units }), 'Layout saved').then(function (ok) { if (ok) { delete draft[r.id]; A.loadRemote().then(function () { A.render(); }); } });
+    Api.try(Api.put('/api/racks/' + encodeURIComponent(r.id) + '/units', { units: units }), 'Layout saved').then(function (ok) { if (ok) { stale(r.id); A.loadRemote().then(function () { A.render(); }); } });
   }
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
@@ -107,7 +113,7 @@
       case 'rk-more': grow(1); break;
       case 'rk-less': grow(-1); break;
       case 'rk-out': if (sel) { s.items = s.items.filter(function (x) { return x !== sel; }); s.sel = null; changed(s, name(sel) + ' removed.'); } break;
-      case 'rk-undo': delete draft[r.id]; break;
+      case 'rk-undo': stale(r.id); break;
       case 'rk-save': save(r, s); return;
     }
     A.render();
@@ -138,7 +144,7 @@
 
   /* ================= dragging ================= */
   /* The page is not drawn anew while something is dragged: that would end the drag. Only the ghost moves. */
-  var held = null;
+  var held = null, dropped = false;
   function rackOf(el) { return A.find(A.db.racks, el.getAttribute('data-id') || el.getAttribute('data-rack')); }
   function ghost(r, s, u) {
     var g = D.querySelector('.ghost'); if (!g) return; g.hidden = u == null || !s.arm; if (g.hidden) return;
@@ -154,7 +160,44 @@
   });
   D.addEventListener('dragover', function (e) { if (!held) return; var on = e.target.closest && e.target.closest('.rack__in'), s = state(held); if (on) { e.preventDefault(); ghost(held, s, unitAt(held, e)); } else ghost(held, s, null); });
   D.addEventListener('drop', function (e) { if (!held || !e.target.closest('.rack__in')) return; e.preventDefault(); put(held, state(held), unitAt(held, e)); });
-  D.addEventListener('dragend', function () { if (!held) return; state(held).arm = null; held = null; A.render(); });
+  D.addEventListener('dragend', function () { if (!held) return; state(held).arm = null; held = null; dropped = true; A.render(); dropped = false; });
   D.addEventListener('mouseover', function (e) { var el = e.target.closest && e.target.closest('.rack__in'), r = el && rackOf(el.closest('.rack')); if (held || !r) return; var slot = e.target.closest('.slot'); ghost(r, state(r), slot ? +slot.getAttribute('data-key') : null); });
   D.addEventListener('keydown', function (e) { if (e.key !== 'Escape' || !D.querySelector('.rack')) return; var r = rackOf(D.querySelector('.rack')), s = r && draft[r.id]; if (s && (s.arm || s.target) && !D.getElementById('modal-form')) { s.arm = s.target = null; A.render(); } });
+
+  /* ================= what moves (app-motion.js) ================= */
+  var LIGHTS = /f-(server|switch|firewall|nas|ups)\b/;
+  /* New equipment comes in from the front, clicks home, and its lights come on. What was in there already glides to its new unit. */
+  A.live.gear = function (el, is, was, o) {
+    if (!o.before['rack ' + o.key.slice(5).split(':')[0]]) return;
+    if (A.calm()) { if (was === undefined) A.play(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 240 }, o.late); return; }
+    if (was !== undefined && !dropped) {
+      A.play(el, [{ transform: 'translateY(' + (is - was) * 24 + 'px)', zIndex: 4 }, { transform: 'none', zIndex: 4 }], { duration: Math.min(420, 170 + 9 * Math.abs(is - was)), easing: 'cubic-bezier(.3, 0, .2, 1)' }, o.late); return;
+    }
+    /* What was dragged is at the rack already, so it only has the last bit to go. */
+    var far = 'perspective(900px) translate3d(0, 22px, ' + (dropped ? 90 : 210) + 'px)', home = 'perspective(900px) translate3d(0, 0, 0)', ms = dropped ? 420 : 620, lift = '0 30px 40px -10px rgba(0, 0, 0, .55)', edge = '0 0 0 2px rgba(255, 255, 255, .95)', rest = getComputedStyle(el).boxShadow;
+    A.play(el, [
+      { transform: far, opacity: dropped ? 1 : 0, boxShadow: lift, zIndex: 5, easing: 'cubic-bezier(.45, 0, .3, 1)' }, { opacity: 1, offset: 0.25 },
+      { transform: home, boxShadow: edge, zIndex: 5, offset: 0.68, easing: 'ease-out' }, { transform: 'perspective(900px) translate3d(0, 0, -34px)', boxShadow: edge, zIndex: 5, offset: 0.78, easing: 'ease-out' }, { transform: home, opacity: 1, boxShadow: rest, zIndex: 5 }
+    ], { duration: ms }, o.late);
+    if (LIGHTS.test(el.className)) A.play(el, [{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0.1, offset: 0.3 }, { opacity: 1, offset: 0.42 }, { opacity: 0.25, offset: 0.6 }, { opacity: 1 }], { duration: 640, delay: ms * 0.8, fill: 'backwards', pseudoElement: '::after' }, o.late);
+  };
+  /* And out the same way. */
+  A.live.gear.gone = function (el) {
+    var rack = el.closest('.rack'), id = rack && rack.getAttribute('data-rack'), now = [].filter.call(D.querySelectorAll('.rack'), function (x) { return x.getAttribute('data-rack') === id; })[0]; if (!now) return;
+    el.inert = true; el.removeAttribute('data-live'); now.querySelector('.rack__in').appendChild(el);
+    var out = function () { el.remove(); };
+    el.animate(A.calm() ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'perspective(900px) translate3d(0, 0, 0)', zIndex: 5 }, { transform: 'perspective(900px) translate3d(0, 18px, 170px)', opacity: 0, zIndex: 5 }], { duration: 260, easing: 'cubic-bezier(.4, 0, .8, .5)' }).finished.then(out, out);
+  };
+  /* Front and Rear are two sides of one cabinet: it turns around, with the side of before on its back. */
+  A.live.rack = function (el, is, was, o) {
+    var old = o.old, stage = el.parentNode; if (was === undefined || !old || o.late > 900) return;
+    old.inert = true; old.setAttribute('aria-hidden', 'true'); old.removeAttribute('data-live'); old.removeAttribute('data-rack'); old.classList.add('rack--away'); stage.appendChild(old);
+    var clear = function () { [].forEach.call(stage.querySelectorAll('.rack--away, .turn__side'), function (x) { x.remove(); }); stage.classList.remove('is-turning'); };
+    if (A.calm()) { A.play(old, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' }, o.late).finished.then(clear, clear); return; }
+    stage.insertAdjacentHTML('beforeend', '<i class="turn__side"></i><i class="turn__side turn__side--right"></i>'); stage.classList.add('is-turning');
+    /* Seen from the middle of the window, however tall the rack is. */
+    var b = stage.getBoundingClientRect(), z = b.height / stage.offsetHeight || 1; stage.style.transformOrigin = '50% ' + Math.min(stage.offsetHeight, Math.max(0, (innerHeight / 2 - b.top) / z)) + 'px';
+    var at = function (deg) { return 'perspective(2200px) translateZ(-70px) rotateY(' + deg + 'deg)'; };
+    A.play(stage, [{ transform: at(is === 'rear' ? 180 : -180) }, { transform: at(0) }], { duration: 900, easing: 'cubic-bezier(.55, 0, .2, 1)' }, o.late).finished.then(clear, clear);
+  };
 })();

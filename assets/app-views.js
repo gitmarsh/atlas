@@ -204,7 +204,7 @@
     return (A.db.runs || []).map(function (r) {
       var p = A.find(A.db.processes, r.process), total = p ? (p.tasks || []).reduce(function (n, t) { return n + (t.subs || []).length; }, 0) : 0;
       var done = Object.keys(r.done || {}).filter(function (k) { return r.done[k]; }).length, c = p && A.company(p.company);
-      return total && done < total ? { icon: 'play', title: p.name, sub: (c ? c.name + ' · ' : '') + done + ' of ' + total + ' done · started ' + A.ago(r.started), href: '#/processes/' + p.id } : null;
+      return total && done < total ? { lead: A.arc(done / total), title: p.name, sub: (c ? c.name + ' · ' : '') + done + ' of ' + total + ' done · started ' + A.ago(r.started), href: '#/processes/' + p.id } : null;
     }).filter(Boolean).slice(0, 8);
   }
   function qualityChart(counts) {
@@ -415,12 +415,13 @@
     var address = lines.map(function (l) { return '<span class="addr">' + l.map(function (p, i) { return '<span>' + esc(p) + (i < l.length - 1 ? ',' : '') + '</span>'; }).join(' ') + '</span>'; }).join('');
     var up = c.parent && A.company(c.parent), kids = db.companies.filter(function (x) { return A.remote && x.parent === cid; }), cl = function (x) { return link('#/c/' + x.id, x.name); };
     var dl = function (l, v, wide) { return '<div' + (wide ? ' class="summary__wide"' : '') + '><dt>' + l + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
-    var over = flagBanners('company', cid) +
+    var rail = A.remote && A.qualityPanel ? A.qualityPanel(c) : '', files = A.remote ? '<div style="margin-bottom:16px">' + A.filesGroup('company', cid) + '</div>' : '';
+    var over = flagBanners('company', cid) + (rail ? '<div class="railed"><div>' : '') +
       '<dl class="card summary">' + (c.nickname ? dl('Nickname', esc(c.nickname)) : '') + (up ? dl('Belongs to', cl(up)) : '') + (kids.length ? dl('Has', kids.map(cl).join(', ')) : '') + dl('Type', esc(c.type)) + dl(W('Client ID Number'), esc(c.idNumber)) + dl('Address', address + (A.remote && addr ? '<a class="small" href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(addr) + '" target="_blank" rel="noopener noreferrer">Open map ' + icon('external', 'icon--sm') + '</a>' : ''), true) + dl('Phone', esc(c.phone)) + dl('Fax', esc(c.fax)) +
       dl('Website', c.website ? '<a href="https://' + esc(c.website) + '" target="_blank" rel="noopener noreferrer">' + esc(c.website) + ' ' + icon('external', 'icon--sm') + '</a>' : '') + '</dl>' +
       '<section class="card" style="margin-bottom:16px"><div class="tabs" role="group" style="margin:0 24px;transform:translateY(20px)">' + tab('notes', 'internal', 'Internal Quick Notes') + tab('notes', 'portal', 'Portal Overview') + '</div>' +
       '<div style="padding:36px 24px 22px">' + (nt === 'internal' ? (c.notes ? '<div class="rich">' + show(c.notes) + '</div>' : '<p class="muted">No quick notes yet</p>') : c.portalNotes ? '<div class="rich">' + show(c.portalNotes) + '</div>' : W('<p class="muted">Document information visible to portal users on this client</p>')) +
-      '<div style="margin-top:16px">' + serverBtn('Edit', 'client-text', 'data-id="' + esc(cid) + '" data-key="' + (nt === 'internal' ? 'notes' : 'portalNotes') + '"', 'edit') + '</div></div></section>' + (A.remote ? '<div style="margin-bottom:16px">' + A.filesGroup('company', cid) + '</div>' : '') +
+      '<div style="margin-top:16px">' + serverBtn('Edit', 'client-text', 'data-id="' + esc(cid) + '" data-key="' + (nt === 'internal' ? 'notes' : 'portalNotes') + '"', 'edit') + '</div></div></section>' + (rail ? '</div><div class="railed__side">' + rail + files + '</div></div>' : files) +
       '<div class="grid">' + A.block('clock', 'My Recents', A.rowList(rec, 'Nothing opened yet')) + A.block('star', 'My Most Visited', A.rowList(visited.length ? visited : rec, 'Nothing opened yet')) + A.block('eye', 'Activity Feed', A.rowList(act, 'Nothing has happened yet')) + '</div>';
     var body = t === 'overview' ? over : t === 'related' ? '<div class="card" style="padding:16px">' + A.relatedBody('company', cid) + '</div>' : V.museum(c);
     var main = crumbs([[W('Clients'), '#/c'], [c.name]]) +
@@ -504,12 +505,14 @@
         flagCol('website')])
       , global) });
   }
+  /* '12%' with its arch; a dash where there is nothing to say. */
+  function used(x) { var n = parseFloat(x.utilization); return isNaN(n) ? esc(x.utilization || '—') : A.arcText(n / 100, x.utilization); }
   function networksTable(id, rows, global, cid) {
     /* Rows come in the order of their addresses, so a subnet follows its parent; it is set in by its depth. */
     var depth = function (n) { var d = 0; while (n && n.parent && d < 12) { n = A.find(A.db.networks, n.parent); if (n && rows.indexOf(n) >= 0) d++; } return d; };
     var one = function (k, l) { return { key: k, label: l, get: function (n) { return n[k]; } }; };
     return A.table({ id: id, rows: rows, empty: 'Address ranges, what is in them, and which address is free next.', add: cid ? serverBtn('New Network', 'mut-new', 'data-company="' + cid + '" data-kind="network"', 'plus') : '', rowId: function (n) { return n.id; }, filters: clientFilter(global).concat(A.remote ? [one('status', 'Status'), one('role', 'Role')] : []),
-      columns: withClient([{ key: 'cidr', label: 'CIDR Range', get: function (n) { return n.cidr + ' ' + n.name; }, html: function (n) { return '<a href="#/networks/' + n.id + '" style="padding-left:' + depth(n) * 20 + 'px"><strong class="mono">' + esc(n.cidr) + '</strong> ' + esc(n.name) + '</a>'; } }].concat(A.remote ? [{ key: 'status', label: 'Status' }, { key: 'role', label: 'Role' }] : [], [{ key: 'subnets', label: 'Subnets' }, { key: 'description', label: 'Description' }, { key: 'utilization', label: 'Utilization' }, { key: 'vlan', label: 'VLAN' }]), global) });
+      columns: withClient([{ key: 'cidr', label: 'CIDR Range', get: function (n) { return n.cidr + ' ' + n.name; }, html: function (n) { return '<a href="#/networks/' + n.id + '" style="padding-left:' + depth(n) * 20 + 'px"><strong class="mono">' + esc(n.cidr) + '</strong> ' + esc(n.name) + '</a>'; } }].concat(A.remote ? [{ key: 'status', label: 'Status' }, { key: 'role', label: 'Role' }] : [], [{ key: 'subnets', label: 'Subnets' }, { key: 'description', label: 'Description' }, { key: 'utilization', label: 'Utilization', html: used }, { key: 'vlan', label: 'VLAN' }]), global) });
   }
   A.networksTable = networksTable;
   function vlansTable(id, rows) {
@@ -524,7 +527,7 @@
   }
   function racksTable(id, rows, global) {
     return A.table({ id: id, rows: rows, rowId: function (r) { return r.id; }, filters: clientFilter(global),
-      columns: withClient([{ key: 'name', label: 'Name', html: function (r) { return link('#/racks/' + r.id, r.name); } }, { key: 'role', label: 'Role' }, { key: 'height', label: 'Height', get: function (r) { return r.height; }, html: function (r) { return r.height + 'U'; } }, { key: 'utilization', label: 'Rack Utilization' }, { key: 'power', label: 'Power Utilization' }], global) });
+      columns: withClient([{ key: 'name', label: 'Name', html: function (r) { return link('#/racks/' + r.id, r.name); } }, { key: 'role', label: 'Role' }, { key: 'height', label: 'Height', get: function (r) { return r.height; }, html: function (r) { return r.height + 'U'; } }, { key: 'utilization', label: 'Rack Utilization', html: used }, { key: 'power', label: 'Power Utilization' }], global) });
   }
   function expirationsTable(id, rows, global) {
     var cols = [
@@ -686,7 +689,7 @@
           { key: 'desc', label: 'Description', clip: true, low: 1 }, { key: 'by', label: 'User', low: 2 }
         ], filters: [{ key: 'flag', label: 'Flag Name', get: function (f) { return A.flagType(f.flag).name; } }, { key: 'type', label: 'Item Type', get: function (f) { return f.type.charAt(0).toUpperCase() + f.type.slice(1); } }] });
       else if (key === 'process-completion') main = head + A.table({ id: 'g-proc', rows: db.processes, rowId: function (p) { return p.id; },
-        columns: [{ key: 'name', label: 'Process Name', html: function (p) { return link('#/processes/' + p.id, p.name); } }, clientCol(), { key: 'runs', label: 'Number of Runs' }, { key: 'complete', label: '% Run Completed', html: function (p) { return p.complete + '%'; } }, { key: 'created', label: 'Created', html: function (p) { return A.date(p.created); } }] });
+        columns: [{ key: 'name', label: 'Process Name', html: function (p) { return link('#/processes/' + p.id, p.name); } }, clientCol(), { key: 'runs', label: 'Number of Runs' }, { key: 'complete', label: '% Run Completed', html: function (p) { return A.arcText(p.complete / 100, p.complete + '%'); } }, { key: 'created', label: 'Created', html: function (p) { return A.date(p.created); } }] });
       else if (key === 'documentation-quality') main = head + A.table({ id: 'g-quality', rows: db.companies.filter(function (c) { return !c.archived; }), rowId: function (c) { return c.id; }, search: false,
         columns: [{ key: 'name', label: W('Client Name'), html: function (c) { return link('#/c/' + c.id, c.name); } }, A.remote ? { key: 'filled', label: 'Layouts in use', get: function (c) { var used = {}; db.assets.forEach(function (a) { if (a.company === c.id) used[a.layout] = 1; }); return Object.keys(used).length; } } : { key: 'rating', label: 'Rating', get: function () { return 5; } }].concat(db.layouts.map(function (l) {
           return { key: 'l-' + l.id, label: l.name, get: function (c) { return db.assets.filter(function (a) { return a.company === c.id && a.layout === l.id; }).length; } };
