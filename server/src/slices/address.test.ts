@@ -9,6 +9,8 @@ describe('an address written as one text', () => {
     ['5 Elm Rd, Waco, TX, 76701, US', ['5 Elm Rd', '', 'Waco', 'TX', '76701', 'United States']],
     // What cannot be told apart for certain stays together.
     ['12 Main St Austin TX 78701', ['12 Main St Austin TX 78701', '', '', '', '', '']],
+    ['120 Main St. Austin, TX 78701', ['120 Main St. Austin, TX 78701', '', '', '', '', '']],
+    ['Suite 4, 120 Main St. Austin TX 78701', ['Suite 4, 120 Main St. Austin TX 78701', '', '', '', '', '']],
     ['12 Main St, Suite 4, Fort Worth 76102', ['12 Main St, Suite 4, Fort Worth 76102', '', '', '', '', '']],
     ['Hauptstr. 5\n10115 Berlin', ['Hauptstr. 5, 10115 Berlin', '', '', '', '', '']],
     ['Austin, TX 78701', ['', '', 'Austin', 'TX', '78701', '']],

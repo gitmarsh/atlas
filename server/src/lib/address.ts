@@ -23,6 +23,7 @@ export function addressParts(text: string): Address {
     if (at < 0 || !parts.length || !CODES.includes(state.slice(at + 1))) return whole;
     city = state.slice(0, at); state = state.slice(at + 1);
   }
-  if (!city) return whole;
+  // A number in it means that the street is still in front of the city, with nothing to tell where it ends.
+  if (!city || /\d/.test(city)) return whole;
   return { line1: parts[0] ?? '', line2: parts.slice(1).join(', '), city, state, zip: m[2]!, country };
 }
