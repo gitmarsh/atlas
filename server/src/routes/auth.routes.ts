@@ -16,7 +16,7 @@ import { Throttle } from '../identity/throttle.js';
 import { dropTokens } from '../identity/tokens.js';
 import * as twoFactor from '../identity/two-factor.js';
 
-const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200), code: z.string().trim().max(40).optional() });
+const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200), code: z.string().trim().max(40).optional(), remember: z.boolean().default(true) });
 const passwordSchema = z.object({
   current: z.string().min(1, 'Enter your current password').max(200),
   next: z.string().min(8, 'Use at least 8 characters').max(200),
@@ -151,7 +151,7 @@ const auth: RoutePlugin = (app: FastifyInstance, ctx: RequestContext) => {
       db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), user.id);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
     });
-    setSessionCookie(reply, token, req.protocol === 'https');
+    setSessionCookie(reply, token, req.protocol === 'https', body.remember);
     return { user: publicUser(user), token, setUpTwoFactor: twoFactor.mustSetUp(db, tokenHash(token)) };
   });
 

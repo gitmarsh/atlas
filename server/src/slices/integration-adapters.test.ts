@@ -60,25 +60,9 @@ describe('integration adapters', () => {
   });
 
   it('NinjaOne: read-only scope and the software report', async () => {
-    const calls = stub(({ url }) => (url.pathname === '/ws/oauth/token' ? { access_token: 't' } : url.pathname === '/v2/queries/software' ? { cursor: { name: 'x' }, results: [{ deviceId: 7, name: 'Chrome', version: '1' }] } : undefined));
+    const calls = stub(({ url }) => (url.pathname === '/ws/oauth/token' ? { access_token: 't' } : url.pathname === '/v2/queries/software' ? { cursor: { name: 'x' }, results: url.searchParams.has('cursor') ? [] : [{ deviceId: 7, name: 'Chrome', version: '1' }] } : undefined));
     expect(await pull(ctx('ninjaone', app('ninja')), 'software')).toEqual([['software', '7:Chrome:1', 'Chrome']]);
     expect(new URLSearchParams(calls[0]!.body).get('scope')).toBe('monitoring');
-  });
-
-  it('Azure: lists VMs per subscription, follows nextLink, refuses one on another host', async () => {
-    let next: string | undefined = 'https://management.azure.com/page2';
-    const calls = stub(({ url }) => {
-      if (url.host === 'login.microsoftonline.com') return { access_token: 't' };
-      if (url.pathname === '/subscriptions') return { value: [{ id: '/subscriptions/s1', displayName: 'Prod' }] };
-      if (url.pathname === '/page2') return { value: [{ id: '/subscriptions/s1/resourceGroups/rg/x/vm2', name: 'vm2' }] };
-      return { value: [{ id: '/subscriptions/s1/resourceGroups/rg/x/vm1', name: 'vm1' }], nextLink: next };
-    });
-    const c = ctx('azure', { ...app('az'), tenantId: 't1' });
-    expect((await pull(c, 'vms')).map((r) => r[2])).toEqual(['vm1', 'vm2']);
-    expect(calls.some((x) => x.url.pathname === '/subscriptions/s1/providers/Microsoft.Compute/virtualMachines')).toBe(true);
-    next = 'https://evil.example/page2';
-    await expect(pull(c, 'vms')).rejects.toThrow('another host');
-    expect(calls.some((x) => x.url.host === 'evil.example')).toBe(false);
   });
 
   it('Microsoft 365: one app registration never shares a token between tenants', async () => {

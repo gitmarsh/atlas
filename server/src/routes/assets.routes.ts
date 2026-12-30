@@ -13,7 +13,7 @@ import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { docClash, settleDoc } from '../integrations/doc-sync.js';
-import { clashOf, docJson, linkOf, ownerOf, refuseCopy, wantsSecrets } from '../integrations/doc-links.js';
+import { docJson, kindMode, linksOf, ownerOf, refuseCopy, wantsSecrets } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { isSecret } from '../integrations/doc-merge.js';
 import { DocLayouts, readDoc } from '../integrations/doc-records.js';
@@ -179,13 +179,18 @@ export function patchFields(db: DB, assetId: string, layout: Layout, changes: Ma
   storeFields(db, assetId, layout, [...changes].map(([fieldId, value]) => ({ fieldId, value })), previous, new Set(others));
 }
 
-const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };
+/** The values of an asset that are copies: all of a document, or its fields when it stands on a record of its own. */
+const copies = (db: DB, id: string) => JSON.stringify(linksOf(db, 'asset', id).filter((l) => !l.resting).map((l) => {
+  const i = one<{ id: string; config: string }>(db, 'SELECT id, config FROM integrations WHERE id = ?', l.integration_id)!; if (kindMode(i, l.kind) !== 'in') return null;
+  const v = { ...readDoc(db, new DocLayouts(db, i.id, wantsSecrets(i)), l)?.values }; if (l.guest) delete v.name;
+  return v;
+}));
 
 /** Runs a change of an asset. In a read-only copy of a provider only fields that are Atlas's own may change. */
 export function changeAsset(db: DB, id: string, change: () => void): void {
-  const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
+  const before = ownerOf(db, 'asset', id) ? copies(db, id) : '';
   change();
-  if (copy() !== before) refuseCopy(db, 'asset', id);
+  if (before && copies(db, id) !== before) refuseCopy(db, 'asset', id);
 }
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {

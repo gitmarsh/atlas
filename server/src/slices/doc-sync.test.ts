@@ -25,7 +25,7 @@ beforeEach(async () => {
     { id: 3, organizationId: 10, name: 'manual.pdf', isNinjaArticle: false, updateTime: 1 },
     { id: 4, organizationId: null, name: 'Naming rules', isNinjaArticle: true, updateTime: 1, content: { html: '<p>Global</p>' } },
   ];
-  templates = [{ id: 7, name: 'Firewall', description: 'One per site', archived: false, fields: [
+  templates = [{ id: 7, name: 'Edge box', description: 'One per site', archived: false, fields: [
     { uiElementType: 'TITLE', uiElementName: 'General', uiElementValue: 'General' }, field('model', 'TEXT', { label: 'Model' }), field('ha', 'CHECKBOX', { label: 'High availability' }),
     field('vendor', 'DROPDOWN', { label: 'Vendor', fieldContent: { values: [{ id: 'g1', name: 'Fortinet' }, { id: 'g2', name: 'Sophos' }] } }), field('ends', 'DATE', { label: 'License expires' }),
     field('notes', 'WYSIWYG', { label: 'Notes' }), field('admin', 'TEXT_ENCRYPTED', { label: 'Admin password' }), field('cost', 'MONETARY', { label: 'Cost' })] }, { id: 8, name: 'Never used', fields: [] }];
@@ -116,7 +116,7 @@ describe('documentation from NinjaOne', () => {
     expect(await article('Naming rules')).toMatchObject({ company: '' });
     expect((await articles()).length).toBe(2);
     expect([value(fw, 'Model'), value(fw, 'High availability'), value(fw, 'Vendor'), value(fw, 'License expires'), value(fw, 'Notes'), value(fw, 'Cost'), value(fw, 'Admin password')]).toEqual(['FG-60F', 'Yes', 'Fortinet', '2027-12-31', '<p>In rack 1</p>', '100', undefined]);
-    const layouts = (await call('GET', '/api/asset-layouts')).body.items as Rec[], layout = layouts.find((l) => l.name === 'Firewall')!;
+    const layouts = (await call('GET', '/api/asset-layouts')).body.items as Rec[], layout = layouts.find((l) => l.name === 'Edge box')!;
     expect(layout.fields.map((f: Rec) => [f.section, f.type, f.expiry])).toContainEqual(['General', 'date', true]);
     expect(layouts.some((l) => l.name === 'Never used')).toBe(false);
     // Nobody changes the copy here, but whether the client sees it in the portal is up to Atlas.
@@ -214,7 +214,7 @@ describe('documentation both ways', () => {
   });
 
   it('keeps trying a value that does not fit the type an admin gave the field, and leaves one that is there alone', async () => {
-    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Firewall') as Rec;
+    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Edge box') as Rec;
     const type = async (label: string, to: string) => { const l = await layout(); expect((await call('PUT', `/api/admin/asset-layouts/${l.id}`, { ...l, fields: l.fields.map((f: Rec) => (f.label === label ? { ...f, type: to } : f)) })).status).toBe(200); };
     const there = (name: string, v: unknown) => { docs[0]!.fields.find((f: Rec) => f.name === name).value = v; docs[0]!.documentUpdateTime = ++clock; };
     await type('Model', 'number'); there('cost', 200); expect(await sync()).toMatchObject({ status: 'ok' }); // "FG-60F" stays, though it is no number
@@ -235,7 +235,7 @@ describe('documentation both ways', () => {
     await set('both'); const before = JSON.stringify([kb, docs]);
     const p = (await call('POST', `/api/admin/integrations/${id}/preview`, {})).body;
     expect([p.here.added.length, p.there.added.map((x: Rec) => [x.name, x.client])]).toEqual([3, [['For all', 'Knowledge Base'], ['Offboarding', 'ExampleCo']]]);
-    expect([(await articles()).length, JSON.stringify([kb, docs]) === before, (await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Firewall')]).toEqual([2, true, false]);
+    expect([(await articles()).length, JSON.stringify([kb, docs]) === before, (await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Edge box')]).toEqual([2, true, false]);
     expect((await sync()).note).toContain('2 only in Atlas'); expect(kb.length).toBe(4);
     await set('both', { docsNew: true });
     expect((await sync()).note).toContain('2 created in NinjaOne');
@@ -288,11 +288,72 @@ describe('documentation both ways', () => {
   });
 
   it('adds a field a template gets later, but not one an admin took out', async () => {
-    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Firewall') as Rec, l = await layout();
+    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Edge box') as Rec, l = await layout();
     await call('PUT', `/api/admin/asset-layouts/${l.id}`, { name: l.name, icon: l.icon, fields: l.fields.filter((f: Rec) => f.label !== 'Cost') });
     templates[0]!.fields.push(field('fw', 'TEXT', { label: 'Firmware' })); docs[0]!.fields.push({ name: 'fw', value: '7.4' }); await sync();
     expect((await layout()).fields.map((f: Rec) => f.label)).toEqual(['Model', 'High availability', 'Vendor', 'License expires', 'Notes', 'Firmware']);
     expect(value(await asset('HQ firewall'), 'Firmware')).toBe('7.4');
+  });
+});
+
+describe('choosing which templates come along', () => {
+  const second = () => { templates[1]!.fields = [field('mail', 'TEXT', { label: 'Mail' })]; docs.push({ documentId: 60, organizationId: 10, documentTemplateId: 8, documentName: 'Ada', documentUpdateTime: 1, fields: [{ name: 'mail', value: 'ada@example.com' }] }, { documentId: 61, organizationId: 20, documentTemplateId: 8, documentName: 'Not mapped', documentUpdateTime: 1, fields: [] }); };
+
+  it('lists the templates with how many documents each has, and whether the API app may write', async () => {
+    second(); mayWrite = false;
+    expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body).toEqual({ writes: false, items: [{ id: '7', name: 'Edge box', documents: 1 }, { id: '8', name: 'Never used', documents: 1 }] });
+    mayWrite = true; expect((await call('GET', `/api/admin/integrations/${id}/templates`)).body.writes).toBe(true);
+    expect(writes).toEqual([]);
+  });
+
+  it('leaves out what was not chosen, and brings it once it is', async () => {
+    second(); await set('in', { docsSkip: ['8'] });
+    expect((await call('POST', `/api/admin/integrations/${id}/preview`, {})).body.here.added.map((e: Rec) => e.name).sort()).toEqual(['HQ firewall', 'Naming rules', 'VPN']);
+    expect((await sync()).note).toMatch(/^3 added/); expect(await asset('Ada')).toBeUndefined();
+    expect((await call('GET', '/api/asset-layouts')).body.items.some((l: Rec) => l.name === 'Never used')).toBe(false);
+    await set('in'); expect((await sync()).note).toMatch(/^1 added/); expect(value(await asset('Ada'), 'Mail')).toBe('ada@example.com');
+  });
+
+  it('keeps what came in as ordinary records when a template is no longer chosen, and picks them up again', async () => {
+    second(); await set('in'); await sync(); await set('in', { docsSkip: ['8'] });
+    expect((await call('POST', `/api/admin/integrations/${id}/preview`, {})).body).toMatchObject({ here: { archived: [] }, rested: [{ name: 'Ada' }] });
+    expect((await sync()).note).toMatch(/1 no longer synced/); expect((await asset('Ada')).doc).toBeNull();
+    expect((await editAsset(await asset('Ada'), { Mail: 'ours@example.com' })).status).toBe(200);
+    expect((await sync()).note).not.toMatch(/no longer|archived/); expect(value(await asset('Ada'), 'Mail')).toBe('ours@example.com');
+    await set('in'); await sync(); expect(value(await asset('Ada'), 'Mail')).toBe('ada@example.com'); expect((await asset('Ada')).doc).toMatchObject({ mode: 'in' });
+    expect(((await call('GET', '/api/workspace')).body.assets as Rec[]).filter((a) => a.name === 'Ada').length).toBe(1);
+  });
+
+  it('does not archive a record of a template that is not chosen when it goes away in NinjaOne', async () => {
+    second(); await set('in'); await sync(); await set('in', { docsSkip: ['8'] }); await sync();
+    docs = docs.filter((d) => d.documentId !== 60); await sync();
+    expect(await asset('Ada')).toBeTruthy();
+  });
+
+  it('sends nothing of a template that is not chosen, neither edits nor new records', async () => {
+    second(); await set('both', { docsNew: true }); await sync(); await tick(); await set('both', { docsNew: true, docsSkip: ['8'] });
+    const ada = await asset('Ada'); await editAsset(ada, { Mail: 'ours@example.com' }); writes = [];
+    await sendEdited(t.db, docsProvider, new Set()); expect(writes).toEqual([]);
+    await call('POST', '/api/companies/exampleco/assets', { name: 'Grace', layoutId: ada.layout, fields: [] }); await sync();
+    expect(await asset('Grace')).toBeTruthy(); expect(writes).toEqual([]);
+  });
+
+  it('believes an empty list no more than before', async () => {
+    second(); docs.push({ ...docs[0]!, documentId: 51, documentName: 'B' }, { ...docs[0]!, documentId: 52, documentName: 'C' });
+    await set('in'); await sync(); await set('in', { docsSkip: ['7'] }); expect((await sync()).status).toBe('ok');
+    await set('in'); await sync(); docs = []; expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('left alone') });
+  });
+});
+
+describe('many documents', () => {
+  it('lets Atlas answer while they come in, and writes nothing when nothing changed', async () => {
+    for (let n = 0; n < 600; n++) docs.push({ ...docs[0]!, documentId: 1000 + n, documentName: `Site ${n}` });
+    await set('in'); const seen = new Set<number>(), count = () => (t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
+    const look = setInterval(() => seen.add(count()), 1); await sync(); clearInterval(look);
+    expect(count()).toBe(603); expect([...seen].filter((n) => n > 0 && n < 603).length).toBeGreaterThan(1);
+    const written = () => (t.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n, stamps = () => t.db.prepare('SELECT external_id, checked_at FROM doc_links ORDER BY 1').all();
+    const before = stamps(), at = written(); await tick(); expect((await sync()).upserted).toBe(0);
+    expect(stamps()).toEqual(before); expect(written() - at).toBeLessThan(20);
   });
 });
 

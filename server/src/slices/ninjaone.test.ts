@@ -14,14 +14,14 @@ const server = (): Rec => ({
   system: { manufacturer: 'Dell Inc.', model: 'PowerEdge R750', serialNumber: 'ABC1234', domain: 'example.local', chassisType: 'SERVER', virtualMachine: false },
   memory: { capacity: 63.7 * GB }, processors: [{ name: 'Intel(R) Xeon(R)  Gold 5318Y', numCores: 24, numLogicalCores: 48 }, { name: 'Intel(R) Xeon(R) Gold 5318Y', numCores: 24, numLogicalCores: 48 }],
   volumes: [{ driveLetter: 'C:', label: 'OS', fileSystem: 'NTFS', deviceType: 'Local Disk', capacity: 500 * GB, freeSpace: 120 * GB, bitLockerStatus: { protectionStatus: 'PROTECTED' } }, { driveLetter: 'E:', deviceType: 'Removable Disk', capacity: 32 * GB }],
-  references: { warranty: { startDate: 1735689600, endDate: 1893456000 }, role: { name: 'Windows Server' }, rolePolicy: { name: 'Servers' }, assignedOwner: { firstname: 'Ann', lastname: 'Lee' } },
+  nodeRoleId: 301, rolePolicyId: 401, assignedOwnerUid: 'uid-ann', references: { warranty: { startDate: 1735689600, endDate: 1893456000 } },
 });
 const guest = (): Rec => ({ id: 2, organizationId: 10, parentDeviceId: 1, nodeClass: 'VMWARE_VM_GUEST', approvalStatus: 'APPROVED', systemName: 'vm-web', processors: [{ name: 'vCPU', numCores: 2, numLogicalCores: 4 }] });
 const phone = (): Rec => ({ id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', displayName: 'Ann iPhone', system: { manufacturer: 'Apple', model: 'Apple iPhone 15', serialNumber: 'F2LXK' }, network: [{ imei: '356789', phoneNumber: '+15551234', carrier: 'T-Mobile' }] });
 const wap = (): Rec => ({ id: 4, organizationId: 10, nodeClass: 'NMS_WAP', displayName: 'AP-Lobby', ipAddresses: ['10.0.0.20'], macAddresses: ['AA:BB:CC:00:00:04'] });
 
 describe('ninjaone devices', () => {
-  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; places: Rec[] | null; expand?: 'repeated' | 'refused' | 'first only' };
+  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; places: Rec[] | null; expand?: 'refused' };
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
   const sync = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'devices' })).body.runs[0];
   const map = (o: object = { companyId: 'exampleco' }) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: null, ...o }] });
@@ -51,16 +51,18 @@ describe('ninjaone devices', () => {
       const page = (all: Rec[]) => json(all.filter((r) => Number(r.id) > Number(q.get('after') ?? 0)).slice(0, Number(q.get('pageSize'))));
       switch (url.pathname) {
         case '/v2/organizations': return page(api.orgs);
-        case '/v2/devices-detailed': { // like the real one: nothing about warranty, owner, role and policy unless asked, in the way it understands
-          const asked = api.expand === 'repeated' || (api.expand === 'first only' && q.getAll('expand').length > 1) ? q.getAll('expand') : (q.get('expand') ?? '').split(',').slice(0, api.expand === 'first only' ? 1 : 9);
+        case '/v2/devices-detailed': // like the real one: nothing about the warranty unless it is asked for
           if (api.expand === 'refused' && q.has('expand')) return json({ resultCode: 'bad' }, 400);
-          return page(api.devices.map(({ references, ...d }) => { const kept = Object.fromEntries(Object.entries((references ?? {}) as Rec).filter(([k]) => asked.includes(k))); return Object.keys(kept).length ? { ...d, references: kept } : d; }));
-        }
+          return page(api.devices.map(({ references, ...d }) => (references && q.get('expand') === 'warranty' ? { ...d, references } : d)));
+        case '/v2/roles': return json([{ id: 301, name: 'Windows Server' }]);
+        case '/v2/policies': return json([{ id: 401, name: 'Servers' }]);
+        case '/v2/users': return json([{ id: 5, uid: 'uid-ann', firstName: 'Ann', lastName: 'Lee', email: 'ann@example.com', userType: 'END_USER' }]);
+        case '/v2/queries/windows-services': return json({ results: [] });
         case '/v2/locations': return api.places ? page(api.places) : json({ message: 'nope' }, 404);
         case '/v2/queries/antivirus-status': return json({ results: [{ deviceId: 1, productName: 'SentinelOne', version: '23.4', productState: 'ON', definitionStatus: 'UP_TO_DATE' }] });
         case '/v2/device-custom-fields': return json([{ name: 'assetTag', label: 'Asset tag', type: 'TEXT' }, { name: 'tier', label: 'Tier', type: 'DROPDOWN', content: { values: [{ id: 'guid-1', name: 'Gold' }] } }, { name: 'localAdmin', label: 'Local admin', type: 'TEXT_ENCRYPTED' }]);
         case '/v2/queries/custom-fields': return json({ results: [{ deviceId: 1, fields: { assetTag: 'A-0042', tier: 'guid-1', localAdmin: 'SECRET' } }] });
-        case '/v2/queries/software': return json({ results: api.software });
+        case '/v2/queries/software': { const orgs = /^organization in \(([\d,]+)\)$/.exec(q.get('df') ?? '')?.[1]?.split(',') ?? []; return json({ results: api.software!.filter((x) => orgs.includes(String(api.devices.find((d) => d.id === x.deviceId)?.organizationId))) }); }
         default: return json({ message: 'nope' }, 404);
       }
     });
@@ -93,13 +95,22 @@ describe('ninjaone devices', () => {
     expect((await call('GET', '/api/expirations')).body.items).toContainEqual(expect.objectContaining({ asset: a.id, type: 'Warranty End', date: '2030-01-01' }));
   });
 
-  it('asks for the warranty in whichever way NinjaOne understands, and does without when it does not', async () => {
-    api.expand = 'repeated'; await sync(); await map(); await sync();
+  it('links to the address people sign in at, and still asks the API at its own', async () => {
+    await sync(); await map(); await sync();
+    const link = async () => values(await asset('SRV-APP01'))['NinjaOne link'], put = (config: object) => call('PUT', `/api/admin/integrations/${id}`, { config });
+    expect((await put({ webUrl: 'https://msp.example.com/#/login' })).status).toBe(200);
+    api.calls = []; await sync();
+    expect(await link()).toBe('https://msp.example.com/#/deviceDashboard/1/overview');
+    expect([...new Set(api.calls.map((u) => u.host))]).toEqual(['app.ninjarmm.com']);
+    for (const webUrl of ['msp.example.com', 'javascript:alert(1)', 'ftp://msp.example.com', 5]) expect((await put({ webUrl })).status).toBe(400);
+    await put({}); await sync();
+    expect(await link()).toBe('https://app.ninjarmm.com/#/deviceDashboard/1/overview');
+  });
+
+  it('does without the warranty when NinjaOne does not understand the question, and keeps the dates it has', async () => {
+    await sync(); await map(); await sync();
+    api.expand = 'refused'; expect(await sync()).toMatchObject({ status: 'ok', note: expect.stringContaining('warranty dates unavailable') });
     expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01', 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Servers' });
-    // The first way brings something here, but not everything; and the first page has nothing to show at all.
-    const { references, ...bare } = api.devices[0]!; api.expand = 'first only'; api.devices = [...api.devices, ...Array.from({ length: 30 }, (_, n) => ({ ...bare, id: 1000 + n, displayName: `Bare ${n}`, systemName: `Bare ${n}`, system: undefined })), { ...api.devices[0]!, id: 2000, displayName: 'Late', systemName: 'Late', system: { serialNumber: 'SN-LATE' } }];
-    api.devices[0] = bare; await sync(); expect(values(await asset('Late'))).toMatchObject({ 'Warranty End': '2030-01-01', 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Servers' });
-    api.expand = 'refused'; expect(await sync()).toMatchObject({ status: 'ok' }); expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01' });
   });
 
   it('puts virtual machines, phones and network gear in their own layouts, using the fields those have', async () => {
@@ -263,7 +274,7 @@ describe('ninjaone devices', () => {
     expect(await run()).toMatchObject({ status: 'ok', fetched: 0, upserted: 0, note: 'no device belongs to a client yet' });
     expect(api.calls.some((u) => u.pathname === '/v2/queries/software')).toBe(false);
     await map(); await sync();
-    expect(await run()).toMatchObject({ status: 'ok', fetched: 4, upserted: 2, note: null });
+    expect(await run()).toMatchObject({ status: 'ok', fetched: 2, upserted: 2, note: null });
     expect(stored()).toEqual(['1:Chrome:1 exampleco', '1:Zoom:6 exampleco']);
     api.software = [{ deviceId: 1, name: 'Chrome', version: '2' }];
     await run();

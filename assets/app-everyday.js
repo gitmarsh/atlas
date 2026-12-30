@@ -142,11 +142,11 @@
     return (who ? ' · ' + who.name : '') + (run.due ? ' · due ' + A.date(run.due) + (late(run) && progress(run).open ? ' (late)' : '') : '');
   };
   function mine() { return A.db.runs.filter(function (r) { return r.assignee === A.db.user.id && progress(r).open; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; }); }
-  A.myTasks = function () { return mine().map(function (r) { var s = progress(r), c = A.company(s.p.company); return { icon: late(r) ? 'alert' : 'check', title: s.p.name, sub: (c ? c.name + ' · ' : '') + s.done + ' of ' + s.all + ' done' + (r.due ? ' · due ' + A.date(r.due) + (late(r) ? ' (late)' : '') : ''), href: '#/processes/' + s.p.id + '?runs' }; }); };
+  A.myTasks = function () { return mine().map(function (r) { var s = progress(r), c = A.company(s.p.company); return { icon: late(r) ? 'alert' : 'check', title: s.p.name, sub: (c ? c.name + ' · ' : '') + s.done + ' of ' + s.all + ' done' + (r.due ? ' · due ' + A.date(r.due) + (late(r) ? ' (late)' : '') : ''), href: '#/processes/' + s.p.id + '?run:' + r.id }; }); };
   V.tasks = function () {
     var all = UI.allTasks, list = all ? A.db.runs.filter(function (r) { return progress(r).open; }) : mine();
     var body = A.table({ id: 'tasks-' + (all ? 'all' : 'mine'), rows: list, rowId: function (r) { return r.id; }, empty: all ? 'No run is open' : 'You’re all caught up',
-      columns: [{ key: 'name', label: 'Process', get: function (r) { return progress(r).p.name; }, html: function (r) { return H.link('#/processes/' + r.process + '?runs', progress(r).p.name); } }, { key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }, { key: 'who', label: 'Assigned to', get: function (r) { var p = A.find(A.db.people, r.assignee); return p ? p.name : ''; } },
+      columns: [{ key: 'name', label: 'Process', get: function (r) { return progress(r).p.name; }, html: function (r) { return H.link('#/processes/' + r.process + '?run:' + r.id, progress(r).p.name); } }, { key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }, { key: 'who', label: 'Assigned to', get: function (r) { var p = A.find(A.db.people, r.assignee); return p ? p.name : ''; } },
         { key: 'due', label: 'Due', html: function (r) { return r.due ? '<span' + (late(r) ? ' style="color:var(--danger);font-weight:650"' : '') + '>' + A.date(r.due) + '</span>' : '<span class="muted">—</span>'; } }, { key: 'done', label: 'Progress', get: function (r) { var s = progress(r); return s.all ? Math.round(s.done / s.all * 100) : 0; }, html: function (r) { var s = progress(r); return s.done + ' of ' + s.all; } }],
       filters: [{ key: 'client', label: W('Client'), get: function (r) { var c = A.company(progress(r).p.company); return c ? c.name : ''; } }] });
     return { nav: '', title: 'My Tasks', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('check') + '</span><h1>' + (all ? 'Open Tasks' : 'My Tasks') + '</h1></div><div class="seg" role="group" aria-label="Whose"><button type="button" data-act="tasks-who" data-key="" aria-pressed="' + !all + '">Mine</button><button type="button" data-act="tasks-who" data-key="1" aria-pressed="' + !!all + '">Everybody’s</button></div></div>' + body + '</div>' };
@@ -155,7 +155,7 @@
     A.modal({ title: run ? 'Plan this run' : 'Start ' + p.name, submit: run ? 'Save' : 'Start', body: select('Assigned to', 'assigneeId', run ? run.assignee || '' : A.db.user.id, people('Nobody')) + '<label class="field"><span>Due (optional)</span><input type="date" name="due" value="' + esc(run && run.due || '') + '"></label>',
       onSubmit: function (d) {
         var body = { assigneeId: d.assigneeId || null, due: d.due || null }, url = '/api/processes/' + enc(p.id) + '/runs';
-        Api.try(run ? Api.put(url + '/' + enc(run.id), body) : Api.post(url, body), run ? 'Saved' : 'Run started').then(function (r) { if (r) { A.closeModal(); UI.tabs['proc-' + p.id] = 'runs'; reload(); } }); return false;
+        Api.try(run ? Api.put(url + '/' + enc(run.id), body) : Api.post(url, body), run ? 'Saved' : 'Run started').then(function (r) { if (r) { A.closeModal(); if (!run) UI.tabs['proc-' + p.id] = 'last'; reload(); } }); return false;
       } });
   }
 
@@ -179,16 +179,16 @@
       '<section class="card"><h2>How it works</h2><ol style="padding-left:20px;list-style:decimal"><li>Give somebody an account with the role <strong>Client portal</strong> under ' + H.link('#/admin/users', 'Users') + '.</li><li>They sign in at the same address as you and land in the portal.</li><li>They see the ' + W('portal overview of their client') + ', articles marked “' + W('Show it in the client portal') + '”, and what you choose below.</li></ol><p class="muted" style="margin-top:12px">' + people.length + (people.length === 1 ? ' person has' : ' people have') + ' a portal account.</p></section>' +
       '<section class="card"><h2>Assets</h2><p class="muted" style="margin-bottom:12px">' + W('Every asset of these layouts is shown to its client. Secret fields never are.') + '</p><div class="boxes">' + A.db.layouts.map(function (l) { return '<label class="check"><input type="checkbox" data-act="portal-layout" value="' + esc(l.id) + '"' + (p.layouts.indexOf(l.id) >= 0 ? ' checked' : '') + '>' + esc(l.name) + '</label>'; }).join('') + '</div></section>' +
       '<section class="card"><h2>Single passwords and assets</h2><p class="muted" style="margin-bottom:12px">Add them with “Show in the client portal” in the menu of the record.</p>' + (p.records.length ? '<ul class="rows">' + p.records.map(one).join('') + '</ul>' : '<p class="muted">None</p>') + '</section></div>';
-    return { nav: 'admin', title: 'Client Portal', html: H.shell(H.adminSidebar('portal'), main) };
+    return { nav: 'admin', title: 'Client Portal', html: H.shell('', main) };
   };
 
   /* ================= hooks ================= */
   var global0 = V.global;
   V.global = function (key, sub) {
     if (!A.remote) return global0(key, sub);
-    var pages = { 'gold-standards': ['Gold Standards', 'glo:gold-standards', 'Records that show how it should be done', goldPage], leaderboard: ['Leaderboard', 'glo:leaderboard', 'Who keeps the documentation alive', leaderPage], 'documentation-quality': ['Documentation Quality', 'glo:documentation-quality', W('How complete the documentation of each client is'), qualityPage] }, p = pages[key];
+    var pages = { 'gold-standards': ['Gold Standards', 'c:gold-standards', 'Records that show how it should be done', goldPage], leaderboard: ['Leaderboard', 'c:leaderboard', 'Who keeps the documentation alive', leaderPage], 'documentation-quality': ['Documentation Quality', 'c:documentation-quality', W('How complete the documentation of each client is'), qualityPage] }, p = pages[key];
     if (!p) return global0(key, sub);
-    return { nav: 'global', title: p[0], html: H.shell(H.globalSidebar(key), H.listHead([['Global', '#/global'], [p[0]]], p[1], p[0], p[2], key === 'documentation-quality' && A.isAdmin() ? btn('What is expected', 'std-edit', '', 'gear', 'btn--primary') : '') + p[3]()) };
+    return { nav: 'global', title: p[0], html: H.shell('', H.listHead([['Global', '#/global'], [p[0]]], p[1], p[0], p[2], key === 'documentation-quality' && A.isAdmin() ? btn('What is expected', 'std-edit', '', 'gear', 'btn--primary') : '') + p[3]()) };
   };
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
@@ -214,7 +214,7 @@
     if (act !== 'std-kind') return change0 && change0(act, el);
     var m = /^l:(.*)$/.exec(el.value), li = el.closest('.std-row'); li.outerHTML = standardRow({ kind: m ? 'layout' : el.value, layoutId: m && m[1], min: +li.querySelector('[data-part=min]').value || 1, fields: [] });
   };
-  /* "#/c/x?museum" and "#/processes/x?runs" open the right tab. */
-  function openTab() { var m = /^#\/(c|processes)\/([^/?]+)\?(museum|runs)$/.exec(location.hash); if (m) UI.tabs[(m[1] === 'c' ? 'client-' : 'proc-') + decodeURIComponent(m[2])] = m[3]; }
+  /* "#/c/x?museum" and "#/processes/x?run:y" open the right tab. */
+  function openTab() { var m = /^#\/(c|processes)\/([^/?]+)\?(museum|runs|run:[\w-]+)$/.exec(location.hash); if (m) UI.tabs[(m[1] === 'c' ? 'client-' : 'proc-') + decodeURIComponent(m[2])] = m[3]; }
   window.addEventListener('hashchange', openTab, true); openTab();
 })();

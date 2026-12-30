@@ -22,6 +22,14 @@ it('keeps a library and the scripts of each client', async () => {
   expect((await get(t, '/api/search?q=volume&comprehensive=1')).json().script).toMatchObject([{ id: lib.id }]);
 });
 
+it('sends the text of a script only when it is asked for', async () => {
+  const s = await make({ body: 'Get-Volume\n$Password = "hunter22"' }), [w] = (await ws()).scripts;
+  expect(w).toEqual({ ...s, body: undefined }); expect(w.secrets).toHaveLength(1);
+  expect((await get(t, `/api/scripts/${s.id}`)).json().body).toContain('Get-Volume');
+  expect((await get(t, '/api/global/scripts')).json().items[0].body).toContain('Get-Volume');
+  await put(t, `/api/scripts/${s.id}`, { body: 'Get-Volume' }); expect((await ws()).scripts[0].secrets).toEqual([]);
+});
+
 it('remembers what a script was, and does not lose the work of two people', async () => {
   const s = await make();
   const second = (await put(t, `/api/scripts/${s.id}`, { body: 'Get-Volume\r\nGet-Disk\r\n', was: s.updated })).json();

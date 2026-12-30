@@ -71,7 +71,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
 
 ### A — Identity & admin
 
-- `POST /api/auth/login {email, password}` -> `{user}`, sets cookie. Scrypt hashes (`node:crypto`).
+- `POST /api/auth/login {email, password, remember?}` -> `{user}`, sets cookie; with `remember: false` the browser forgets it when it closes. Scrypt hashes (`node:crypto`).
   Password of the sample administrator: `atlas-dev` (set in `identity.seed.ts`). Only `ATLAS_DEMO=1` and the tests have that account.
 - `GET /api/auth/me` -> `{user}`; `POST /api/auth/logout`; `POST /api/auth/password {current, next}`.
 - `GET /api/meta` (public, add to `ctx.publicPaths`) -> `{instance, singular, plural}` — login screen
@@ -150,7 +150,7 @@ types already happens in `seed/seed-database.ts`; slice seeders add the rest fro
   `/api/companies/:cid/vlans`, `GET /api/global/networks`. Compute `utilization`, `assigned`,
   `firstFree` from a CIDR utility (unit-tested).
 - Racks `/api/companies/:cid/racks` + POST `{name, height, start}`, `/api/racks/:id` GET/PUT/DELETE,
-  `PUT /api/racks/:id/units {units: {"3": {assetId} | "8": {label}}}`; reject an asset placed in two
+  `PUT /api/racks/:id/units {units: {"3": {assetId, kind?, base?, watts?} | "8": {label, kind?, base?}}}`; reject an asset placed in two
   racks; compute `utilization`, `power`, `draw`.
 
 #### Slice C implementation notes
@@ -197,14 +197,13 @@ Model (`011_integrations.sql`):
 
 Endpoints (admin only): `GET /api/admin/integrations/providers`, `GET/POST /api/admin/integrations`,
 `GET/PUT/DELETE /api/admin/integrations/:id` (`PUT` accepts `credentials` to merge, `clearCredentials`,
-`status`), `POST /:id/test`, `POST /:id/sync {sync?}`, `GET /:id/runs`, `GET /:id/objects?kind=`.
+`status`), `POST /:id/test`, `POST /:id/sync {sync?, wait?}` (with `wait: false` it answers 202 at once and `GET /:id/sync` tells how it goes, because proxies cut off long requests), `GET /:id/runs`, `GET /:id/objects?kind=`.
 Responses never include credentials (`hasCredentials`, `missingCredentials` instead). `sync.ts` runs
 syncs, by hand or from the scheduler that `server.ts` starts (every minute it runs each connection whose hourly or
 daily time has come). Mapping the other providers' objects onto records is the next step.
 
-Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide and
-NinjaOne: their OpenAPI specs; Datto: the Celerium PowerShell module, because the official spec sits behind the
-Partner Portal). None has run against a live tenant yet. Limits to know:
+Adapter status: hosts, auth, paths and paging were checked against each vendor's docs on 2026-12-29 (Slide,
+NinjaOne and Datto: their OpenAPI specs, public at `api.slide.tech/openapi.json` and `api.datto.com/v1/api/spec/raw`). None has run against a live tenant yet. Limits to know:
 
 - Bitwarden syncs passwords through the official CLI; see "Password sync" below.
 - NinjaOne turns devices into assets; see "NinjaOne assets" below.
@@ -227,7 +226,13 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   import nothing. A connection scoped to one client imports everything into it.
 - **One way** (the default): Bitwarden is right. A sync adds, updates and removes copies, and synced records answer 409 to
   everything but a new parent asset or folder. An empty answer from Bitwarden fails the run instead of removing copies.
-  Items with master password re-prompt are skipped, as are non-login items. Custom fields and attachments are not copied.
+  Items with master password re-prompt are skipped, as are non-login items. Custom fields, SSH keys and attachments are not copied;
+  the run counts the first two.
+- **What the account cannot read stays**: the CLI answers `null` for a hidden password, the same as for none, so `null` never blanks
+  anything and the run names those logins. An edit made in Atlas is still sent; CLI 2026.4 to 2026.7 would empty the hidden password then
+  and is refused. Archived logins have a list of their own (`--archived`). A login missing from the lists is asked for by its id before its
+  copy goes. A place (`password_links.places`, migration 147) with five logins or more that loses over half of them at once keeps their
+  copies (`held`) until they come back or somebody takes the client away from it: an access rule looks just like a delete.
 - **Both ways** (`config.push`): `password-merge.ts` compares both sides with what they last agreed on (`password_links.base`,
   encrypted), field by field: name, username, password, address, notes and the one-time key. Changed on one side: the other
   follows. Changed on both: the record says so and `POST /api/passwords/:id/clash {keep: 'atlas' | 'bitwarden'}` settles it. A
@@ -241,17 +246,19 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
   sides already have are joined by name and username; where they differ, somebody decides.
 - **Preview**: `POST /api/admin/integrations/:id/preview` works out the next sync for real and takes it back. It answers with names
   only. The page shows it before a connection starts to work both ways.
+- **CLI version**: "Test the connection" tells it, and warns from four months on; Bitwarden supports the current version and the two before.
 - **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
 
 ### NinjaOne assets
 
-`adapters/ninjaone.ts` reads organizations, `devices-detailed`, locations and antivirus status;
+`adapters/ninjaone.ts` reads organizations, `devices-detailed`, locations, roles, policies, users (only when a device has an owner), Windows services and antivirus status;
 `adapters/ninjaone-devices.ts` turns a device into labelled facts; `asset-sync.ts`, which knows nothing about NinjaOne,
 writes them (`060_asset_sync.sql`). Another provider only needs its own list of facts.
 
 - **Setup**: an API app with the *Client Credentials* grant and only the *Monitoring* scope. `config.baseUrl` is the
-  region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com).
+  region (`app`, `us2`, `eu`, `ca`, `oc` .ninjarmm.com). `config.webUrl` (*Address for links*) is where people sign in, when that
+  is another address: only links to devices and scripts use it, the API never does. They change with the next sync.
 - **Mapping**: organizations map to clients through the same `/sources` endpoints as Bitwarden collections; `create: true`
   makes a client named like the organization (or reuses one of that name). Unmapped organizations import nothing.
 - **Layouts**: computers, virtual machines, hosts (*Hyper Visor*), mobile devices, firewalls, switches, wireless, printing, and
@@ -265,6 +272,15 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   Atlas is not imported again unless its organization is mapped anew. An empty device list fails the run.
 - **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
   Device notes are left out for the same reason.
+- **Names by id**: role, policy (`policyId`, else `rolePolicyId`) and owner (`assignedOwnerUid`) are looked up in `/v2/roles`, `/v2/policies` and `/v2/users`.
+- **Virtual hosts and machines** (`VMHost`, `VMGuest`) have fields of their own names (`vendor`, `serviceTag`, `cpuCores` ...), which fill the same labels. Equipment written down
+  by hand (`UNMANAGED_DEVICE`) gets the layout its role name suggests, else *Special Role Devices*.
+- **Servers** (`adapters/ninjaone-servers.ts`): *Server roles* and *Service accounts* are read off `/v2/queries/windows-services`, for servers of mapped organizations only. A role is a known
+  service that is there only when somebody installed it. The list of services is not kept. A server that sent no list keeps what it has; no accounts at all reads "None".
+- **Software** is asked for with `df=organization in (…)`, without system components, and only name, version, publisher and install date are kept.
+- **Contacts** (`adapters/ninjaone-contacts.ts`, sync `contacts`, on with `config.contacts`): `/v2/contacts` become People, `contact:<id>` in `asset_links`. One with the same email address is
+  filled in; the name alone never matches (`nameless`), and neither does an address that two contacts share. The device sync leaves them alone, and the other way round.
+- **Paging**: NinjaOne does not say how many rows it gives at most, so lists and reports are read until a page is empty.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
 
 ### Warranties
@@ -274,18 +290,60 @@ the serial number and the model. Virtual machines are left out. `POST /api/warra
 fields when it lacks them: the end only for administrators, the rest for everybody once it is there. Only fields of the type date count. The end is made an
 expiry field, so alerts and Expirations know it too; `followExpiry` brings dates that were there before along. Read-only copies answer 409, as elsewhere.
 
-NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
-several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.
+NinjaOne sends the warranty of a device, and the date it was shipped, only with `?expand=warranty`, which its API description does not mention. When it refuses that, the devices
+come without it and the dates stay. The dates themselves exist there only while its app "Warranty Tracking" is on.
+
+### Meraki
+
+`adapters/meraki.ts` turns devices into assets, `meraki-config.ts` writes what is set up as text on them, `meraki-networks.ts` reads the subnets (next
+section), and `meraki-api.ts` asks the questions. It only reads.
+
+- **Setup**: the API key of an administrator who may read the whole organization. What such a key may not see is named in the note of the run. A key
+  for Canada, China, India or FedRAMP needs its own `config.baseUrl` (`api.meraki.ca`, `.cn`, `.in`, `api.gov-meraki.com`), and its host in `ATLAS_PROXY_HOSTS`.
+- **Pace**: Meraki answers ten questions a second per organization, shared by all tools. Atlas asks five (`PACE`), and no details about devices that belong to no client.
+- **On the devices**: end of sale and end of support (both under Expirations), internet connections and public addresses, SIM cards, warm spare, port forwarding,
+  NAT, inbound rules, reachable services, VPN, Wi-Fi networks, switch ports and stacks, firmware window.
+- **Own records**: licenses (co-termination, per device or subscription), and the organization in *Cloud Accounts* with its administrators and unused devices.
+- **No answer changes nothing** (`tell(…, null)`); an answer that there is none does. A 400 means that a site does not have this, and counts as no answer.
+- **Secrets** come along in the answers (Wi-Fi passwords also masked, VPN secrets, license keys). `meraki-config.ts` reads named fields only.
+- **Redirects**: Meraki may send clients to another of its hosts and expects the key there. `proxy.ts` allows that between Meraki's own hosts over https only.
+
+### Networks from a connection (Meraki, Azure)
+
+`network-sync.ts` turns subnets into networks, VLANs and addresses, `adapters/meraki-networks.ts` reads them: the VLANs of each security appliance, the
+single LAN of a site without VLANs, and static routes of /16 and smaller. It is the sync `networks` of the connection.
+
+- **Passthrough**: such an appliance has no subnets. They come from the routing interfaces of the switches, the DHCP servers the switches saw in the last 31
+  days, and the subnets entered for the VPN. Nothing without a mask is taken. When one of these places does not answer, networks that are there stay as they are.
+- **Rules** as for assets: a network of the same client with the same range is used, empty fields are filled, what somebody typed stays. `network_links`
+  remembers what the sync wrote; a link whose record is gone keeps it from coming back.
+- **Gone**: the network gets the status "Deprecated". VLANs and addresses the sync made and nobody touched are removed.
+- **`networks.details`**: gateway, DHCP, DNS and reserved ranges, as `details` in the answers. Shown, not edited, and always as Meraki has them.
+- **VLANs** are one per client and number; the description names the sites. With several sites the name of a network starts with its site.
+- **Addresses**: the gateway, Meraki devices and DHCP reservations, tied to their asset by the connection or by MAC address.
+- **Not read this time** (an organization or a site that refuses): everything of it stays as it is. No networks at all where there were some is an error.
 
 ### Documentation sync (NinjaOne)
 
 `doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,
 `doc-records.ts` the Atlas side, `doc-merge.ts` decides. Knowledge base articles are articles (global ones in the Knowledge Base),
-organization documents are assets of a layout made per template. It is the sync `docs`, which runs only when `config.docs` is set.
+organization documents are assets, where `doc-mapping.ts` says. It is the sync `docs`, which runs only when `config.docs` is set.
 
 - **Direction** (`config.docs`): `in`: NinjaOne is right, and copies answer 409 to edits. `out`: Atlas is right, and changes made
-  there are put back; documents are created only in layouts that came from a template. `both`: a three-way merge per value. With `out`, nothing
+  there are put back; documents are created only from a template's own layout, or a shared one that a single template goes to, and never from what another sync brought. `both`: a three-way merge per value. With `out`, nothing
   comes in: a field that is empty here and was never compared waits to be filled in, and what NinjaOne has in it stays.
+- **Mapping** (`doc-mapping.ts`, migration 148): Atlas goes by the name of the template (`suggest`) and of its fields (`pairFields`); what it has no layout
+  for gets one of its own in a fitting group. A person can decide instead (`GET/PUT …/:id/mapping`, table `doc_mappings`): layout or own list, each field to a
+  field, a new one or left out. `doc_layouts` holds what is in force (`chosen`, `own`, `device`, fields it `made`). When the two differ, the next sync moves the records
+  with everything on them (`DocLayouts.settle`), removes a layout or field that was only there for this, and drops `docsNew`, so sending is agreed on anew.
+- **On a machine** (`device`): a document goes onto the asset with the same name at the same client that another sync looks after, if there is exactly one (one
+  that is only listed as a guest or host does not count beside the one with the agent). `doc_links.guest` marks it: only its fields are copies, and it never renames, archives, moves
+  or brings back the machine. Its fields there are always new ones, in the section “NinjaOne documentation”. A record of its own is folded into the machine only when nobody added anything (`hasMore`).
+- **Passwords in ordinary text fields** (`looksSecret`, or ticked by a person) have the key `p:…`: encrypted here, `f:…` and plain text there. `veil` in `doc-sync.ts` translates at the provider.
+- **Templates** (`config.docsSkip`, ids): documents of these stay out, both ways; a new template comes along by itself. What came in before stays as an ordinary
+  record (`doc_links.resting`), also when it goes away in NinjaOne, and is picked up again when the template is. `GET …/:id/templates` lists them with
+  how many documents each has, and `writes`: whether the API app has the scope for writing (it only asks for a token).
+- **Long runs** hand the thread back every 20 ms, and a document that is the same on both sides writes nothing.
 - **What both sides agreed on** is kept as two hashes per value, one for each side, because NinjaOne may store a text differently from how it was sent.
   Signatures in the addresses of pictures do not count.
 - **Not told is not unchanged**: a list without the texts, or a password shown as dots, leaves the value out. It is asked for by itself, and if that
@@ -301,6 +359,12 @@ organization documents are assets of a layout made per template. It is the sync 
 - **Pictures** behind addresses that expire are copied; when a text goes back, they go by their address there, new ones as `data:`. If NinjaOne
   drops one, the record says so, and its text does not overwrite the one here.
 - **Not synced**: uploaded files in the knowledge base (counted), checklists, attachments and fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
+
+### Relationships from NinjaOne (migration 143)
+
+`relation-sync.ts`, sync `relations`, runs after the documentation (`config.docs`). `GET /v2/related-items` gives everything in one answer. A pair becomes a relation when both ends came from this
+connection and are in Atlas: devices, locations, contacts, documents, articles. `relation_links` remembers each pair and whether the sync made it: only those go away when they are gone there, one a
+person made stays, and one deleted in Atlas does not come back. An empty or refused answer changes nothing. `SECURE` and attachments are skipped, `value` is never read.
 
 ### Custom fields and passwords (NinjaOne)
 
@@ -333,7 +397,7 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
 - A change in Atlas goes out within a minute. A value a script wrote there comes back with the next run, and the old one goes to the history. With a
   Bitwarden connection that works both ways the new one goes there too; with one that works one way, Bitwarden stays right and NinjaOne is corrected.
 - Changed on both sides, or empty on one: `clash`, and a person decides. A blank is never passed on by itself.
-- Before every read and write NinjaOne is asked which organization the device or location is in now. If that belongs to another client, nothing goes
+- Before every read and write NinjaOne is asked which organization the device or location is in now (locations come as one list, read once per run). If that belongs to another client, nothing goes
   either way and the field says why: a password never follows a device to another client.
 - The field has to be a secret one still: made anew as plain text it gets nothing.
 - `provider_fields` remembers which fields scripts may read and whether they reach devices, so a script can be filled in without asking NinjaOne.
@@ -351,26 +415,59 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
   The token comes from Entra with the scope `api://<application id>/.default`.
 - **Where data comes from**: `ListDBCache`, what CIPP collects every night. One call tells what is there and how old it is. A
   collection that is missing or older than three days is asked live (`ListUsers`, `ListLicenses`, `ListDevices`, `ListMFAUsers`,
-  `ListDomains`, `ListTenantDetails`). Four tenants at a time. A `Retry-After` of more than a minute (the daily limit) fails the run.
+  `ListDomains`, `ListTenantDetails`, `ListMailboxes`, `ListSecureScore`). The others (roles, apps, Conditional Access, connectors, rules) come from
+  the collection only; when CIPP has not collected them the run says so. Four tenants at a time. A `Retry-After` of more than a minute (the daily limit) fails the run.
+- **Read once a night**: `cipp-data.ts` keeps in memory what it read, by `LastRefresh` and count, and reads a collection again only when CIPP has collected it
+  anew. A run in between is four calls for all tenants together. After a restart everything is read once more. Of a secret only its name and end date are kept, not
+  the hint or the key.
+- **Role**: `CIPP.Core.Read` covers the whole collection. `ListDomainAnalyser` (`Tenant.DomainAnalyser.Read`) and `ListGDAPRelationships`
+  (`Tenant.Relationship.Read`) are one call each and optional.
 - **What it becomes**: licensed people (*People*, with licenses, manager, multi-factor state and whether they administer), paid
   licenses (*Licenses*, with seats and the next renewal), Intune devices (*Computer Assets*, *Mobile Devices*), and the tenant itself
-  (*Cloud Accounts*: domains, administrators, shared mailboxes, Secure Score, links to the admin centers). Private phones, guests,
-  free products and devices silent for 90 days are not imported.
+  (*Cloud Accounts*: domains, administrators with their roles, Conditional Access, security defaults, contacts, shared mailboxes, Secure Score, links to
+  the admin centers, and `Partner access ends` when a relationship does not renew itself). Private phones, guests, free products and devices silent for 90 days are not imported.
+- **Email** (`cipp-mail.ts`): one record per tenant with mailboxes in the layout *Email*: host, addresses, domains, shared mailboxes, forwarding to outside, archive,
+  litigation hold, connectors, transport rules and what the Domains Analyser says. `Anti-Spam Solution` is filled only when a connector or the MX names a filter. The only
+  Email record the client has is used, unless its host is somebody else.
+- **App secrets** (`cipp-security.ts`): one record per app in *API Secrets*, with the date the next secret or certificate ends, and one per app that signs people in with
+  a SAML certificate. A renewed secret stays the same record. Apps whose last one ended more than 90 days ago are not imported.
 - **Trouble with one tenant** stays there: its assets are left as they are and the run names it.
+
+### Microsoft 365 and Azure
+
+- **`microsoft-365.ts`**: one tenant with the labels CIPP uses (`tenantRecord`, `orgFacts`), its people and licenses, renewal dates from `/directory/subscriptions`. Permissions:
+  `User.Read.All`, `Organization.Read.All`. `microsoft-products.ts` is Microsoft's own list of product names (MIT); to renew it, take the table of its page again.
+- **`azure.ts`**: subscriptions, machines, VPN gateways with both ends of each connection (*Network Devices*), and Recovery Services vaults (*Backup*). The role Reader is
+  enough. What one subscription refuses is named in the run, and its records stay as they are. Machine sizes are read once a day per region. Shared keys are never asked for.
+- **`azure-networks.ts`** is the sync `networks`: every IPv4 subnet, with the virtual network as its site, and the machines in it.
+- **Government and China clouds**: `config.baseUrl` names the cloud, and `microsoftToken` signs in where that cloud does. Checked against the documentation, not against a live account.
 
 ### Temp Stick
 
 `adapters/tempstick.ts` documents temperature and humidity sensors in the layout *Sensors*. It only reads.
 
-- **Setup**: an API key (Account, Developers), read only, with the areas Sensors, Alerts and Account. Without the last two the
+- **Setup**: an API key (Account, Developers), read only, with the areas Sensors, Alerts, Contacts and Account. Without the last three the
   sensors still arrive; the run says what is missing, and temperatures show in both units.
 - **Mapping**: an account is a list of sensors, so each sensor is mapped to a client. One whose name contains the name of a client is
   suggested for it. A connection scoped to one client takes all of them.
 - **State** compares the last reading with the account's alert rules. An offline sensor only says since when. Readings, battery and
   signal change without touching "last updated".
+- **Alerts**: "Alerts when" gives the hours and ways of each rule, and the limits that a first generation sensor keeps itself. "Who is alerted"
+  needs the area Contacts and marks who never accepted the invitation. Weekdays are counted from Sunday = 0, which their documentation
+  does not say. The week's alerts are read page by page, 2,000 at most.
 - Their errors come with HTTP 200, temperatures are Celsius (shown in the unit of the account), times UTC (shown in the time zone of
   Atlas, else of the account). One request per mapped sensor and run for the last 24 hours; a key may ask each address 60 times in
   six minutes.
+
+### Pax8
+
+`adapters/pax8.ts` makes a license of each subscription. The credentials can also place orders (Pax8 has none that only read); Atlas only reads.
+
+- **Dates**: "Renewal Date" is the end of the commitment, "Ends on" the end date that Pax8 sets for a cancellation or a trial. Cancelled and
+  converted subscriptions have neither and say so in "Pax8 status". New ones are not imported when they are on their way out.
+- **Vendor, SKU and commitment rules** (change window, renews automatically, cancellation terms) take up to two requests per product of a
+  mapped client, asked anew in each run. Without an answer the rest still arrives.
+- "Client price" is what the client pays. What the partner pays is dropped when it is read, because the client portal can show licenses.
 
 ### Assets several connections know
 
@@ -535,6 +632,16 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Secrets** (`lib/script-secrets.ts`): what looks like a password, key or token is pointed out, and replaced by a stand-in before a script goes
   to the provider, to the assistant's look-ups or through MCP. It goes back into the script that comes from the assistant. This is a guess, not a guarantee.
 
+### Scripts from NinjaOne (migration 142)
+
+- `integrations/script-sync.ts`, sync `scripts` of the NinjaOne connection, on with `config.scripts`. `GET /v2/automation/scripts` gives name, description,
+  language, variables and when it changed, but **not the code**: no address of the public API has it. So a new script comes with an empty text.
+- `script_links` keeps `remote_at` (last change there) and `code_at` (the `remote_at` of the code that is here). `synced.code` of a script is `missing`, `older` or
+  `same`. The first text that is saved counts as the copy; later `PUT /api/scripts/:id {current: true}` says that both are the same.
+- Built-in scripts (`native`) stay out. What somebody typed stays, parameters are compared one by one. A script gone there is marked; one deleted here does not come back.
+- Variables become parameters under the name the script reads (`User Name` → `$env:userName`). `lib/insert.ts` sets such a variable before the command. A default value or
+  a preset that looks like a password is left out, and nothing of it is stored.
+
 ### Parameters and filling in (migration 136)
 
 - `scripts.folder` became `category` (choices: the list `list-script-category`, any other word works too). Labels are those of every record.
@@ -568,15 +675,24 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   `lib/address.ts` takes an American one apart when that is certain, else it stays whole in the first line. Devices carry the name the location has in Atlas, and the page links the
   two by that name. When NinjaOne does not answer for locations, theirs stay as they are. Their custom fields go on the same record.
 - **Backups** (`datto-bcdr.ts`, `slide-bcdr.ts`): one record in the Backup layout per appliance. "Protected systems" says what needs attention, "System details" how each
-  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, Endpoint Backup and
-  Microsoft 365 tenants are records of their own (`saas:`, `dtc:`, `cc4pc:` in `asset_links`). A list that does not answer is named in the run; its fields and records stay as
-  they are. On a Slide Box shared by clients, each client sees only its own systems. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied.
+  system is backed up. Slide also fills Backup Window, Backup Frequency and Local Retention Policy; Datto's API does not tell them. SaaS Protection, direct-to-cloud backups,
+  Microsoft 365 tenants and a client's recovery networks are records of their own (`saas:`, `dtc:`, `cc4pc:`, `nets:` in `asset_links`). A list that does not answer is named in the run; its fields
+  and records stay as they are. On a Slide Box shared by clients, each client sees only its own systems, hypervisors, alerts and restores. What Slide does not say the owner of (VLANs and totals of
+  a shared box, a hypervisor whose host is unknown) is left out. Passphrases, VPN keys, signed screenshot links and the names of Microsoft 365 users are never copied; Slide's are dropped in `get`.
+  - "No recent backup" follows the schedule or the workstation limit in Slide. Datto tells neither: 3 days, and 7 for a PC (`hours` of `Protected`).
+  - Recovery networks do not become networks of the client, because they often have the same range as the office they stand in for.
+  - **Relations** (`backup-links.ts`, migration 146): from the backup record to the record of each system, at the same client only, by serial number, MAC address, then a name there is once.
+    `backup_links` remembers which ones the sync made. Only those are taken back, and one that a person removed does not return.
+  - **Permissions**: Datto keys have none to choose. For Slide use an account API token with the preset “Read only”: a personal one follows its user's role, and any token ends after 90 days
+    unless it is given longer. Optional parts need `alert:read`, `network:read`, `hypervisor:read`, `hypervisor_guest:read`, `virt:read`, `billing:read`, `saas_tenant:read` and `saas_application:read`.
 - **Client portal** (`/portal.html`, `/api/portal`): accounts of role `portal` belong to one client and reach only `/api/portal` and `/api/auth`. A test
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
 - **Assistant panel** (`app-assistant.js`, moved by `app-dock.js`): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
   record) with a question; the server adds its name to that question only if the person may see it. The conversation is in memory, and in `sessionStorage` across a reload.
+- **Assistant and mapping** (`assistant/mapping.ts`): administrators' questions also get the tools `mapping` and `propose_mapping`. A proposal is checked like the real thing, returned as
+  `proposals`, and applied by the page with a click through the mapping route, so text inside records can never change anything. Not offered through MCP.
 - **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
   entries are never part of an answer. Providers: Anthropic, or any service that speaks the OpenAI format, a local one too. Both are asked over plain HTTP.
 - **Import from another documentation system** (`import/documentation.ts`, Admin > Import Data): asks for one thing at a time and rests after each answer at least as long as it took. The key
@@ -625,10 +741,16 @@ allowed. `ssh -N -D 127.0.0.1:1080 user@server` opens a SOCKS5 proxy, `ATLAS_PRO
 
 ## Size of the interface
 
-`--ui` at the top of `assets/app.css` scales everything (1.2), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
+`--ui` at the top of `assets/app.css` scales everything (1: the sizes of the design), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
 
 ## Working comfortably (migration 131)
 
+- **Look**: colours, type and spacing are the variables at the top of `assets/app.css`, light first, dark below; `--ui` scales everything. The theme is
+  what a person chose, otherwise that of the computer (`A.dark()`). Cards are glass: a layer behind each card (`::before`), never the card itself,
+  because `backdrop-filter` on a card would hold its menus inside. `#main` holds those layers and the picture in the corner. Fonts, pictures and the
+  colour icons (`A.icon('c:name')`, one file each) are in `assets/brand/`. Pages with a head of their own use `H.top`, all others `H.shell`.
+- **Racks**: `assets/app-rack.js`. A unit can say what it is (`kind`: server, switch, patch …) without being an asset, and `base`, the lowest unit of
+  its piece, keeps two alike side by side apart. A label without a `kind` is a reservation. Changes are a draft in the page until “Save layout”.
 - **Settings per person**: theme, columns, dashboard and folded parts are saved with `PUT /api/auth/prefs` and come in the workspace as `prefs`.
 - **Asset groups**: a layout has a `category` (its group in the sidebar) and a `singular` (what one record is called). Kinds without records stay
   hidden in a client's sidebar until somebody asks for them.

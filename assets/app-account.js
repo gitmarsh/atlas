@@ -18,36 +18,34 @@
   V.login = function (step) {
     var v = login0(step);
     if (!remote()) return v;
-    var page = function (title, sub, body) { v.html = v.html.replace(/<h1>[\s\S]*(?=<p class="auth__foot">)/, function () { return '<h1>' + title + '</h1><p class="auth__sub">' + sub + '</p>' + body; }); return v; };
+    var page = function (title, sub, body) { v.html = A.authPage(title, sub, body); return v; };
     if (step === 'first' && S.meta && S.meta.setup) {
       return page('Set Up Atlas', 'You are the first one here. Create the administrator account.', '<form id="first-form"><label class="field"><span>Setup code</span><input type="text" id="first-code" autocomplete="off" required autofocus placeholder="XXXX-XXXX-XXXX"></label><p class="note" style="margin:-8px 0 16px">The server printed it when it started. Look in its output or log.</p>' +
         '<label class="field"><span>Your name</span><input type="text" id="first-name" autocomplete="name" required></label><label class="field"><span>Email</span><input type="email" id="first-mail" autocomplete="username" required></label><label class="field"><span>Password (at least 8 characters)</span><input type="password" id="first-pass" autocomplete="new-password" minlength="8" required></label>' +
-        '<button type="submit" class="btn btn--primary btn--block">Create Account</button></form>');
+        '<button type="submit" class="btn btn--primary btn--block">Create account</button></form>');
     }
     if (step === 'code' && S.password) {
-      return page('One More Step', 'Enter the 6-digit code from your authenticator app', '<form id="login-code"><label class="field"><span>Code</span><input type="text" id="login-otp" class="auth__code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>' +
-        '<button type="submit" class="btn btn--primary btn--block">Sign In</button><div class="auth__links"><a href="#/login">← Back</a></div><p class="note">No phone at hand? Enter one of your recovery codes.</p></form>');
+      return page('One more step', 'Enter the 6-digit code from your authenticator app', '<form id="login-code"><label class="field"><span>Code</span><input type="text" id="login-otp" class="auth__code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>' +
+        '<button type="submit" class="btn btn--primary btn--block">Sign in</button><div class="auth__links"><a href="#/login">← Back</a></div><p class="note">No phone at hand? Enter one of your recovery codes.</p></form>');
     }
-    if (step === 'setup' && S.codes) return page('Save These Codes', 'Each one signs you in once if you lose your phone', codesBody() + btn('I saved them', 'signin-done', '', 'check', 'btn--primary btn--block'));
-    if (step === 'setup' && S.setup) return page('Protect Your Account', 'Your administrator requires two-factor sign-in', '<form id="setup-code">' + setupBody() + '<button type="submit" class="btn btn--primary btn--block">Turn On</button></form>');
-    if (step === 'forgot') return page('New Password', 'We send you a link to choose one', '<form id="forgot-form"><label class="field"><span>Email</span><input type="email" id="forgot-mail" autocomplete="username" required autofocus value="' + esc(A.loginEmail || '') + '"></label><button type="submit" class="btn btn--primary btn--block">Send Link</button><div class="auth__links"><a href="#/login">← Back</a></div></form>');
+    if (step === 'setup' && S.codes) return page('Save these codes', 'Each one signs you in once if you lose your phone', codesBody() + btn('I saved them', 'signin-done', '', 'check', 'btn--primary btn--block'));
+    if (step === 'setup' && S.setup) return page('Protect your account', 'Your administrator requires two-factor sign-in', '<form id="setup-code">' + setupBody() + '<button type="submit" class="btn btn--primary btn--block">Turn on</button></form>');
+    if (step === 'forgot') return page('New password', 'We send you a link to choose one', '<form id="forgot-form"><label class="field"><span>Email</span><input type="email" id="forgot-mail" autocomplete="username" required autofocus value="' + esc(A.loginEmail || '') + '"></label><button type="submit" class="btn btn--primary btn--block">Send link</button><div class="auth__links"><a href="#/login">← Back</a></div></form>');
     if (step === 'welcome') {
       var who = S.welcome; if (!who) { S.welcome = { wait: true }; Api.request('POST', '/api/auth/token', { token: welcomeToken() }, { noRedirect: true }).then(function (r) { S.welcome = r; A.render(); }, function (e) { S.welcome = { error: e.message }; A.render(); }); }
-      if (!who || who.wait) return page('One Moment', '', '');
-      if (who.error) return page('This Link Does Not Work', esc(who.error), '<div class="auth__links" style="justify-content:center"><a href="#/login">To sign-in</a></div>');
-      return page(who.kind === 'invite' ? 'Welcome, ' + esc(who.name) : 'New Password', esc(who.email), '<form id="welcome-form"><label class="field"><span>Choose a password (at least 8 characters)</span><input type="password" id="welcome-pass" autocomplete="new-password" minlength="8" required autofocus></label><label class="field"><span>Once more</span><input type="password" id="welcome-again" autocomplete="new-password" required></label><button type="submit" class="btn btn--primary btn--block">Save</button></form>');
+      if (!who || who.wait) return page('One moment', '', '');
+      if (who.error) return page('This link does not work', esc(who.error), '<div class="auth__links" style="justify-content:center"><a href="#/login">To sign-in</a></div>');
+      return page(who.kind === 'invite' ? 'Welcome, ' + esc(who.name) : 'New password', esc(who.email), '<form id="welcome-form"><label class="field"><span>Choose a password (at least 8 characters)</span><input type="password" id="welcome-pass" autocomplete="new-password" minlength="8" required autofocus></label><label class="field"><span>Once more</span><input type="password" id="welcome-again" autocomplete="new-password" required></label><button type="submit" class="btn btn--primary btn--block">Save</button></form>');
     }
-    if (step && step !== 'password' || step === 'password' && !A.loginEmail) { setTimeout(function () { location.hash = '#/login'; }); return v; }
+    if (step) { setTimeout(function () { location.hash = '#/login'; }); return v; }
     var why = /[?&]sso=(\w+)/.exec(location.hash);
-    if (!step && S.meta && S.meta.sso) {
-      v.html = v.html.replace('</form>', function () { return '</form><div class="auth__or"><span>or</span></div><a class="btn btn--block auth__sso" href="/api/auth/sso/start">Continue with ' + esc(S.meta.sso) + '</a>'; });
-      if (why && WHY[why[1]]) v.html = v.html.replace('<form', function () { return '<p class="auth__alert" role="alert">' + WHY[why[1]] + '</p><form'; });
-    }
+    if (S.meta && S.meta.sso) v.html = v.html.replace('</form>', function () { return '</form><a class="btn btn--block auth__sso" href="/api/auth/sso/start">Sign in with ' + esc(S.meta.sso) + '</a>'; });
+    if (why && WHY[why[1]]) v.html = v.html.replace('<form', function () { return '<p class="auth__alert" role="alert">' + WHY[why[1]] + '</p><form'; });
     return v;
   };
   function welcomeToken() { return (/[?&]token=([\w-]+)/.exec(location.hash) || [])[1] || ''; }
   function signIn(code) {
-    return Api.post('/api/auth/login', { email: A.loginEmail || '', password: S.password, code: code || undefined }).then(function (r) {
+    return Api.post('/api/auth/login', { email: A.loginEmail || '', password: S.password, code: code || undefined, remember: !!A.loginKeep }).then(function (r) {
       if (!r.setUpTwoFactor) return finish();
       return Api.post('/api/auth/2fa/setup', { password: S.password }).then(function (s) { S.setup = s; S.codes = null; location.hash = '#/login/setup'; });
     }).catch(function (e) {

@@ -5,6 +5,7 @@
      another connection looks after is shared: each fills the fields the other did not, and only that one renames or moves it.
    - The provider fills empty fields and keeps updating what it wrote. A value typed in Atlas is never overwritten;
      clearing it hands the field back to the provider.
+   - A value goes away when the provider says so (`known`), not when it gave no answer.
    - A missing layout field is added once, when a device first has a value for it.
    - Nothing is deleted. A device that is gone from the provider is marked in its status field. */
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
@@ -38,9 +39,14 @@ export interface Device {
   same?: { label: string; value: string };
   /** Other names this device goes by, for matching. */
   names: string[];
+  /** The same name proves nothing: two people may share one. Only `same` and the serial number count. */
+  nameless?: boolean;
   /** False for a device that should not be imported anew (for example decommissioned). */
   importable: boolean;
-  facts: { spec: FieldSpec; value: string }[];
+  /** An empty value says nothing, unless it is `known`: then there is none any more. */
+  facts: { spec: FieldSpec; value: string; known?: boolean }[];
+  /** What the status field says instead of "Active", for one that the provider still lists although it is over. */
+  over?: string;
 }
 
 interface LinkRow { external_id: string; source_id: string; asset_id: string | null; synced: string }
@@ -82,7 +88,7 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
       } else if (!link) count.linked++;
 
       const synced = link ? (JSON.parse(link.synced) as Record<string, string>) : {};
-      const facts = [...d.facts, { spec: status, value: 'Active' }];
+      const facts = [...d.facts, { spec: status, value: d.over || 'Active' }];
       const others = isNew ? [] : claims(db, id, asset.id), shared = others.length > 0;
       const changed = fill(db, layouts, asset, facts, synced, isNew, others);
       if (!shared && asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
@@ -127,8 +133,12 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
   const rows = all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
   const current = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r.value]));
   const writes = new Map<string, string>(), stamped = new Set<string>();
-  for (const { spec, value: raw } of facts) {
-    if (!raw) continue; // no answer is not a reason to blank what is there
+  for (const { spec, value: raw, known } of facts) {
+    if (!raw) { // no answer is not a reason to blank what is there
+      const label = known && [spec.label, ...(spec.aliases ?? [])].map(key).find((l) => synced[l] !== undefined); if (!label) continue;
+      if (current.get(label) && current.get(label) === synced[label]) { writes.set(label, ''); if (!spec.volatile) stamped.add(label); }
+      delete synced[label]; continue;
+    }
     const field = layouts.field(asset.layout_id, spec);
     if (!field || field.type === 'secret' || field.type === 'asset') continue;
     let value: string;
@@ -224,7 +234,7 @@ class TwinFinder {
     const bySerial = d.serial ? pool.filter((p) => p.serials.has(key(d.serial))) : [];
     // A name counts only within the same layout, and not when the serial numbers contradict it.
     // The name is not enough for an asset another connection looks after: "Admin" may be two people.
-    const byName = pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
+    const byName = d.nameless ? [] : pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
     const bySame = !bySerial.length && d.same?.value ? pool.filter((p) => p.asset.layout_id === d.layout.id && one(this.db, 'SELECT id FROM asset_fields WHERE asset_id = ? AND LOWER(label) = LOWER(?) AND LOWER(TRIM(value)) = LOWER(TRIM(?))', p.asset.id, d.same!.label, d.same!.value)) : [];
     const hits = bySerial.length ? bySerial : bySame.length ? bySame : byName;
     if (hits.length !== 1) return undefined; // two candidates: guessing could mix up two machines

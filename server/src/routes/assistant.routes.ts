@@ -5,6 +5,7 @@ import { aiParams, type AiRow } from '../ai/kinds.js';
 import type { RequestContext } from '../app.js';
 import { ask } from '../assistant/ask.js';
 import { aiSettings, DEFAULT_MODEL, type AiSettings } from '../assistant/chat.js';
+import { MappingTools } from '../assistant/mapping.js';
 import { Lookup, TOOLS } from '../assistant/tools.js';
 import { all } from '../db.js';
 import { insertValues } from '../lib/insert.js';
@@ -37,7 +38,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/assistant', async (req) => { 
     const { turns, page } = parse(askSchema, req.body), here = page && new Lookup(db, req.user!).here(page.type, page.id), last = turns[turns.length - 1]!;
     // Part of the question, not of the instructions: names of records are written by many people.
-    return ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns);
+    return ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns, undefined, undefined, MappingTools.for(db, req.user!));
   });
   app.post('/api/admin/ai/test', async (req) => { requireAdmin(req); return ask(db, req.user!, [{ role: 'user', text: 'How many clients are documented? Answer in one short sentence.' }]); });
 

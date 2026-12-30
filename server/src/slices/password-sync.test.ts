@@ -360,7 +360,7 @@ describe('bitwarden password sync', () => {
   it('explains a wrong master password, a wrong key type, a missing CLI and an unset ATLAS_SECRET', async () => {
     const test = async (i: string) => (await call('POST', `/api/admin/integrations/${i}/test`)).body.message;
     const creds = (o: object) => ({ credentials: { clientId: 'user.1', clientSecret: 'api-secret', masterPassword: 'master', ...o } });
-    expect(await test(id)).toBe('Connected');
+    expect(await test(id)).toMatch(/^Connected/);
     expect(await test(await connect(creds({ masterPassword: 'nope' })))).toContain('did not accept the master password');
     expect(await test(await connect(creds({ clientId: 'organization.1' })))).toContain('personal API key');
     const bw = process.env.ATLAS_BW_PATH;

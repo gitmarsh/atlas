@@ -2,7 +2,7 @@
    follow a template; and the custom fields of devices, organizations and locations. Everything a person sees as text goes
    both ways. Passwords and one-time password keys only when the connection says so, and only through a person who signed
    in (ninjaone-user.ts). Files and links to other things in NinjaOne have no text and stay there. */
-import type { DocKind } from '../doc-links.js';
+import { templatesLeftOut, type DocKind } from '../doc-links.js';
 import type { Template, TemplateField } from '../doc-records.js';
 import { CUSTOM } from '../doc-records.js';
 import type { FieldReport, Provider, Remote } from '../doc-sync.js';
@@ -19,7 +19,7 @@ const TYPES: Record<string, Type> = {
   TEXT: 'text', IDENTIFIER: 'text', IP_ADDRESS: 'text', TIME: 'text', HEALTH_STATUS: 'text', DATE_TIME: 'text', MONETARY: 'text', DROPDOWN: 'text', MULTI_SELECT: 'text',
   TEXT_MULTILINE: 'textarea', NUMERIC: 'number', DECIMAL: 'number', DATE: 'date', CHECKBOX: 'checkbox', URL: 'url', EMAIL: 'email', PHONE: 'phone', WYSIWYG: 'rich',
 };
-/** Read, but not written: how NinjaOne wants these is not documented. */
+/** Read, but not written: how NinjaOne wants these is not documented. MONETARY is (a number), but here it is text people may write a currency in. */
 const READ_ONLY = new Set(['IDENTIFIER', 'TIME', 'HEALTH_STATUS', 'DATE_TIME', 'MONETARY']);
 interface Field { fieldName?: string; fieldLabel?: string; fieldType?: string; fieldApiPermission?: string; uiElementType?: string; uiElementName?: string; uiElementValue?: string; fieldContent?: { values?: { id?: string; name?: string }[] } }
 interface Choices { name: string; type: string; values: { id?: string; name?: string }[] }
@@ -50,6 +50,20 @@ export function folderOf(path: unknown, title: string): string {
   return parts.join(' / ').slice(0, 200);
 }
 const pathOf = (folder: string) => folder.split(' / ').map((s) => s.trim()).filter(Boolean).join('|');
+
+const liveTemplates = async (ctx: ConnectContext) => rows(await get(ctx, '/v2/document-templates')).filter((t) => t.archived !== true);
+/** The templates to choose from, with how many documents these organizations have of each. */
+export async function templateList(ctx: ConnectContext, sources: string[]): Promise<{ id: string; name: string; documents: number }[]> {
+  const [templates, documents] = await Promise.all([liveTemplates(ctx), sources.length ? get(ctx, '/v2/organization/documents', { organizationIds: sources.join(',') }).then((r) => rows(r)) : []]), own = new Set(sources), count = new Map<string, number>();
+  for (const d of documents) if (own.has(String(d.organizationId))) { const t = String(d.documentTemplateId); count.set(t, (count.get(t) ?? 0) + 1); }
+  return templates.map((t) => ({ id: String(t.id), name: toTemplate(t).name, documents: count.get(String(t.id)) ?? 0 })).sort((a, b) => b.documents - a.documents || a.name.localeCompare(b.name));
+}
+
+/** The same with their fields, for deciding where each one goes. */
+export async function templatesWithFields(ctx: ConnectContext, sources: string[], secrets: boolean): Promise<(Template & { documents: number })[]> {
+  const not = templatesLeftOut(ctx.config), [all, count] = await Promise.all([liveTemplates(ctx), templateList(ctx, sources)]);
+  return all.filter((t) => !not.has(String(t.id))).map((t) => ({ ...toTemplate(t, secrets), documents: count.find((c) => c.id === String(t.id))?.documents ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 type User = (fresh?: boolean) => Promise<string>;
 /** `user`: the token of the person whose rights passwords are read with; null when they stay out. */
@@ -106,8 +120,8 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
   const provider: Provider = {
     name: 'NinjaOne',
     async read(sources, global) {
-      const ids = sources.join(','), found: Remote[] = [], own = new Set(sources); let files = 0;
-      const templates = rows(await get(ctx, '/v2/document-templates')).filter((t) => t.archived !== true);
+      const ids = sources.join(','), found: Remote[] = [], own = new Set(sources), not = templatesLeftOut(ctx.config), left = new Set<string>(); let files = 0;
+      const templates = (await liveTemplates(ctx)).filter((t) => !not.has(String(t.id)));
       for (const t of templates) {
         const fields = toTemplate(t, !!user).fields, readable = new Set(fields.map((f) => f.key));
         fixed.set(String(t.id), new Set(fields.filter((f) => f.fixed).map((f) => f.key)));
@@ -116,10 +130,11 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
       const articles = [...(global ? rows(await get(ctx, '/v2/knowledgebase/global/articles')).map((a) => [a, true] as const) : []),
         ...(ids ? rows(await get(ctx, '/v2/knowledgebase/organization/articles', { organizationIds: ids })).filter((a) => own.has(String(a.organizationId))).map((a) => [a, false] as const) : [])];
       for (const [a, g] of articles) { if (a.isNinjaArticle === false) files++; else if (a.isArchived !== true) found.push(toArticle(a, g)); }
-      if (ids) for (const d of rows(await get(ctx, '/v2/organization/documents', { organizationIds: ids }))) if (own.has(String(d.organizationId)) && choices.has(String(d.documentTemplateId))) found.push(toDocument(d));
+      if (ids) for (const d of rows(await get(ctx, '/v2/organization/documents', { organizationIds: ids }))) {
+        if (not.has(String(d.documentTemplateId))) left.add(String(d.documentId)); else if (own.has(String(d.organizationId)) && choices.has(String(d.documentTemplateId))) found.push(toDocument(d));
+      }
       await withSecrets(found.filter((f) => f.kind === 'document'), '/v2/organization/documents', { organizationIds: ids });
-      const used = new Set(found.map((f) => f.template));
-      return { found, files, templates: templates.map((t) => toTemplate(t, !!user)).filter((t) => used.has(t.id)) };
+      return { found, files, left, templates: templates.map((t) => toTemplate(t, !!user)) };
     },
     fixed: (r) => fixed.get(r.template ?? '') ?? new Set<string>(),
     part: (r) => (r.kind === 'article' ? null : new Set(['name', ...[...(choices.get(r.template ?? '')?.values() ?? [])].map((c) => `${isSecretType(c.type) ? 's' : 'f'}:${c.name}`)])),
@@ -239,11 +254,14 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
 /** The custom fields of "node:12", "organization:3" or "location:4". */
 export const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
 
+export type Locations = () => Promise<Row[]>;
+/** Every location, asked for once, however often it is needed. */
+export const allLocations = (ctx: ConnectContext): Locations => { let read: Promise<Row[]> | undefined; return () => (read ??= list(ctx, '/v2/locations')); };
 /** The organization a device or a location is in right now; what Atlas remembers may be older. null: it is gone. */
-export async function homeOf(ctx: ConnectContext, id: string): Promise<string | null> {
+export async function homeOf(ctx: ConnectContext, id: string, locations = allLocations(ctx)): Promise<string | null> {
   const [scope, n] = id.split(':');
   if (scope === 'organization') return n!;
-  const at = scope === 'location' ? (await list(ctx, '/v2/locations')).find((l) => String(l.id) === n) : (await get(ctx, `/v2/device/${n}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
+  const at = scope === 'location' ? (await locations()).find((l) => String(l.id) === n) : (await get(ctx, `/v2/device/${n}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
   return at?.organizationId === undefined || at.organizationId === null ? null : String(at.organizationId);
 }
 

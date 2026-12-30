@@ -12,7 +12,7 @@ import { hash, type Base } from './doc-merge.js';
 import { decryptSecret, encryptSecret, fingerprint } from '../slices/crypto.js';
 import { rememberPassword } from '../slices/password-history.js';
 import { asUser, get, list } from './adapters/ninjaone-api.js';
-import { customFieldList, homeOf, masked, pathFor, type CustomField } from './adapters/ninjaone-docs.js';
+import { allLocations, customFieldList, homeOf, masked, pathFor, type CustomField, type Locations } from './adapters/ninjaone-docs.js';
 import { signedIn, userToken } from './adapters/ninjaone-user.js';
 import { refusal } from './doc-sync.js';
 import { linkOf, pushEdit } from './password-sync.js';
@@ -64,7 +64,7 @@ export async function fieldTargets(db: DB, companyId: string) {
     if (!signedIn(row)) return { id: row.id, name: row.name, signedIn: false, fields: [], places: [] as Place[] };
     const fields = await loadFields(db, row), orgs = orgsOf(db, row, companyId), ids = new Set(orgs.map((o) => o.external_id));
     const locations = fields.some((f) => f.scopes.includes('location')) ? (await list(contextFor(row), '/v2/locations')).filter((l) => ids.has(String(l.organizationId))) : [];
-    const devices = all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'location:%\' ORDER BY a.name COLLATE NOCASE', row.id, companyId);
+    const devices = all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'%:%\' ORDER BY a.name COLLATE NOCASE', row.id, companyId);
     const places: Place[] = [...orgs.map((o) => ({ id: `organization:${o.external_id}`, scope: 'organization', name: o.name, source: o.external_id })), ...locations.map((l) => ({ id: `location:${l.id}`, scope: 'location', name: String(l.name ?? ''), source: String(l.organizationId) })), ...devices.map((d) => ({ id: `node:${d.id}`, scope: 'node', name: d.name, source: d.source }))];
     return { id: row.id, name: row.name, signedIn: true, fields: fields.map((f) => ({ name: f.name, label: f.label, scopes: f.scopes, script: f.script })), places };
   }));
@@ -127,13 +127,13 @@ async function takeOver(db: DB, row: IntegrationRow, p: Password, value: string,
 }
 
 type Result = 'same' | 'sent' | 'took' | 'clash' | 'refused' | 'skipped';
-/** `fields`: the secret fields there are now, when they were just read. */
-async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep, fields?: CustomField[]): Promise<Result> {
+/** `fields`: the secret fields there are now, when they were just read. `locations`: read once for a whole run. */
+async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep, fields?: CustomField[], locations?: Locations): Promise<Result> {
   const p = passwordOf(db, l.password_id); if (!p || p.archived_at) return 'skipped';
   const done = (what: Result, more: Partial<FieldLink> = {}): Result => { save(db, Object.assign(l, { clash: 0, problem: '', checked_at: nowIso() }, more)); return what; };
   try {
     // Devices and locations move between organizations, and organizations between clients. A password never goes along.
-    const home = await homeOf(contextFor(row), l.entity);
+    const home = await homeOf(contextFor(row), l.entity, locations);
     if (!home || !owns(db, row, p.company_id, home)) return done('refused', { problem: `“${l.place}” ${home ? ELSEWHERE : GONE}. Take this away${home ? ', and connect the password with a place of its own client' : ''}` });
     l.source_id = home;
     // Made anew as plain text, it would show the password to everybody there.
@@ -156,8 +156,8 @@ async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, kee
 
 export async function syncPasswordFields(db: DB, row: IntegrationRow): Promise<{ fetched: number; upserted: number; note: string | null }> {
   const links = all<FieldLink>(db, 'SELECT * FROM password_fields WHERE integration_id = ?', row.id), n: Record<Result, number> = { same: 0, sent: 0, took: 0, clash: 0, refused: 0, skipped: 0 }; let why = '';
-  const fields = links.length ? await loadFields(db, row) : [];
-  for (const l of links) { const r = await settle(db, row, l, row.name, undefined, fields); n[r]++; if (r === 'refused') why ||= l.problem; }
+  const fields = links.length ? await loadFields(db, row) : [], locations = allLocations(contextFor(row));
+  for (const l of links) { const r = await settle(db, row, l, row.name, undefined, fields, locations); n[r]++; if (r === 'refused') why ||= l.problem; }
   const s = (count: number, words: string, many = words) => (count ? `${count} ${count === 1 ? words : many}` : '');
   const text = [s(n.took, 'password taken from NinjaOne', 'passwords taken from NinjaOne'), s(n.sent, 'password sent to NinjaOne', 'passwords sent to NinjaOne'), s(n.clash, 'needs a decision', 'need a decision'), s(n.refused, `refused by NinjaOne (${why.replace(/[()]/g, '')})`)].filter(Boolean).join(', ');
   return { fetched: links.length, upserted: n.took, note: text || null };
@@ -185,7 +185,7 @@ interface Hit { entity: string; name: string; place: string; label: string | nul
     a script never gets the plain password instead. */
 function assetHit(db: DB, assetId: string, label?: string): Hit[] {
   const l = one<{ integration_id: string; entity: string; place: string; map: string; layout: string; base: string; clash: string; problem: string }>(db, `SELECT l.integration_id, l.base, l.clash, l.problem, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
-    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && rowOf(db, l.integration_id);
+    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id AND d.template_id NOT GLOB '[0-9]*' JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && rowOf(db, l.integration_id);
   const id = l && (JSON.parse(l.layout) as { id: string; label: string }[]).find((f) => f.label === label)?.id, key = l && Object.entries(JSON.parse(l.map) as Record<string, string>).find(([k, v]) => k.startsWith('s:') && v === id)?.[0];
   if (!l || !key || !fieldsMode(row!) || !wantsSecrets(row!)) return [];
   const here = decryptSecret(one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', assetId, id!)?.value ?? '');

@@ -33,9 +33,11 @@ export function sourcesJson(db: DB, integrationId: string, perThing = false) {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
   const companies = all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => ({ id: c.id, key: norm(c.name) }));
   const spaced = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `, inside = perThing ? all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies WHERE archived = 0').filter((c) => spaced(c.name).trim().length > 3).sort((a, b) => b.name.length - a.name.length) : [];
-  return sources(db, integrationId).map((s) => {
-    const parts = s.kind === 'organization' ? [norm(s.name)] : s.name.split('/').map(norm);
-    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, ...(s.kind === 'organization' ? {} : { home: s.is_home === 1 }), suggestedCompanyId: s.client_id ? null : companies.find((c) => c.key && parts.includes(c.key))?.id ?? inside.find((c) => spaced(s.name).includes(spaced(c.name)))?.id ?? null };
+  const list = sources(db, integrationId), alone = new Set(list.map((s) => s.organization_id).filter(Boolean)).size < 2;
+  return list.map((s) => {
+    // The innermost name counts first. One organization that holds everything says nothing about whose a collection is.
+    const parts = s.kind === 'organization' ? [norm(s.name)] : (alone ? s.name.replace(/^.*? \/ /, '') : s.name).split('/').map(norm).reverse();
+    return { kind: s.kind, id: s.external_id, name: s.name, items: s.items, companyId: s.client_id, ...(s.kind === 'organization' ? {} : { home: s.is_home === 1 }), suggestedCompanyId: s.client_id ? null : parts.map((p) => companies.find((c) => c.key && c.key === p)?.id).find(Boolean) ?? inside.find((c) => spaced(s.name).includes(spaced(c.name)))?.id ?? null };
   });
 }
 

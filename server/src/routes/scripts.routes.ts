@@ -8,6 +8,7 @@ import { aiTextPrompt, LANGUAGES, scriptPrompt, splitText, scriptTurns, splitAns
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { getSettings } from '../identity/shared.js';
+import { codeIsCurrent, syncedOf } from '../integrations/script-sync.js';
 import { findSecrets, Mask } from '../lib/script-secrets.js';
 import { removeRecordMeta } from '../records.js';
 import { fill, fillSchema, loosen, paramsOf, paramsSchema } from '../lib/sources.js';
@@ -31,15 +32,22 @@ const schema = z.object({
 const changeSchema = z.object({ name: schema.shape.name, language, category: z.string().trim().max(120), description: z.string().trim().max(2000), body: text, params: paramsSchema }).partial().extend({
   /** `updated` of the version that was edited. When somebody saved in between, the answer is 409 instead of losing their work. */
   was: z.string().optional(),
-  /** The text now is that of the library script this one came from. */
+  /** The text now is that of the library script this one came from, or that of NinjaOne. */
   current: z.boolean().optional(),
 });
 
+/** Looking for secrets reads the whole text, so what was found is remembered until the script changes. */
+const known = new Map<string, { of: string; found: { line: number; what: string }[] }>();
+function secretsIn(r: ScriptRow) {
+  const of = `${r.updated_at} ${r.body.length}`, k = known.get(r.id); if (k?.of === of) return k.found;
+  const found = findSecrets(r.body).map((s) => ({ line: s.line, what: s.what })); known.set(r.id, { of, found }); return found;
+}
+
 export function scriptJson(db: DB, r: ScriptRow) {
   return {
-    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, category: r.category, description: r.description, body: r.body, params: paramsOf(r.params), from: r.from_id, fromAt: r.from_at,
+    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, category: r.category, description: r.description, body: r.body, params: paramsOf(r.params), from: r.from_id, fromAt: r.from_at, synced: syncedOf(db, r),
     versions: one<{ n: number }>(db, 'SELECT COUNT(*) n FROM script_versions WHERE script_id = ?', r.id)!.n,
-    secrets: findSecrets(r.body).map((s) => ({ line: s.line, what: s.what })), updatedBy: r.updated_by, ...meta(r, creatorName(db, r.created_by)),
+    secrets: secretsIn(r), updatedBy: r.updated_by, ...meta(r, creatorName(db, r.created_by)),
   };
 }
 
@@ -92,6 +100,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
       }
       run(db, 'UPDATE scripts SET name = ?, language = ?, category = ?, description = ?, body = ?, params = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
         b.name ?? row.name, b.language ?? row.language, b.category ?? row.category, b.description ?? row.description, b.body ?? row.body, b.params ? JSON.stringify(b.params) : row.params, source?.updated_at ?? row.from_at, nowIso(), user.name, row.id);
+      if (b.current || (b.body?.trim() && !row.body.trim())) codeIsCurrent(db, row.id);
       const next = load(row.id);
       log(db, req, { action: 'updated', title: next.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
       return scriptJson(db, next);
@@ -101,7 +110,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
   app.delete('/api/scripts/:id', async (req) => {
     const row = load(params(req).id);
     tx(db, () => {
-      run(db, 'DELETE FROM scripts WHERE id = ?', row.id);
+      run(db, 'DELETE FROM scripts WHERE id = ?', row.id); known.delete(row.id);
       removeRecordMeta(db, 'script', row.id); run(db, "DELETE FROM fill_choices WHERE record_type = 'script' AND record_id = ?", row.id);
       log(db, req, { action: 'deleted', title: row.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
     });

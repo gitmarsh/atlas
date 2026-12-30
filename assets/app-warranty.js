@@ -41,11 +41,11 @@
     var rows = all(), st = A.tstate(ID), base = chosen(rows, 'state'), n = { over: 0, soon: 0, ok: 0, none: 0 }; base.forEach(function (r) { n[r.state]++; });
     var ninja = (A.db.integrations || []).some(function (i) { return i.provider === 'ninjaone'; }), dated = rows.some(function (r) { return r.end; });
     var tile = function (k) { var on = st.filters.state === STATE[k]; return '<button type="button" class="card wtile wtile--' + k + '" data-act="war-state" data-key="' + k + '" aria-pressed="' + on + '"><span class="n">' + n[k].toLocaleString() + '</span><span class="l">' + STATE[k] + '</span></button>'; };
-    var main = H.listHead([['Global', '#/global'], ['Warranties']], 'glo:warranties', 'Warranties', W('Which devices are covered, until when, and for which client'), (A.isAdmin() ? '<a class="btn" href="#/admin/alerts">' + icon('clock', 'icon--sm') + 'Be told in time</a>' : '') + btn('Download CSV', 'war-csv', '', 'download')) +
+    var main = H.listHead([['Global', '#/global'], ['Warranties']], 'c:warranties', 'Warranties', W('Which devices are covered, until when, and for which client'), (A.isAdmin() ? '<a class="btn" href="#/admin/alerts">' + icon('clock', 'icon--sm') + 'Be told in time</a>' : '') + btn('Download CSV', 'war-csv', '', 'download')) +
       '<div class="statrow" role="group" aria-label="Show only">' + ['soon', 'over', 'ok', 'none'].map(tile).join('') + '</div>' +
       (!dated && rows.length ? '<div class="banner">' + icon('alert') + '<div class="grow"><strong>No warranty date is known yet</strong><p class="small muted">' + (ninja ? 'NinjaOne can look them up at Dell, HP, Lenovo, Microsoft and others. Turn on “Warranty Tracking” there, under Administration › Apps. The dates come with the sync after that.' : 'Mark devices below and set the date, or connect NinjaOne, which looks warranties up.') + '</p></div></div>' : '') +
       A.table(list(rows));
-    return { nav: 'global', title: 'Warranties', html: H.shell(H.globalSidebar(ID), main) };
+    return { nav: 'global', title: 'Warranties', html: H.shell('', main) };
   }
   var global0 = V.global; V.global = function (key, sub) { return A.remote && key === ID ? page() : global0(key, sub); };
 

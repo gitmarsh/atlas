@@ -186,7 +186,7 @@ it('remembers how each person likes the pages', async () => {
   expect((await ws()).prefsSaved).toBe(false);
   await put(t, '/api/auth/prefs', { prefs: { theme: 'light', cols: { x: ['y'] } } });
   expect(await ws()).toMatchObject({ prefsSaved: true, prefs: { theme: 'light', cols: { x: ['y'] }, dash: { order: [] } } });
-  expect((await ws(token)).prefs.theme).toBe('dark');
+  expect((await ws(token)).prefs.theme).toBe('');
   expect((await ws()).layouts.find((l: Row) => l.id === 'firewalls')).toMatchObject({ category: 'Network' });
   expect((await ws()).layouts.filter((l: Row) => !l.category).map((l: Row) => l.name)).toEqual([]);
 });

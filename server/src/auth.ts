@@ -56,8 +56,9 @@ export function userById(db: DBLike, id: string): SessionUser | null {
   return (db.prepare('SELECT id, name, role, email FROM users WHERE id = ?').get(id) as SessionUser | undefined) ?? null;
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string, secure = false): void {
-  reply.setCookie(SESSION_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: SESSION_TTL_MS / 1000 });
+/** `keep` false: the browser forgets it when it closes. */
+export function setSessionCookie(reply: FastifyReply, token: string, secure = false, keep = true): void {
+  reply.setCookie(SESSION_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure, ...(keep ? { maxAge: SESSION_TTL_MS / 1000 } : {}) });
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {

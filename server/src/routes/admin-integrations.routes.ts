@@ -9,13 +9,14 @@ import { requireAdmin } from '../identity/shared.js';
 import { forgetVault } from '../integrations/bitwarden-cli.js';
 import { mapSources, sourcesJson } from '../integrations/sources.js';
 import { previewPasswords, syncState } from '../integrations/password-sync.js';
-import { get as ninjaGet } from '../integrations/adapters/ninjaone-api.js';
-import { customFieldList } from '../integrations/adapters/ninjaone-docs.js';
+import { get as ninjaGet, mayWrite } from '../integrations/adapters/ninjaone-api.js';
+import { customFieldList, templateList, templatesWithFields } from '../integrations/adapters/ninjaone-docs.js';
 import { beginSignIn, finishSignIn, signedIn, SignInError, signOut } from '../integrations/adapters/ninjaone-user.js';
-import { docsMode, docState, fieldsMode } from '../integrations/doc-links.js';
+import { docsMode, docState, fieldsMode, wantsSecrets } from '../integrations/doc-links.js';
+import { mappingJson, saveMapping } from '../integrations/doc-mapping.js';
 import { docsProvider } from '../integrations/doc-providers.js';
-import { previewDocs } from '../integrations/doc-sync.js';
-import { runSyncs } from '../integrations/sync.js';
+import { previewDocs, wanted } from '../integrations/doc-sync.js';
+import { runSyncs, startedSync, startSyncs } from '../integrations/sync.js';
 import { asProblem, ConnectError } from '../integrations/types.js';
 import { adapterFor } from '../integrations/adapters/index.js';
 import { PROVIDERS, CORE_CODES } from '../integrations/providers.js';
@@ -28,11 +29,13 @@ type RecordRow = Record<string, unknown>;
 
 const providerCodes = PROVIDERS.map((p) => p.code);
 
+const isWeb = (v: unknown) => typeof v === 'string' && /^https?:\/\//i.test(v) && URL.canParse(v);
+
 const connectSchema = z.object({
   provider: z.enum(CORE_CODES as [string, ...string[]]),
   name: z.string().trim().max(80).optional(),
   companyId: z.string().optional().nullable(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).refine((c) => !c.webUrl || isWeb(c.webUrl), { path: ['webUrl'], message: 'Enter the whole address for links, starting with https://' }).optional(),
   credentials: z.record(z.string(), z.unknown()).optional(),
   schedule: z.enum(SCHEDULES).optional(),
 });
@@ -130,8 +133,8 @@ const integrations: RoutePlugin = (app, ctx) => {
     if (missing.length) result = { ok: false, message: `Missing ${missing.join(', ')}` };
     else {
       try {
-        await adapterFor(row.provider).test(contextFor(row));
-        result = { ok: true, message: 'Connected' };
+        const said = await adapterFor(row.provider).test(contextFor(row));
+        result = { ok: true, message: typeof said === 'string' ? said : 'Connected' };
       } catch (e) {
         result = { ok: false, message: e instanceof Error ? e.message : String(e) };
       }
@@ -145,11 +148,15 @@ const integrations: RoutePlugin = (app, ctx) => {
     return result;
   });
 
-  app.post('/api/admin/integrations/:id/sync', async (req) => {
+  /** With `wait: false` the answer comes at once, and GET on the same address tells how it goes. */
+  app.post('/api/admin/integrations/:id/sync', async (req, reply) => {
     const row = getRow(db, (req.params as { id: string }).id);
-    const body = parse(z.object({ sync: z.string().optional() }), req.body ?? {});
+    const body = parse(z.object({ sync: z.string().optional(), wait: z.boolean().default(true) }), req.body ?? {});
+    if (!body.wait) return reply.code(202).send(startSyncs(db, row, req.user!.id, body.sync));
     return { runs: await runSyncs(db, row, req.user!.id, body.sync) };
   });
+
+  app.get('/api/admin/integrations/:id/sync', async (req) => startedSync(getRow(db, (req.params as { id: string }).id).id));
 
   /* Bitwarden collections and folders or NinjaOne organizations, and the client each belongs to. */
   const listSources = (row: IntegrationRow) => ({ items: sourcesJson(db, row.id, row.provider === 'tempstick') });
@@ -168,6 +175,21 @@ const integrations: RoutePlugin = (app, ctx) => {
   app.get('/api/admin/integrations/:id/custom-fields', async (req) => ({
     items: customFieldList(await ninjaGet(contextFor(ninja(req)), '/v2/device-custom-fields', { scopes: 'all' }).catch(asProblem)).filter((f) => f.readable).map(({ values: _, ...f }) => f).sort((a, b) => a.label.localeCompare(b.label)),
   }));
+
+  app.get('/api/admin/integrations/:id/templates', async (req) => {
+    const row = ninja(req), ctx = contextFor(row), [items, writes] = await Promise.all([templateList(ctx, wanted(db, row)), mayWrite(ctx)]).catch(asProblem);
+    return { items, writes };
+  });
+
+  /* Where the documents of each template go: by their names, or as somebody decided. The next sync moves them. */
+  const detailed = (row: IntegrationRow) => templatesWithFields(contextFor(row), wanted(db, row), wantsSecrets(row)).catch(asProblem);
+  app.get('/api/admin/integrations/:id/mapping', async (req) => { const row = ninja(req); return mappingJson(db, row.id, await detailed(row)); });
+  app.put('/api/admin/integrations/:id/mapping', async (req) => {
+    const row = ninja(req), body = parse(z.object({ manual: z.boolean(), templates: z.array(z.object({ id: z.string().max(40), to: z.string().min(1).max(100), device: z.boolean().default(false), fields: z.record(z.string().max(200), z.string().max(100)).default({}), secret: z.array(z.string().max(200)).max(500).default([]) })).max(500).default([]) }), req.body), templates = await detailed(row);
+    saveMapping(db, row.id, templates, body);
+    logActivity(db, { actorUserId: req.user!.id, action: 'changed where documents go for', title: row.name });
+    return mappingJson(db, row.id, templates);
+  });
 
   /* Passwords are only shown to a person, so an administrator signs in to NinjaOne: off to them, and back here. */
   app.put('/api/admin/integrations/:id/signin', async (req) => {

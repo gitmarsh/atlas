@@ -155,7 +155,10 @@ export function insertValues(body: string, syntax: Syntax, values: Map<string, V
 export function commandLine(syntax: Syntax, file: string, body: string, values: { name: string; value: Value }[]): string {
   const plain = /^[\w.-]+$/.test(file), field = values.find((x) => x.value.read);
   if (field) refuse(`Write {{${field.name}}} in the script, where it is needed. NinjaOne cannot read a field for a parameter`);
-  if (syntax === 'powershell') return [plain ? `.\\${file}` : `& '.\\${psSingle(file)}'`, ...values.map(({ name, value: v }) => {
+  // A script of NinjaOne reads its variables as $env:name; everything in there is text.
+  const around = (name: string) => syntax === 'powershell' && new RegExp(`\\$(?:env:${name}\\b|\\{env:${name}\\})`, 'i').test(body) && !new RegExp(`\\$${name}\\b`, 'i').test(body);
+  const before = values.filter((x) => around(x.name)).map(({ name, value: v }) => { check(syntax, v); return `$env:${name} = '${psSingle(both(v))}'; `; }).join('');
+  if (syntax === 'powershell') return before + [plain ? `.\\${file}` : `& '.\\${psSingle(file)}'`, ...values.filter((x) => !around(x.name)).map(({ name, value: v }) => {
     if (v.type === 'switch') return v.text === 'true' ? `-${name}` : '';
     const securely = new RegExp(`\\[(?:[\\w.]+\\.)?securestring\\]\\s*\\$${name}\\b`, 'i').test(body);
     return `-${name} ${securely && v.type !== 'login' ? secure(v.text) : literal(syntax, v)}`;

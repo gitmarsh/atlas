@@ -4,24 +4,31 @@
   'use strict';
   var A = window.App, C = A.code, V = A.views, UI = A.ui, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent, D = document, many = C.many, R = C.R, lang = C.lang;
   function all() { return A.db.scripts || []; }
+  var sad = {}; /* scripts whose text could not be loaded, and why */
 
   /* ================= the page of a script ================= */
   V.script = function (id) {
     var s = A.find(all(), id); if (!s) return H.notFound('Script');
     var c = s.company ? A.company(s.company) : null, crumbs = c ? [[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts', '#/c/' + c.id + '/scripts'], [s.name]] : [['Global', '#/global'], ['Scripts', '#/global/scripts'], [s.name]];
-    var main = H.crumbs(crumbs) + '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('glo:scripts') + '</span><h1>' + esc(s.name) + '</h1></div><div class="btn-group">' +
+    var page = function (html) { return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : '', H.crumbs(crumbs) + html), cur: { type: 'script', id: id } }; }, name = '<div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:scripts') + '</span><h1>' + esc(s.name) + '</h1></div>', lib = s.from && A.find(all(), s.from);
+    if (C.lacks(s) || lib && C.lacks(lib)) {
+      if (sad[id]) { var why = sad[id]; delete sad[id]; return page(name + '</div><div class="card"><div class="empty" role="alert"><p>' + esc(why) + '</p><button type="button" class="btn" data-act="scr-again">Try again</button></div></div>'); }
+      Promise.all([C.need(id), lib ? C.need(lib.id) : true]).then(function (ok) { if (ok[0]) A.render(); }, function (e) { if (e.ended) return; sad[id] = Api.words(e); A.render(); });
+      return page(name + '</div><p class="muted" role="status">Loading the script…</p>');
+    }
+    var main = name + '<div class="btn-group">' +
       C.bar(s) + btn(c || !s.params.length ? 'Fill in' : W('Fill in for a client'), 'fill-in', R(s) + (s.params.length ? '' : ' hidden'), 'sync') + btn('Details', 'scr-edit', R(s), 'edit') + btn('History' + (s.versions ? ' (' + s.versions + ')' : ''), 'scr-past', R(s), 'clock') +
       '<a class="btn" href="/api/scripts/' + enc(id) + '/download" download>' + icon('download', 'icon--sm') + 'Download</a>' + (c ? '' : btn(W('Give to a client'), 'scr-give', R(s), 'copy')) + H.recordButtons('script', id, { edit: false }) + '</div></div>' +
       '<p class="tagline"><span class="pill">' + lang(s.language) + '</span>' + (s.category ? '<span class="pill">' + icon('folder', 'icon--sm') + esc(s.category) + '</span>' : '') + '</p>' +
       (s.description ? '<p class="page-desc">' + esc(s.description) + '</p>' : '') + H.flagBanners('script', id) + C.notices(s) + A.paramStrip(s) + C.ide(s) + '<div class="measure" style="margin-top:16px">' + A.filesGroup('script', id) + '</div>';
-    return { nav: c ? 'c' : 'global', title: s.name, html: H.shell(c ? H.clientSidebar(c, 'scripts') : H.globalSidebar('scripts'), main), cur: { type: 'script', id: id } };
+    return page(main);
   };
 
   /* ================= lists ================= */
   function add(cid, first) { var N = 'data-company="' + esc(cid) + '"'; return btn('Import', 'scr-import', N, 'upload') + btn('New Script', 'scr-new', N, 'plus', first ? 'btn--primary' : ''); }
   function table(id, rows, global, more) {
     return A.table({ id: id, rows: rows, rowId: function (s) { return s.id; }, empty: 'PowerShell, Bash and other scripts, with their history. Write one here, or import the ones you have.', add: more, bulk: [{ label: 'Set category', act: 'scr-cat' }, { label: 'Archive', act: 'archive:script' }, { label: 'Delete', act: 'del:script' }],
-      filters: [{ key: 'category', label: 'Category', get: function (s) { return s.category || 'None'; } }, { key: 'language', label: 'Language', get: function (s) { return lang(s.language); } }].concat(H.labelFilter('script'), global ? [{ key: 'client', label: W('Client'), get: C.client }] : []),
+      filters: [{ key: 'category', label: 'Category', get: function (s) { return s.category || 'None'; } }, { key: 'language', label: 'Language', get: function (s) { return lang(s.language); } }].concat(H.labelFilter('script'), rows.some(function (s) { return s.synced; }) ? [{ key: 'synced', label: 'NinjaOne', get: C.fromState }] : [], global ? [{ key: 'client', label: W('Client'), get: C.client }] : []),
       columns: [{ key: 'name', label: 'Name', html: function (s) { return H.link('#/scripts/' + s.id, s.name) + C.marks(s); } }].concat(
         global ? [{ key: 'client', label: W('Client'), get: C.client, html: function (s) { var c = A.company(s.company); return c ? H.link('#/c/' + c.id + '/scripts', c.name) : ''; } }] : [],
         [{ key: 'category', label: 'Category' }, { key: 'language', label: 'Language', get: function (s) { return lang(s.language); } }, { key: 'description', label: 'Description', clip: true, low: 1 }, H.flagCol('script'),
@@ -31,7 +38,7 @@
   function stored() { return (A.db.museum || []).filter(function (m) { return m.type === 'script' && !m.company; }); }
   A.scriptsOf = function (c) {
     var g = 'scripts-' + c.id, t = H.tabState(g, 'own'), own = all().filter(function (s) { return s.company === c.id; }), lib = library(), N = 'data-company="' + esc(c.id) + '"';
-    var head = H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts']], 'glo:scripts', 'Scripts', '', add(c.id, true)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>';
+    var head = H.listHead([[W('Clients'), '#/c'], [c.name, '#/c/' + c.id], ['Scripts']], 'c:scripts', 'Scripts', '', add(c.id, true)) + '<div class="tabs" role="group">' + H.tab(g, 'own', c.name, own.length) + H.tab(g, 'library', 'Library', lib.length) + '</div>';
     if (t === 'own') return head + table('scr-' + c.id, own, false, add(c.id));
     return head + '<p class="muted" style="margin-bottom:12px">' + W('Scripts for every client. Add one, and this client gets a copy that can be changed on its own.') + '</p>' + A.table({ id: 'scr-lib-' + c.id, rows: lib, rowId: function (s) { return s.id; }, empty: 'The library is empty.', filters: [{ key: 'category', label: 'Category', get: function (s) { return s.category || 'None'; } }].concat(H.labelFilter('script')),
       columns: [{ key: 'name', label: 'Name', html: function (s) { return H.link('#/scripts/' + s.id, s.name); } }, { key: 'category', label: 'Category' }, { key: 'language', label: 'Language', get: function (s) { return lang(s.language); } }, { key: 'description', label: 'Description', clip: true, low: 1 }, H.flagCol('script'),
@@ -44,10 +51,10 @@
   };
   function globalPage() {
     var t = H.tabState('scripts', 'library'), theirs = all().filter(function (s) { var c = s.company && A.company(s.company); return c && !c.archived; }), old = stored();
-    var main = H.listHead([['Global', '#/global'], ['Scripts']], 'glo:scripts', 'Scripts', W('A library for every client, and the scripts each client has of its own.'), add('', true)) +
+    var main = H.listHead([['Global', '#/global'], ['Scripts']], 'c:scripts', 'Scripts', W('A library for every client, and the scripts each client has of its own.'), add('', true)) +
       '<div class="tabs" role="group">' + H.tab('scripts', 'library', 'Library', library().length) + H.tab('scripts', 'clients', W('Client scripts'), theirs.length) + (old.length ? H.tab('scripts', 'archived', 'Archived', old.length) : '') + '</div>';
     main += t === 'archived' && old.length ? A.storedTable('script', 'scr-old', old) : t === 'clients' ? table('scr-all', theirs, true, '') : table('scr-lib', library(), false, add(''));
-    return { nav: 'global', title: 'Scripts', html: H.shell(H.globalSidebar('scripts'), main) };
+    return { nav: 'global', title: 'Scripts', html: H.shell('', main) };
   }
   var global0 = V.global; V.global = function (key, sub) { return A.remote && key === 'scripts' ? globalPage() : global0(key, sub); };
 
@@ -118,7 +125,7 @@
   }
   function taken(list) {
     var bad = [], big = [];
-    Promise.all(list.slice(0, 300).map(function (f) { if (SKIP.test(f.path)) { bad.push(f.path); return null; } if (f.file.size > 400000) { big.push(f.path); return null; } return f.file.arrayBuffer().then(function (b) { var t = decode(b); if (t === null) bad.push(f.path); return t === null ? null : item(f.path, t); }); })).then(function (l) {
+    C.need().catch(function () {}).then(function () { return Promise.all(list.slice(0, 300).map(function (f) { if (SKIP.test(f.path)) { bad.push(f.path); return null; } if (f.file.size > 400000) { big.push(f.path); return null; } return f.file.arrayBuffer().then(function (b) { var t = decode(b); if (t === null) bad.push(f.path); return t === null ? null : item(f.path, t); }); })); }).then(function (l) {
       l = l.filter(function (x) { return x && x.body.trim(); }); l.forEach(function (x) { if (all().some(function (s) { return s.body === x.body; })) x.on = false; }); bag = bag.concat(l); drawBag();
       if (bad.length || big.length) A.toast((bad.length ? many(bad.length, 'file is no script', 'files are no scripts') : '') + (bad.length && big.length ? ', ' : '') + (big.length ? many(big.length, 'file is too large', 'files are too large') : ''));
     });
@@ -147,6 +154,7 @@
     if (A.remote) switch (act) {
       case 'scr-new': e.preventDefault(); details(null, cid); return;
       case 'scr-import': importForm(cid); return;
+      case 'scr-again': A.render(); return;
       case 'scr-edit': details(A.find(all(), el.getAttribute('data-id'))); return;
       case 'bag-paste': var t = D.getElementById('scr-paste'); if (!t.value.trim()) return; bag.push(item('Pasted script', t.value)); t.value = ''; drawBag(); return;
     }

@@ -13,9 +13,12 @@ import { configOf, contextFor, missingCredentials, nextRun, runJson, storeObject
 
 const KEEP_RUNS = 50;
 const running = new Set<string>();
+/** The last sync somebody started without waiting for it, per connection. Gone after a restart. */
+interface Batch { running: boolean; at: string | null; runs: Record<string, unknown>[]; error: string | null }
+const batches = new Map<string, Batch>();
 
-/** `actorUserId` is null for a scheduled run, which is not written to the activity log (the run history has it). */
-export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string | null, only?: string): Promise<Record<string, unknown>[]> {
+/** The syncs that will run. Throws when none can begin. */
+function planned(row: IntegrationRow, only?: string) {
   const provider = PROVIDERS.find((p) => p.code === row.provider);
   if (!provider) throw ApiError.badRequest(`Unknown provider "${row.provider}"`);
   const config = configOf(row), syncs = provider.syncs.filter((s) => (!only || s.key === only) && (!s.needs || config[s.needs]));
@@ -24,11 +27,24 @@ export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string 
   if (missing.length) throw ApiError.badRequest(`“${row.name}” has no credentials yet. Enter them under Admin, Integrations, Edit`);
   if (row.status === 'paused') throw ApiError.badRequest('Integration is paused');
   if (running.has(row.id)) throw new ApiError(409, 'conflict', 'A sync of this connection is already running');
+  return syncs;
+}
 
+/** Starts a sync and comes back at once: a proxy in front of Atlas may not keep a request open that long. */
+export function startSyncs(db: DB, row: IntegrationRow, actorUserId: string, only?: string): Batch {
+  const b: Batch = { running: true, at: planned(row, only)[0]!.key, runs: [], error: null }; batches.set(row.id, b);
+  void runSyncs(db, row, actorUserId, only, b).catch((e: Error) => { b.error = e.message; }).finally(() => { b.running = false; b.at = null; });
+  return b;
+}
+export const startedSync = (id: string): Batch => batches.get(id) ?? { running: false, at: null, runs: [], error: 'Atlas was restarted during this sync. Start it again' };
+
+/** `actorUserId` is null for a scheduled run, which is not written to the activity log (the run history has it). */
+export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string | null, only?: string, tell?: Batch): Promise<Record<string, unknown>[]> {
+  const syncs = planned(row, only);
   running.add(row.id);
   try {
     const results: Record<string, unknown>[] = [];
-    for (const s of syncs) results.push(await runOne(db, row, s.key));
+    for (const s of syncs) { if (tell) tell.at = s.key; const r = await runOne(db, row, s.key); results.push(r); tell?.runs.push(r); }
     // One failed sync marks the connection, even when a later sync of the same run worked.
     const failure = results.find((r) => r.status === 'error');
     // Someone may have paused or edited the connection meanwhile, so only the outcome is written.
@@ -52,7 +68,7 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
     else {
       const objects = await adapter.pull({ ...contextFor(row), only: key }, key);
       fetched = objects.length;
-      upserted = storeObjects(db, row.id, key, objects);
+      upserted = await storeObjects(db, row.id, key, objects);
     }
   } catch (e) {
     status = 'error';

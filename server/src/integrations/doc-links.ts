@@ -1,5 +1,5 @@
 /* What a record knows about its twin in a provider's documentation, for the page and for the routes that change it. */
-import { all, one, run, type DB } from '../db.js';
+import { all, run, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import type { Base, Mode } from './doc-merge.js';
 import { configOf, type IntegrationRow } from './runner.js';
@@ -7,27 +7,34 @@ import { configOf, type IntegrationRow } from './runner.js';
 /** `fields`: the custom fields of a device ("node:12"), an organization or a location. */
 export type DocKind = 'article' | 'document' | 'fields';
 export type DocRecord = 'article' | 'asset';
-export interface DocLink { integration_id: string; kind: DocKind; external_id: string; source_id: string; company_id: string | null; record_type: DocRecord; record_id: string; name: string; revision: string; base: string; clash: string; problem: string; pictures: string; resting: number; checked_at: string }
+export interface DocLink { integration_id: string; kind: DocKind; external_id: string; source_id: string; company_id: string | null; record_type: DocRecord; record_id: string; name: string; revision: string; base: string; clash: string; problem: string; pictures: string; resting: number; checked_at: string; template_id: string; /** 1: on a record that is there by itself. */ guest: number }
 
 const modeOf = (m: unknown): Mode | null => (m === 'in' || m === 'out' || m === 'both' ? m : null);
 export const docsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).docs);
 export const fieldsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).fields);
 export const kindMode = (i: Pick<IntegrationRow, 'config'>, kind: DocKind) => (kind === 'fields' ? fieldsMode(i) : docsMode(i));
+/** Templates whose documents are not synced. A list of what stays out, so that a new template comes along by itself. */
+export const templatesLeftOut = (config: Record<string, unknown>) => new Set(Array.isArray(config.docsSkip) ? config.docsSkip.map(String) : []);
 /** Whether passwords in documents and custom fields come along. */
 export const wantsSecrets = (i: Pick<IntegrationRow, 'config'>) => configOf(i as IntegrationRow).secrets === true;
 export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;
 export const clashOf = (l: Pick<DocLink, 'clash'>) => (l.clash ? (JSON.parse(l.clash) as string[]) : []);
-export const linkOf = (db: DB, type: DocRecord, id: string) => one<DocLink>(db, 'SELECT * FROM doc_links WHERE record_type = ? AND record_id = ?', type, id) ?? null;
+/** A machine can have two: a document and its custom fields. The one that needs a person comes first. */
+export const linksOf = (db: DB, type: DocRecord, id: string) => all<DocLink>(db, "SELECT * FROM doc_links WHERE record_type = ? AND record_id = ? ORDER BY clash = '', problem = '', kind", type, id);
+export const linkOf = (db: DB, type: DocRecord, id: string) => linksOf(db, type, id)[0] ?? null;
 
 type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string; own: number };
-const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id) AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
+const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, l.guest = 1 OR (l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id)) AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
 const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, /** An asset of its own: a device, or a location that has a record. */ device: r.own === 1 }; };
 /** null for a record that is not synced, or whose connection has documentation turned off. */
-export const docJson = (db: DB, type: DocRecord, id: string) => { const r = one<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id); return r ? shape(r) : null; };
+export function docJson(db: DB, type: DocRecord, id: string) {
+  const list = all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).filter((x) => !!x);
+  return list.length ? { ...(list.find((x) => x.clash || x.problem) ?? list.find((x) => x.mode === 'in') ?? list[0]!), device: list.every((x) => x.device) } : null;
+}
 export const docJsonAll = (db: DB, type: DocRecord) => new Map(all<Shown>(db, SHOWN, type).map((r) => [r.record_id, shape(r)]));
 
 /** The connection that is right about the synced values of this record, when they are read-only copies. */
-export const ownerOf = (db: DB, type: string, id: string): string | null => { const j = type === 'article' || type === 'asset' ? docJson(db, type, id) : null; return j?.mode === 'in' ? j.name : null; };
+export const ownerOf = (db: DB, type: string, id: string): string | null => (type === 'article' || type === 'asset' ? all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).find((x) => x && x.mode === 'in')?.name ?? null : null);
 /** `whole`: about the record itself. A device or a location is an asset of its own, only its custom fields are copies. */
 export function refuseCopy(db: DB, type: string, id: string, whole = false): void {
   if (whole && type === 'asset' && docJson(db, 'asset', id)?.device) return;

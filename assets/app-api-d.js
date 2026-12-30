@@ -110,7 +110,7 @@
     A.confirm('Delete ' + KINDS[kind].label.toLowerCase(), 'Delete “' + r.name + '”?' + (kind === 'zone' ? ' Its VLANs stay.' : '') + ' This cannot be undone.', 'Delete', function () { commit(Api.del('/api/' + KINDS[kind].path + '/' + enc(r.id)), 'Deleted ' + r.name); });
   }
 
-  /* ---------- subnets and rack units ---------- */
+  /* ---------- subnets ---------- */
   function subnetForm(net) {
     A.modal({ title: 'New subnet of ' + net.cidr, submit: 'Create', body: A.field('CIDR range', 'cidr', '', { required: true }) + A.field('Name', 'name', '') + A.field('Description', 'description', '') + note('The range must lie inside ' + A.esc(net.cidr) + '.'),
       onSubmit: function (v) { commit(Api.post('/api/networks/' + enc(net.id) + '/subnets', { cidr: v.cidr.trim(), name: v.name.trim(), description: v.description.trim() }), 'Subnet created'); return false; } });
@@ -124,33 +124,6 @@
         commit(n ? Api.post('/api/networks/' + enc(net.id) + '/addresses', body) : Api.put('/api/addresses/' + enc(a.id), body), n ? 'Address added' : 'Address saved'); return false;
       } });
   }
-  /* The API replaces the whole unit map, so an edit sends every other unit back unchanged. */
-  function unitForm(rack, unit) {
-    var cur = rack.units[unit] || {}, top = rack.start + rack.height - 1, span = 1;
-    while (cur.a && (rack.units[unit + span] || {}).a === cur.a) span++;
-    var mounted = {};
-    A.db.racks.forEach(function (o) { if (o.id !== rack.id) Object.keys(o.units).forEach(function (u) { if (o.units[u].a) mounted[o.units[u].a] = 1; }); });
-    var assets = A.db.assets.filter(function (a) { return a.company === rack.company && !mounted[a.id]; }).sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (a) { return [a.id, a.name]; });
-    A.modal({ title: 'Unit ' + unit + ' of ' + rack.name, body: A.field('Device', 'asset', cur.a || '', { type: 'select', options: [['', 'No device']].concat(assets) }) + A.field('Or reserved for', 'label', cur.r || '') +
-        A.field('Units, counting up from ' + unit, 'span', span, { required: true }) + A.field('Power draw in watts', 'watts', cur.w || '') + note('Leave both empty to clear the unit. A device can be in one rack only.'),
-      onSubmit: function (v) {
-        var n = int(v.span), label = v.label.trim(), units = {};
-        var watts = int(v.watts || '0'); if (isNaN(watts)) { A.showErrors({ message: 'Power draw must be a whole number' }); return false; }
-        if (isNaN(n) || n < 1 || unit + n - 1 > top) { A.showErrors({ message: 'Enter 1 to ' + (top - unit + 1) + ' units' }); return false; }
-        if (v.asset && label) { A.showErrors({ message: 'Choose a device or a reservation, not both' }); return false; }
-        Object.keys(rack.units).forEach(function (u) { var x = rack.units[u]; units[u] = x.a ? { assetId: x.a } : { label: x.r }; if (x.w) units[u].watts = x.w; });
-        for (var i = unit; i < unit + Math.max(n, span); i++) {
-          var other = rack.units[i] || {};
-          if (i >= unit + n) { delete units[i]; continue; }
-          if (i > unit && (other.a || other.r) && !(cur.a && other.a === cur.a)) { A.showErrors({ message: 'Unit ' + i + ' is already in use' }); return false; }
-          if (v.asset) units[i] = { assetId: v.asset }; else if (label) units[i] = { label: label }; else delete units[i];
-        }
-        if (units[unit] && watts) units[unit].watts = watts;
-        commit(Api.put('/api/racks/' + enc(rack.id) + '/units', { units: units }), 'Rack updated');
-        return false;
-      } });
-  }
-
   /* ---------- secrets ---------- */
   function copySecret(kind, id) {
     var r = A.find(kind === 'vault' ? A.db.vault : A.db.passwords, id); if (!r) return;
@@ -178,7 +151,6 @@
         if (act === 'ip-edit') addressForm(r, ip);
         else A.confirm('Remove address', 'Remove ' + ip.address + (ip.name ? ' (' + ip.name + ')' : '') + ' from the list? It counts as free again.', 'Remove', function () { commit(Api.del('/api/addresses/' + enc(ip.id)), 'Address removed'); });
         break;
-      case 'rack-unit': r = find('rack', d('id')); if (r) unitForm(r, +d('key')); break;
       case 'comment-del':
         var path = '/api/assets/' + enc(d('id')) + '/comments/' + enc(d('key'));
         A.confirm('Delete comment', 'Delete this comment?', 'Delete', function () { commit(Api.del(path), 'Comment deleted'); });

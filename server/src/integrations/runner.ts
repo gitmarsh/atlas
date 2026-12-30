@@ -2,7 +2,7 @@
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { PROVIDERS, providerByCode } from './providers.js';
 import { ConnectError, type ConnectContext, type PulledObject } from './types.js';
-import { newId, nowIso, run, tx, type DB } from '../db.js';
+import { all, newId, nowIso, run, tx, type DB } from '../db.js';
 
 export interface IntegrationRow {
   id: string;
@@ -96,21 +96,18 @@ export function integrationJson(db: DB, row: IntegrationRow): Record<string, unk
   };
 }
 
-/** Keeps what one sync brought, and drops what the provider no longer has. */
-export function storeObjects(db: DB, integrationId: string, kind: string, objects: (PulledObject & { companyId?: string | null })[]): number {
-  const seen = nowIso();
-  return tx(db, () => {
-    run(db, 'DELETE FROM integration_objects WHERE integration_id = ? AND kind = ? AND external_id NOT IN (SELECT value FROM json_each(?))', integrationId, kind, JSON.stringify(objects.map((o) => o.externalId)));
-    let n = 0;
-    for (const o of objects) {
-      n += run(db,
-        `INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`,
-        newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen);
-    }
-    return n;
-  });
+/** Objects written in one go. A software report has more than a hundred thousand, and the page shares this thread. */
+const AT_ONCE = 1000;
+/** Keeps what one sync brought, and drops what the provider no longer has. Others have their turn in between. */
+export async function storeObjects(db: DB, integrationId: string, kind: string, objects: (PulledObject & { companyId?: string | null })[]): Promise<number> {
+  const seen = nowIso(), before = all<{ id: string; external_id: string }>(db, 'SELECT id, external_id FROM integration_objects WHERE integration_id = ? AND kind = ?', integrationId, kind), now = new Set(objects.map((o) => o.externalId));
+  const insert = db.prepare(`INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`), drop = db.prepare('DELETE FROM integration_objects WHERE id = ?');
+  const inTurns = async <T>(list: T[], each: (x: T) => void) => { for (let i = 0; i < list.length; i += AT_ONCE) { tx(db, () => list.slice(i, i + AT_ONCE).forEach(each)); if (i + AT_ONCE < list.length) await new Promise((next) => setImmediate(next)); } };
+  await inTurns(objects, (o) => void insert.run(newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen));
+  await inTurns(before.filter((o) => !now.has(o.external_id)), (o) => void drop.run(o.id));
+  return objects.length;
 }
 
 export function runJson(r: Record<string, unknown>): Record<string, unknown> {

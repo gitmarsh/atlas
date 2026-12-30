@@ -44,7 +44,7 @@ const shared: Collector = (db, user) => {
     passwordAccess: passwordAccess(db, user).clients,
     instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },
-    prefs: { theme: 'dark', cols: {}, collapsed: {}, visits: {}, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] }, ...ownPrefs(db, userId) },
+    prefs: { theme: '', cols: {}, collapsed: {}, visits: {}, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] }, ...ownPrefs(db, userId) },
     prefsSaved: Object.keys(ownPrefs(db, userId)).length > 0,
     flagTypes: all(db, 'SELECT id, name, color FROM flag_types ORDER BY position'),
     flags: all<{ id: string; record_type: string; record_id: string; flag_type_id: string; description: string; created_by: string | null; created_at: string }>(db, 'SELECT * FROM flags ORDER BY created_at DESC')

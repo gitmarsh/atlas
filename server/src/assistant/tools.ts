@@ -14,6 +14,8 @@ import { dataOf, KINDS, part, type AiRow } from '../ai/kinds.js';
 import { LANGUAGES, type Language } from './scripts.js';
 
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[] } }
+/** More that somebody may do, for this person and question. */
+export interface Extra { tools: Tool[]; run(name: string, input: Record<string, unknown>): Promise<string> }
 const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack', 'script', 'ai'] as const;
 type Type = (typeof TYPES)[number];
 const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai_assets' };
@@ -41,7 +43,9 @@ export class Lookup {
   /** What was read in full, for the links under an answer. */
   sources: Source[] = [];
   private visible: ReturnType<typeof recordFilter>;
-  constructor(private db: DB, private user: SessionUser) { this.visible = recordFilter(db, user); }
+  constructor(private db: DB, private user: SessionUser, private extra: Extra | null = null) { this.visible = recordFilter(db, user); }
+  get tools(): Tool[] { return [...TOOLS, ...(this.extra?.tools ?? [])]; }
+  async use(name: string, input: Record<string, unknown>): Promise<string> { return this.extra?.tools.some((t) => t.name === name) ? this.extra.run(name, input) : this.run(name, input); }
 
   private may(t: Type, r: { id: string; company_id: string | null }): boolean {
     const company = t === 'client' ? r.id : r.company_id;

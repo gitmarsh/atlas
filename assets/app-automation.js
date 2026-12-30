@@ -4,7 +4,7 @@
   var W = window.App.words, A = window.App, V = A.views, H = A.h, esc = A.esc, icon = A.icon, btn = H.btn, enc = encodeURIComponent;
   var S = { mail: null, rules: null, notes: null, up: {} };
   function reload() { return A.loadRemote().then(function () { A.render(); }); }
-  function page(key, title, ic, desc, button, body) { return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), H.listHead([['Admin', '#/admin'], [title]], ic, title, desc, button) + body) }; }
+  function page(key, title, ic, desc, button, body) { return { nav: 'admin', title: title, html: H.shell('', H.listHead([['Admin', '#/admin'], [title]], ic, title, desc, button) + body) }; }
   function select(name, label, cur, options, attrs) { return '<label class="field"><span>' + label + '</span><select name="' + name + '" ' + (attrs || '') + '>' + options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>'; }
   function password(name, label, has) { return '<label class="field"><span>' + label + '</span><input type="password" name="' + name + '" autocomplete="new-password" placeholder="' + (has ? 'Leave blank to keep the current one' : '') + '"></label>'; }
 

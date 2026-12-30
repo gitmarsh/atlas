@@ -17,7 +17,7 @@ export interface Sync {
   /** Provider object kinds this sync pulls. */
   kinds: string[];
   /** What the pulled objects become in Atlas once mapped. */
-  mapsTo: ('company' | 'asset' | 'password' | 'article')[];
+  mapsTo: ('company' | 'asset' | 'password' | 'article' | 'network' | 'script')[];
   /** Runs only when this setting of the connection is filled. */
   needs?: string;
 }
@@ -43,7 +43,7 @@ export interface Provider {
 export const PROVIDERS: Provider[] = [
   {
     code: 'datto-bcdr', name: 'Datto BCDR', category: 'backup',
-    blurb: 'Document SIRIS and ALTO appliances with their systems, alerts, offsite copies, service and warranty dates, plus SaaS Protection and Endpoint Backup.',
+    blurb: 'Document SIRIS and ALTO appliances with their systems, alerts, offsite copies, service and warranty dates, plus SaaS Protection and direct-to-cloud backups.',
     baseUrl: 'https://api.datto.com',
     auth: { kind: 'apiKey', fields: [{ key: 'publicKey', label: 'Public API key' }, { key: 'secretKey', label: 'Secret API key', secret: true }] },
     syncs: [{ key: 'assets', label: 'Appliances, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
@@ -52,56 +52,60 @@ export const PROVIDERS: Provider[] = [
   },
   {
     code: 'slide-bcdr', name: 'Slide BCDR', category: 'backup',
-    blurb: 'Document Slide Boxes with their systems, schedule, retention, alerts, network and recovery set-up, plus Microsoft 365 backups.',
+    blurb: 'Document Slide Boxes with their systems, schedule, retention, alerts, network, subscription and recovery set-up, machines without a backup, plus Microsoft 365 backups.',
     baseUrl: 'https://api.slide.tech',
-    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'API key', secret: true }] },
+    auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Account API token', secret: true, placeholder: '“Read only”; it ends after 90 days unless you choose longer' }] },
     syncs: [{ key: 'assets', label: 'Slide Boxes, protected systems and cloud backups', kinds: [], mapsTo: ['asset'] }],
     layoutId: 'backup',
-    docs: 'https://docs.slide.tech/api/',
+    docs: 'https://docs.slide.tech/account/',
   },
   {
     code: 'meraki', name: 'Meraki', category: 'networking',
-    blurb: 'Document firewalls, switches, access points and cameras, and the date the license ends.',
+    blurb: 'Document firewalls, switches, access points, cameras and sensors with their set-up, end of support and licenses, and every network and VLAN with its gateway, DHCP and reserved addresses.',
     baseUrl: 'https://api.meraki.com/api/v1',
     auth: { kind: 'apiKey', fields: [{ key: 'apiKey', label: 'Dashboard API key', secret: true }] },
-    syncs: [{ key: 'assets', label: 'Devices and license', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Devices, set-up and licenses', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Networks and VLANs', kinds: [], mapsTo: ['network'] }],
     layoutId: 'network-devices',
-    docs: 'https://developer.cisco.com/meraki/api-v1/!',
+    docs: 'https://developer.cisco.com/meraki/api-v1/',
   },
   {
     code: 'cipp', name: 'CIPP', category: 'identity',
-    blurb: 'Document all Microsoft 365 tenants with one connection: people, licenses, Intune devices, administrators and multi-factor state.',
+    blurb: 'Document all Microsoft 365 tenants with one connection: people, licenses, Intune devices, administrators, sign-in rules, email, and app secrets before they expire.',
     baseUrl: '', address: 'https://cipp.example.com',
     auth: { kind: 'clientSecret', fields: [
       { key: 'tenantId', label: 'Your own tenant ID' },
       { key: 'clientId', label: 'API client: application ID' },
       { key: 'clientSecret', label: 'API client: secret', secret: true },
     ] },
-    syncs: [{ key: 'assets', label: 'Tenants, people, licenses and devices', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Tenants, people, licenses, devices, email and app secrets', kinds: [], mapsTo: ['asset'] }],
     docs: 'https://docs.cipp.app/api-documentation/setup-and-authentication',
   },
   {
     code: 'microsoft-365', name: 'Microsoft 365', category: 'identity',
-    blurb: 'Document the people and licenses of one tenant. With CIPP, one connection covers all of them.',
+    blurb: 'Document one tenant with its people, licenses and renewal dates. With CIPP, one connection covers all of them.',
     baseUrl: 'https://graph.microsoft.com/v1.0',
+    regions: [
+      { name: 'Worldwide', url: 'https://graph.microsoft.com/v1.0' }, { name: 'US Government GCC High', url: 'https://graph.microsoft.us/v1.0' }, { name: 'US Government DoD', url: 'https://dod-graph.microsoft.us/v1.0' }, { name: 'China', url: 'https://microsoftgraph.chinacloudapi.cn/v1.0' },
+    ],
     auth: { kind: 'clientSecret', fields: [
       { key: 'tenantId', label: 'Tenant ID' },
       { key: 'clientId', label: 'Client (app) ID' },
       { key: 'clientSecret', label: 'Client secret', secret: true },
     ] },
-    syncs: [{ key: 'assets', label: 'People and licenses', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Tenant, people and licenses', kinds: [], mapsTo: ['asset'] }],
     docs: 'https://learn.microsoft.com/graph/api/',
   },
   {
     code: 'azure', name: 'Azure', category: 'identity',
-    blurb: 'Document subscriptions and virtual machines with their size, region and addresses.',
+    blurb: 'Document subscriptions, virtual machines, VPN gateways, what Azure Backup protects, and every subnet with the machines in it.',
     baseUrl: 'https://management.azure.com',
+    regions: [{ name: 'Worldwide', url: 'https://management.azure.com' }, { name: 'US Government', url: 'https://management.usgovcloudapi.net' }, { name: 'China', url: 'https://management.chinacloudapi.cn' }],
     auth: { kind: 'clientSecret', fields: [
       { key: 'tenantId', label: 'Tenant ID' },
       { key: 'clientId', label: 'Client (app) ID' },
       { key: 'clientSecret', label: 'Client secret', secret: true },
     ] },
-    syncs: [{ key: 'assets', label: 'Subscriptions and virtual machines', kinds: [], mapsTo: ['asset'] }],
+    syncs: [{ key: 'assets', label: 'Subscriptions, machines, VPN and backup', kinds: [], mapsTo: ['asset'] }, { key: 'networks', label: 'Virtual networks', kinds: [], mapsTo: ['network'] }],
     layoutId: 'virtual-machines',
     docs: 'https://learn.microsoft.com/rest/api/azure/',
   },
@@ -120,9 +124,12 @@ export const PROVIDERS: Provider[] = [
     syncs: [
       { key: 'devices', label: 'Organizations and devices', kinds: ['asset'], mapsTo: ['company', 'asset'] },
       { key: 'software', label: 'Software inventory', kinds: ['software'], mapsTo: ['asset'] },
+      { key: 'contacts', label: 'Contacts', kinds: [], mapsTo: ['asset'], needs: 'contacts' },
       { key: 'fields', label: 'Custom fields', kinds: [], mapsTo: ['asset'], needs: 'fields' },
       { key: 'passwords', label: 'Passwords in custom fields', kinds: [], mapsTo: ['password'], needs: 'passwordFields' },
       { key: 'docs', label: 'Documentation', kinds: [], mapsTo: ['article', 'asset'], needs: 'docs' },
+      { key: 'relations', label: 'Relationships', kinds: [], mapsTo: ['article', 'asset'], needs: 'docs' },
+      { key: 'scripts', label: 'Scripts', kinds: [], mapsTo: ['script'], needs: 'scripts' },
     ],
     layoutId: 'computer-assets',
     docs: 'https://app.ninjarmm.com/apidocs-beta/',
@@ -152,6 +159,7 @@ export const PROVIDERS: Provider[] = [
     code: 'bitwarden', name: 'Bitwarden', category: 'secrets',
     blurb: 'Keep client passwords in step with Bitwarden or Vaultwarden, one way or both, per collection or folder.',
     baseUrl: 'https://vault.bitwarden.com',
+    regions: [{ name: 'United States', url: 'https://vault.bitwarden.com' }, { name: 'Europe', url: 'https://vault.bitwarden.eu' }],
     auth: { kind: 'clientSecret', fields: [
       { key: 'clientId', label: 'Personal API key: client ID', placeholder: 'user.…' },
       { key: 'clientSecret', label: 'Personal API key: client secret', secret: true },

@@ -13,6 +13,9 @@ export interface ConnectContext {
   credentials: Record<string, string>;
 }
 
+/** Where links lead: the address people sign in at, when it is not the one the API answers at. */
+export const linkOrigin = (ctx: ConnectContext) => new URL(String(ctx.config.webUrl || ctx.baseUrl)).origin;
+
 export interface PulledObject {
   kind: string;
   externalId: string;
@@ -26,8 +29,8 @@ export interface SyncContext extends ConnectContext {
 }
 
 export interface Adapter {
-  /** Throws an Error with a readable message when the credentials do not work. */
-  test(ctx: ConnectContext): Promise<void>;
+  /** Throws an Error with a readable message when the credentials do not work. May say more than "Connected". */
+  test(ctx: ConnectContext): Promise<void | string>;
   /** Lists the objects of one provider sync. */
   pull(ctx: SyncContext, syncKey: string): Promise<PulledObject[]>;
   /** Writes records itself instead of storing raw objects; null hands this sync key back to `pull`. */

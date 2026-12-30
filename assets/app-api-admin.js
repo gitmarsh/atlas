@@ -70,7 +70,7 @@
           var busy = S.busy[i.id];
           var one = function (ic, text, what, off) { return '<button type="button" class="menu__item' + (what === 'int-del' ? ' menu__item--danger' : '') + '" data-act="' + what + '" ' + ref(i.id) + (off ? ' disabled' : '') + '>' + icon(ic, 'icon--sm') + esc(text) + '</button>'; };
           return '<span class="btn-group">' + act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') + A.menu('int-' + i.id, icon('more', 'icon--sm'), 'class="btn btn--ghost btn--icon" aria-label="More for ' + esc(i.name) + '"',
-            one('edit', 'Edit', 'int-edit') + (i.provider === 'ninjaone' ? one('sync', 'What to sync', 'docs-setup') : '') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
+            one('edit', 'Edit', 'int-edit') + (i.provider === 'ninjaone' ? one('sync', 'What to sync', 'docs-setup') + ((i.config || {}).docs ? one('back', 'Mapping', 'docs-map') : '') : '') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
         } }
       ] });
     var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
@@ -78,9 +78,9 @@
       '<h2 class="section-title">Connections (' + items.length + ')</h2>' + table +
       '<h2 class="section-title">Available (' + S.providers.length + ')</h2><div class="providers">' + S.providers.map(providerCard).join('') + '</div>' +
       (S.error ? note(esc(S.error.message || 'Could not load connections')) : '');
-    return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), main) };
+    return { nav: 'admin', title: 'Integrations', html: H.shell('', main) };
   }
-  function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell(H.adminSidebar('integrations'), H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
+  function errorCard() { return { nav: 'admin', title: 'Integrations', html: H.shell('', H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', '') + '<div class="card"><div class="empty"><h2>' + esc(S.error.status === 403 ? 'Administrator access required' : 'Could not load connections') + '</h2><p>' + esc(S.error.message || '') + '</p></div></div>') }; }
   /* Logos of the providers: file, and whether it fills its tile or needs a dark one. */
   var LOGO = { 'datto-bcdr': ['datto-bcdr.png', 'full'], 'slide-bcdr': ['slide-bcdr.svg'], meraki: ['meraki.svg'], 'microsoft-365': ['microsoft-365.svg'], azure: ['azure.svg'], cipp: ['cipp.png'], tempstick: ['tempstick.png', 'full'], ninjaone: ['ninjaone.png', 'full'], pax8: ['pax8.svg', 'dark'], bitwarden: ['bitwarden.svg', 'full'] };
   A.providerLogo = function (code, small) {
@@ -123,7 +123,7 @@
   function connectForm(existing, code) {
     var p = existing ? provider(existing.provider) : provider(code), n = !existing;
     if (!p) { A.toast('Unknown provider'); return; }
-    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: p.code === 'bitwarden' ? 'quarter' : p.code === 'tempstick' ? 'hourly' : 'daily' };
+    var d = existing ? { name: existing.name, companyId: existing.companyId || '', baseUrl: (existing.config || {}).baseUrl || '', webUrl: (existing.config || {}).webUrl || '', schedule: existing.schedule } : { name: p.name, companyId: '', baseUrl: '', schedule: p.code === 'bitwarden' ? 'quarter' : p.code === 'tempstick' ? 'hourly' : 'daily' };
     var scope = [['', 'Whole workspace']].concat((A.db.companies || []).map(function (c) { return [c.id, c.name]; }));
     var auth = p.auth.fields.map(function (f) {
       var saved = !n && !existing.missingCredentials.includes(f.key);
@@ -134,8 +134,9 @@
         (n ? '' : field('Provider', 'providerName', p.name, { readonly: true })) +
         field('Scope', 'companyId', d.companyId, { type: 'select', options: scope, hint: p.code === 'bitwarden' ? 'Choose a client only if the whole account belongs to it' : W('Choose a client only if everything in this connection belongs to it') }) +
         field(p.code === 'cipp' ? 'API address of CIPP' : p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl || p.address, required: !p.baseUrl, hint: p.baseUrl ? 'Leave empty for ' + p.baseUrl : 'Required', list: p.regions ? 'regions' : '' }) +
-        (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and the “Monitoring” scope.</p>' : '') +
-        (p.code === 'tempstick' ? note('In Temp Stick, open Account › Developers and create a key. Make it “Read only” and give it Sensors, Alerts and Account. Atlas only reads.') : p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
+        (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist>' : '') +
+        (p.code === 'bitwarden' ? note('Bitwarden’s own cloud: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. For your own server or Vaultwarden, enter its address.') : p.code === 'ninjaone' ? '<p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and the “Monitoring” scope.</p>' + field('Address for links', 'webUrl', d.webUrl, { placeholder: 'https://ninja.example.com', hint: 'Where you sign in to NinjaOne, if that is another address' }) : p.regions ? note('Only a tenant in a government or China cloud needs another address: ' + p.regions.slice(1).map(function (r) { return esc(r.name) + ' ' + esc(r.url); }).join(' · ')) : '') +
+        (p.code === 'tempstick' ? note('In Temp Stick, open Account › Developers and create a key. Make it “Read only” and give it Sensors, Alerts, Contacts and Account. Atlas only reads.') : p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? note('These credentials come from an app registration in Microsoft Entra. ' + (p.code === 'azure' ? 'Give it the role “Reader” on the subscriptions you want in Atlas.' : 'It needs the application permissions User.Read.All and Organization.Read.All, with admin consent.') + ' Atlas only reads.') : '') + auth +
         (p.code === 'ninjaone' ? note('Documentation, custom fields and passwords have settings of their own: “What to sync” in the menu of the connection.') : '') +
         (p.code === 'bitwarden' ? field('Direction', 'push', !n && (existing.config || {}).push ? 'both' : '', { type: 'select', options: [['', 'From Bitwarden to Atlas'], ['both', 'Both ways']], hint: 'Both ways: edits, new passwords and deletes in Atlas also happen in Bitwarden' }) : '') +
         field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden' || p.code === 'tempstick'; }) }) +
@@ -146,6 +147,7 @@
         if (!v.name.trim()) return false;
         var config = Object.assign({}, n ? {} : existing.config); delete config.baseUrl;
         if (v.baseUrl.trim()) config.baseUrl = v.baseUrl.trim();
+        if (p.code === 'ninjaone') { delete config.webUrl; if (v.webUrl.trim()) config.webUrl = v.webUrl.trim(); }
         if (p.code === 'bitwarden') { config.push = !!v.push; if (!v.push) delete config.sendNew; }
         var turned = p.code === 'bitwarden' && v.push && !n && !(existing.config || {}).push;
         var body = { name: v.name.trim(), companyId: v.companyId || null, config: config, schedule: v.schedule };
@@ -240,30 +242,39 @@
         .concat(facts.length ? facts.join(' · ') : failed.length || waits || other ? [] : 'Everything is up to date', waits || [], other ? other.charAt(0).toUpperCase() + other.slice(1) : []) };
   }
   function sync(i, syncKey, mapped) {
-    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return (!syncKey || s.key === syncKey) && (!s.needs || (i.config || {})[s.needs]); }), at = -1, first = !i.lastRunAt, over = false, session = A.session;
+    var url = I + '/' + encodeURIComponent(i.id), p = provider(i.provider), steps = (p ? p.syncs : []).filter(function (s) { return (!syncKey || s.key === syncKey) && (!s.needs || (i.config || {})[s.needs]); }), at = -1, first = !i.lastRunAt, session = A.session;
     var say = function (o) { if (A.signedIn() && A.session === session) A.card('sync-' + i.id, Object.assign({ logo: A.providerLogo(i.provider, true) }, o)); };
     var step = function (n) { if (n === at || !steps[n]) return; at = n; say({ state: 'busy', begin: !n, title: 'Syncing ' + i.name, lines: [steps[n].label + (steps.length > 1 ? ' · ' + (n + 1) + ' of ' + steps.length : '')], steps: { done: n, of: steps.length } }); };
-    /* A sync of several parts says in the run history which one it is at. */
-    var look = function () {
-      if (over || !A.signedIn() || A.session !== session) return;
-      Api.get(url + '/runs').then(function (r) { var now = (r.items || []).filter(function (x) { return x.status === 'running'; })[0]; if (!over && now) steps.forEach(function (s, n) { if (s.key === now.sync && n > at) step(n); }); }, function () {}).then(function () { if (!over) setTimeout(look, 2000); });
+    /* The sync goes on in the server; the page asks how it goes. A request held open that long would be cut off by a
+       proxy or a tunnel (504), and so may one of these questions: a few without an answer mean nothing. */
+    var silent = 0;
+    var follow = function () {
+      return new Promise(function (r) { setTimeout(r, 1500); }).then(function () {
+        if (!A.signedIn() || A.session !== session) return { runs: [] };
+        return Api.get(url + '/sync').then(function (r) {
+          silent = 0; if (!r.running) { if (r.error) throw new Error(r.error); return r; }
+          steps.forEach(function (s, n) { if (s.key === r.at && n > at) step(n); }); return follow();
+        }, function (e) { if (e.ended || e.status && e.status < 500 || ++silent > 20) throw e; return follow(); });
+      });
     };
     var again = ['Try again', function () { sync(find(i.id) || i, syncKey, mapped); }], history = ['See runs', function () { runsModal(i); }];
     S.busy[i.id] = 'sync'; A.render(); if (steps.length) step(0); else say({ state: 'busy', begin: true, title: 'Syncing ' + i.name, steps: { done: 0, of: 1 } });
-    if (steps.length > 1) setTimeout(look, 1000);
-    Api.post(url + '/sync', syncKey ? { sync: syncKey } : {}).then(function (r) {
-      over = true; delete S.busy[i.id]; if (A.session !== session) return;
+    Api.post(url + '/sync', syncKey ? { sync: syncKey, wait: false } : { wait: false }).then(function (r) { return r.running ? follow() : r; }).then(function (r) {
+      delete S.busy[i.id]; if (A.session !== session) return;
       var o = outcome(i, r.runs || []), ask = o.waits && first && !mapped && !A.modalDirty();
       o.actions = o.state === 'bad' ? [again, history] : [].concat(o.waits && !ask ? [[W('Map clients'), function () { mapModal(i); }]] : [], o.fresh ? [['Look at them', function () { preview(find(i.id) || i); }]] : [], o.state === 'warn' ? [history] : []);
       say(o); return refreshed().then(function () { if (ask && !A.modalDirty()) mapModal(i); });
     }, function (e) {
-      over = true; delete S.busy[i.id];
+      delete S.busy[i.id];
       if (!e.ended && A.session === session) { say({ state: 'bad', title: i.name + ' could not sync', lines: [Api.words(e)], actions: [again] }); refresh(); }
     });
   }
 
+  /* For the assistant, on any page. */
+  A.syncDocs = function (id) { return Api.get(I + '/' + encodeURIComponent(id)).then(function (i) { sync(i, 'docs'); }); };
+
   /* ---------- actions ---------- */
-  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'docs-setup': 1, 'docs-signout': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'docs-setup': 1, 'docs-map': 1, 'docs-signout': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
   function handles(act, el) {
     if (!remote()) return false;
     if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
@@ -283,14 +294,15 @@
       case 'int-test':
         i = find(d('id')); if (!i) break;
         S.busy[i.id] = 'test'; A.render();
-        Api.post(I + '/' + encodeURIComponent(i.id) + '/test', {}).then(function (r) { A.toast(r.ok ? i.name + ': connected' : i.name + ': ' + r.message); }, function (e2) { A.toast(e2.message); }).then(function () { delete S.busy[i.id]; return refreshed(); });
+        Api.post(I + '/' + encodeURIComponent(i.id) + '/test', {}).then(function (r) { A.toast(i.name + ': ' + (r.message || 'connected')); }, function (e2) { A.toast(e2.message); }).then(function () { delete S.busy[i.id]; return refreshed(); });
         break;
       case 'int-sync': i = find(d('id')); if (i && !S.busy[i.id]) sync(i); break;
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
       case 'int-preview': i = find(d('id')); if (i) preview(i); break;
       case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;
-      case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields) sync(x); }); }); break;
+      case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields, scripts, contacts) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields || scripts && contacts) sync(x); else if (scripts || contacts) sync(x, scripts ? 'scripts' : 'contacts'); }); }); break;
       case 'docs-signout': Api.try(Api.del(I + '/' + encodeURIComponent(d('id')) + '/signin'), 'Atlas no longer reads passwords from NinjaOne').then(function (r) { if (r) { A.closeModal(); refreshed(); } }); break;
+      case 'docs-map': i = find(d('id')); if (i) A.docs.mapping(i, function () { sync(i, 'docs'); }); break;
       case 'docs-list': i = find(d('id')); if (i) A.docs.open(i); break;
       case 'int-map-create':
         Array.prototype.forEach.call(document.querySelectorAll('#modal-form select'), function (s) { if (!s.value && s.querySelector('option[value="+"]')) s.value = '+'; });

@@ -29,3 +29,10 @@ export async function clientCredentialsToken(ctx: ConnectContext, tokenUrl: stri
 export function bearer(token: string): Record<string, string> {
   return { Authorization: `Bearer ${token}` };
 }
+
+/** Microsoft runs separate clouds: each has its own sign-in, and a token is only good for the address it was made for. */
+const SIGN_IN: [RegExp, string][] = [[/\.us$|\.usgovcloudapi\.net$/, 'login.microsoftonline.us'], [/\.chinacloudapi\.cn$/, 'login.chinacloudapi.cn']];
+export function microsoftToken(ctx: ConnectContext): Promise<string> {
+  const { origin, hostname } = new URL(ctx.baseUrl), host = SIGN_IN.find(([re]) => re.test(hostname))?.[1] ?? 'login.microsoftonline.com';
+  return clientCredentialsToken(ctx, `https://${host}/${encodeURIComponent(ctx.credentials.tenantId ?? '')}/oauth2/v2.0/token`, { scope: `${origin}/.default` });
+}

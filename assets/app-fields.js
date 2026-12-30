@@ -129,7 +129,7 @@
         return false;
       } });
   }
-  function page(key, title, ic, desc, button, body) { return { nav: 'admin', title: title, html: H.shell(H.adminSidebar(key), H.listHead([['Admin', '#/admin'], [title]], ic, title, desc, button) + body) }; }
+  function page(key, title, ic, desc, button, body) { return { nav: 'admin', title: title, html: H.shell('', H.listHead([['Admin', '#/admin'], [title]], ic, title, desc, button) + body) }; }
   function actions(kind, r, name, del) {
     return '<span class="btn-group"><button type="button" class="btn btn--ghost btn--icon" data-act="' + kind + '-edit" data-id="' + esc(r.id) + '" aria-label="Edit ' + esc(name) + '">' + icon('edit', 'icon--sm') + '</button>' + (del === false ? '' : '<button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="' + kind + '-del" data-id="' + esc(r.id) + '" aria-label="Delete ' + esc(name) + '">' + icon('trash', 'icon--sm') + '</button>') + '</span>';
   }
