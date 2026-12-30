@@ -360,8 +360,8 @@
         break;
       case 'copy':
         var text = d('text');
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { A.toast('Copied'); }, function () { A.toast('Copy was blocked by the browser'); });
-        else A.toast('Copy is not available in this browser');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { A.toast('Copied'); }, function () { A.toast('Copy was blocked by the browser', true); });
+        else A.toast('Copying needs an https address', true);
         break;
       case 'reveal': UI.reveal[d('id')] = !UI.reveal[d('id')]; A.render(); break;
       case 't-sort': st = A.tstate(d('table')); if (st.sort === d('key')) st.dir = -st.dir; else { st.sort = d('key'); st.dir = 1; } A.render(); break;

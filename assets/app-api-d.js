@@ -128,10 +128,7 @@
   function copySecret(kind, id) {
     var r = A.find(kind === 'vault' ? A.db.vault : A.db.passwords, id); if (!r) return;
     if (!r.hasPassword) { A.toast('No password is stored for this record'); return; }
-    if (!navigator.clipboard || !navigator.clipboard.writeText) { A.toast('Copying needs an https address; use the eye icon instead'); return; }
-    Api.try(Api.get('/api/' + (kind === 'vault' ? 'vault' : 'passwords') + '/' + enc(id) + '/reveal'), null).then(function (x) {
-      if (x) navigator.clipboard.writeText(x.password || '').then(function () { A.toast('Password copied'); }, function () { A.toast('Copy was blocked by the browser'); });
-    });
+    A.copyLater(Api.try(Api.get('/api/' + (kind === 'vault' ? 'vault' : 'passwords') + '/' + enc(id) + '/reveal'), null).then(function (x) { return x ? x.password || '' : null; })).then(function (ok) { if (ok) A.toast('Password copied'); });
   }
 
   var prevClick = A.extraClick;
