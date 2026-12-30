@@ -6,7 +6,7 @@ import { ApiError } from './http.js';
 import { deleteFilesOf } from './lib/files.js';
 
 export type RecordType =
-  | 'company' | 'asset' | 'password' | 'article' | 'process' | 'website' | 'network' | 'rack' | 'vault';
+  | 'company' | 'asset' | 'password' | 'article' | 'process' | 'website' | 'network' | 'rack' | 'script' | 'vault';
 
 /** record type -> table holding it. Every listed table follows the record-table convention (see 001_core.sql). */
 export const RECORD_TABLES: Record<RecordType, string> = {
@@ -18,6 +18,7 @@ export const RECORD_TABLES: Record<RecordType, string> = {
   website: 'websites',
   network: 'networks',
   rack: 'racks',
+  script: 'scripts',
   vault: 'vault',
 };
 

@@ -47,6 +47,7 @@ const workspace: RoutePlugin = (app, ctx) => {
     if (has('articles')) all<{ id: string; name: string; html: string; company_id: string | null }>(db, 'SELECT id, name, html, company_id FROM articles').forEach((a) => { if (hit(a.name) || (deep && hit(a.html.replace(/<[^>]+>/g, ' ')))) push('article', a); });
     if (has('processes')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM processes WHERE archived_at IS NULL').forEach((p) => { if (hit(p.name)) push('process', p); });
     if (has('websites')) all<{ id: string; name: string; company_id: string }>(db, 'SELECT id, name, company_id FROM websites WHERE archived_at IS NULL').forEach((w) => { if (hit(w.name)) push('website', w); });
+    all<{ id: string; name: string; description: string; body: string; company_id: string | null }>(db, 'SELECT id, name, description, body, company_id FROM scripts WHERE archived_at IS NULL').forEach((s) => { if (hit(s.name) || (deep && (hit(s.description) || hit(s.body)))) push('script', s); });
     return out;
   });
 
@@ -81,6 +82,6 @@ const workspace: RoutePlugin = (app, ctx) => {
   });
 };
 
-const DASH_TABLES: Record<string, string> = { asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks' };
+const DASH_TABLES: Record<string, string> = { asset: 'assets', password: 'passwords', article: 'articles', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts' };
 
 export default workspace;

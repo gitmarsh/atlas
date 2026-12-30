@@ -12,13 +12,13 @@ import { logActivity, RECORD_TABLES, RECORD_TYPES, type RecordType } from '../re
 import { requireCompany } from '../slices/shared.js';
 
 /** Kinds with `archived_at`. Articles and clients had their own column before; vault entries are private. */
-const DATED = ['asset', 'password', 'process', 'website', 'network', 'rack'] as const;
+const DATED = ['asset', 'password', 'process', 'website', 'network', 'rack', 'script'] as const;
 type Dated = (typeof DATED)[number];
 const isDated = (t: string): t is Dated => (DATED as readonly string[]).includes(t);
 
 /** Archived records of the kinds above, for the Museum; the lists leave them out. */
 export function museum(db: DB, visible: ReturnType<typeof recordFilter>) {
-  return DATED.flatMap((type) => all<{ id: string; name: string; company: string; at: string; layout?: string }>(db, `SELECT id, name, company_id AS company, archived_at AS at${type === 'asset' ? ', layout_id AS layout' : ''} FROM ${RECORD_TABLES[type]} WHERE archived_at IS NOT NULL`)
+  return DATED.flatMap((type) => all<{ id: string; name: string; company: string | null; at: string; layout?: string }>(db, `SELECT id, name, company_id AS company, archived_at AS at${type === 'asset' ? ', layout_id AS layout' : ''} FROM ${RECORD_TABLES[type]} WHERE archived_at IS NOT NULL`)
     .filter((r) => visible(type, r.id, r.company)).map((r) => ({ type, ...r }))).sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
@@ -48,7 +48,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/records/:type/:id/move', async (req) => {
     const r = target(req), { companyId } = parse(z.object({ companyId: z.string().nullable() }), req.body);
     if (r.type === 'company' || r.type === 'vault') throw ApiError.badRequest('This cannot be moved');
-    if (!companyId && r.type !== 'article') throw ApiError.badRequest('Validation failed', { companyId: 'Choose a client' });
+    if (!companyId && r.type !== 'article' && r.type !== 'script') throw ApiError.badRequest('Validation failed', { companyId: 'Choose a client' });
     const to = companyId ? requireCompany(db, companyId) : null;
     if (companyId === r.companyId) return { ok: true };
     const link = r.type === 'asset' ? one<{ name: string }>(db, 'SELECT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ?', r.id)
@@ -68,7 +68,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
         run(db, 'UPDATE networks SET parent_id = NULL WHERE id = ?', r.id);
       } else move(RECORD_TABLES[r.type], r.id);
       leaveClient(db, r.type, r.id);
-      log(req, `moved to ${to?.name ?? 'the Knowledge Base'}`, r, companyId);
+      log(req, `moved to ${to?.name ?? (r.type === 'script' ? 'the script library' : 'the Knowledge Base')}`, r, companyId);
     });
     return { ok: true };
   });

@@ -4,7 +4,7 @@
   'use strict';
   var A = window.App, V = A.views, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn;
   var turns = [], busy = false, S = null;
-  var HREF = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/' }, ICON = { company: 'store', asset: 'circle', password: 'key', article: 'book', process: 'check', website: 'globe', network: 'network', rack: 'rack' };
+  var HREF = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/' }, ICON = { company: 'store', asset: 'circle', password: 'key', article: 'book', process: 'check', website: 'globe', network: 'network', rack: 'rack', script: 'code' };
   /* Plain text with the little formatting models like to use. Everything is escaped first; links and pictures stay text. */
   function pretty(t) {
     var out = [], list = null, code = null, inline = function (s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>'); }, end = function () { if (list) { out.push('</' + list + '>'); list = null; } };
@@ -18,6 +18,7 @@
     end(); if (code) out.push('<pre>' + esc(code.join('\n')) + '</pre>');
     return out.join('');
   }
+  A.pretty = pretty;
   var TRY = ['Which warranties end in the next 90 days?', 'What do we know about the firewall of …?', 'How do we offboard an employee?', 'Which clients have no backup documented?'];
   V.assistant = function () {
     var log = turns.map(function (t) {
