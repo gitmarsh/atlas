@@ -34,7 +34,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/records/archive', async (req) => {
     const body = parse(z.object({ items: refs, archived: z.boolean() }), req.body), records = body.items.map((i) => requireRecord(db, req.user!, i.type, i.id));
     if (records.some((r) => r.type === 'vault')) throw ApiError.badRequest('Vault entries cannot be archived');
-    for (const r of records) refuseCopy(db, r.type, r.id);
+    for (const r of records) refuseCopy(db, r.type, r.id, true);
     tx(db, () => {
       for (const r of records) {
         if (isDated(r.type)) run(db, `UPDATE ${RECORD_TABLES[r.type]} SET archived_at = ? WHERE id = ?`, body.archived ? nowIso() : null, r.id);

@@ -120,6 +120,7 @@ export const PROVIDERS: Provider[] = [
     syncs: [
       { key: 'devices', label: 'Organizations and devices', kinds: ['asset'], mapsTo: ['company', 'asset'] },
       { key: 'software', label: 'Software inventory', kinds: ['software'], mapsTo: ['asset'] },
+      { key: 'fields', label: 'Custom fields', kinds: [], mapsTo: ['asset'], needs: 'fields' },
       { key: 'docs', label: 'Documentation', kinds: [], mapsTo: ['article', 'asset'], needs: 'docs' },
     ],
     layoutId: 'computer-assets',

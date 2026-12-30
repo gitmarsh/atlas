@@ -1,14 +1,16 @@
 /* The documentation of NinjaOne: articles of its knowledge base, and organization documents (Apps & Services), which
-   follow a template. Everything a person sees as text goes both ways. Encrypted fields, one-time passwords, files and
-   links to other things in NinjaOne are not read: Atlas shows assets to every user, and those have no text. */
+   follow a template; and the custom fields of devices, organizations and locations. Everything a person sees as text goes
+   both ways. Passwords and one-time password keys only when the connection says so, and only through a person who signed
+   in (ninjaone-user.ts). Files and links to other things in NinjaOne have no text and stay there. */
 import type { DocKind } from '../doc-links.js';
 import type { Template, TemplateField } from '../doc-records.js';
-import type { Provider, Remote } from '../doc-sync.js';
-import type { Values } from '../doc-merge.js';
+import { CUSTOM } from '../doc-records.js';
+import type { FieldReport, Provider, Remote } from '../doc-sync.js';
+import { isSecret, type Values } from '../doc-merge.js';
 import { rows } from '../http.js';
 import { ConnectError, type ConnectContext } from '../types.js';
-import { customValue } from './ninjaone.js';
-import { get, write } from './ninjaone-api.js';
+import { customValue, isSecretType } from './ninjaone.js';
+import { asUser, get, list, report, write } from './ninjaone-api.js';
 import type { Row } from './paging.js';
 
 type Type = TemplateField['type'];
@@ -23,12 +25,16 @@ interface Field { fieldName?: string; fieldLabel?: string; fieldType?: string; f
 interface Choices { name: string; type: string; values: { id?: string; name?: string }[] }
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
-export const toTemplate = (t: Row): Template => {
+/** NinjaOne answers dots where somebody may not see a password. That is not a password. */
+const masked = (v: unknown) => typeof v === 'string' && /^[*•●]{3,}$/.test(v.trim());
+export const toTemplate = (t: Row, secrets = false): Template => {
   let section: string | null = null; const fields: TemplateField[] = [];
   for (const f of (t.fields ?? []) as Field[]) {
     if (f.uiElementType) { if (f.uiElementType === 'TITLE') section = f.uiElementValue || f.uiElementName || section; continue; }
     const type = TYPES[f.fieldType ?? ''], may = f.fieldApiPermission;
-    if (!type || !f.fieldName || may === 'NONE' || may === 'WRITE_ONLY') continue;
+    if (!f.fieldName || may === 'NONE' || may === 'WRITE_ONLY') continue;
+    if (secrets && isSecretType(f.fieldType)) fields.push({ key: `s:${f.fieldName}`, label: (f.fieldLabel || f.fieldName).trim(), section, type: 'secret', fixed: may === 'READ_ONLY' });
+    if (!type) continue;
     fields.push({ key: `f:${f.fieldName}`, label: (f.fieldLabel || f.fieldName).trim(), section, type, fixed: READ_ONLY.has(f.fieldType!) || may === 'READ_ONLY' });
   }
   return { id: String(t.id), name: text(t.name).trim() || `Template ${t.id}`, description: text(t.description), fields };
@@ -45,7 +51,11 @@ export function folderOf(path: unknown, title: string): string {
 }
 const pathOf = (folder: string) => folder.split(' / ').map((s) => s.trim()).filter(Boolean).join('|');
 
-export function ninjaDocs(ctx: ConnectContext): Provider {
+type User = (fresh?: boolean) => Promise<string>;
+/** `user`: the token of the person whose rights passwords are read with; null when they stay out. */
+export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provider {
+  let trouble = '';
+  const say = (e: unknown) => { trouble ||= `passwords left out: ${((e as Error).message).replace(/[(),]/g, '')}`; };
   const choices = new Map<string, Map<string, Choices>>(), fixed = new Map<string, Set<string>>(); // by template
   const toArticle = (a: Row, global: boolean): Remote => {
     const name = text(a.name), body = a.content as { html?: string; text?: string } | null | undefined;
@@ -55,13 +65,28 @@ export function ninjaDocs(ctx: ConnectContext): Provider {
   };
   const toDocument = (d: Row): Remote => {
     const known = choices.get(String(d.documentTemplateId)), values: Values = { name: text(d.documentName) };
-    for (const k of known?.keys() ?? []) values[`f:${k}`] = '';
+    for (const [k, c] of known ?? []) if (!isSecretType(c.type)) values[`f:${k}`] = '';
     for (const f of ((d.fields ?? d.updatedFields ?? []) as { name: string; value: unknown }[])) {
-      const c = known?.get(f.name); if (!c) continue;
+      const c = known?.get(f.name); if (!c || isSecretType(c.type)) continue;
       values[`f:${f.name}`] = c.type === 'WYSIWYG' ? htmlOf(f.value) : customValue({ name: f.name, type: c.type, content: { values: c.values } }, f.value);
     }
     return { kind: 'document', id: String(d.documentId), source: String(d.organizationId), template: String(d.documentTemplateId), name: text(d.documentName), revision: text(d.documentUpdateTime), archived: false, values };
   };
+  /** The passwords of documents, as the person sees them. A document they cannot see keeps what it has. */
+  const withSecrets = async (found: Remote[], path: string, query: Record<string, string> = {}) => {
+    const need = found.filter((r) => [...(choices.get(r.template ?? '')?.values() ?? [])].some((c) => isSecretType(c.type)));
+    if (!user || !need.length) return;
+    try {
+      const seen = new Map(rows(await asUser(ctx, user, path, { query })).map((d) => [String(d.documentId), (d.fields ?? []) as { name: string; value: unknown }[]]));
+      for (const r of need) { const fields = seen.get(r.id); if (fields) for (const c of choices.get(r.template!)!.values()) if (isSecretType(c.type)) take(r.values, c.name, fields.find((f) => f.name === c.name)?.value); }
+    } catch (e) { say(e); }
+  };
+  const take = (values: Values, name: string, v: unknown) => { if (masked(v)) say(new Error('NinjaOne shows only dots to the person who signed in')); else values[`s:${name}`] = text(v); };
+  /** Passwords are written by the person, everything else by the API app. */
+  const split = (values: Values): [Values, Values] => [Object.fromEntries(Object.entries(values).filter(([k]) => !isSecret(k))), Object.fromEntries(Object.entries(values).filter(([k]) => isSecret(k)))];
+  const plain = (secrets: Values) => Object.fromEntries(Object.entries(secrets).map(([k, v]) => [k.slice(2), v || null]));
+  const byPerson = (path: string, body: unknown) => { if (!user) throw new ConnectError('Passwords are not part of this sync', 403); return asUser(ctx, user, path, { method: 'PATCH', body }); };
+
   const toValue = (templateId: string, key: string, v: string): unknown => {
     const c = choices.get(templateId)!.get(key.slice(2))!;
     const pick = (name: string) => { const hit = c.values.find((o) => o.name?.trim().toLowerCase() === name.trim().toLowerCase()); if (!hit) throw new ConnectError(`“${name}” is not one of the choices of this field in NinjaOne`, 400); return hit.id; };
@@ -84,31 +109,37 @@ export function ninjaDocs(ctx: ConnectContext): Provider {
       const ids = sources.join(','), found: Remote[] = [], own = new Set(sources); let files = 0;
       const templates = rows(await get(ctx, '/v2/document-templates')).filter((t) => t.archived !== true);
       for (const t of templates) {
-        const fields = toTemplate(t).fields, readable = new Set(fields.map((f) => f.key));
+        const fields = toTemplate(t, !!user).fields, readable = new Set(fields.map((f) => f.key));
         fixed.set(String(t.id), new Set(fields.filter((f) => f.fixed).map((f) => f.key)));
-        choices.set(String(t.id), new Map(((t.fields ?? []) as Field[]).filter((f) => readable.has(`f:${f.fieldName}`)).map((f) => [f.fieldName!, { name: f.fieldName!, type: f.fieldType!, values: f.fieldContent?.values ?? [] }])));
+        choices.set(String(t.id), new Map(((t.fields ?? []) as Field[]).filter((f) => readable.has(`f:${f.fieldName}`) || readable.has(`s:${f.fieldName}`)).map((f) => [f.fieldName!, { name: f.fieldName!, type: f.fieldType!, values: f.fieldContent?.values ?? [] }])));
       }
       const articles = [...(global ? rows(await get(ctx, '/v2/knowledgebase/global/articles')).map((a) => [a, true] as const) : []),
         ...(ids ? rows(await get(ctx, '/v2/knowledgebase/organization/articles', { organizationIds: ids })).filter((a) => own.has(String(a.organizationId))).map((a) => [a, false] as const) : [])];
       for (const [a, g] of articles) { if (a.isNinjaArticle === false) files++; else if (a.isArchived !== true) found.push(toArticle(a, g)); }
       if (ids) for (const d of rows(await get(ctx, '/v2/organization/documents', { organizationIds: ids }))) if (own.has(String(d.organizationId)) && choices.has(String(d.documentTemplateId))) found.push(toDocument(d));
+      await withSecrets(found.filter((f) => f.kind === 'document'), '/v2/organization/documents', { organizationIds: ids });
       const used = new Set(found.map((f) => f.template));
-      return { found, files, templates: templates.map(toTemplate).filter((t) => used.has(t.id)) };
+      return { found, files, templates: templates.map((t) => toTemplate(t, !!user)).filter((t) => used.has(t.id)) };
     },
     fixed: (r) => fixed.get(r.template ?? '') ?? new Set<string>(),
+    part: (r) => (r.kind === 'article' ? null : new Set(['name', ...[...(choices.get(r.template ?? '')?.values() ?? [])].map((c) => `${isSecretType(c.type) ? 's' : 'f'}:${c.name}`)])),
     async one(kind: DocKind, id, source) {
       if (kind === 'document') {
         if (!choices.size) await provider.read([], false);
         const d = rows(await get(ctx, `/v2/organization/${source}/documents`)).find((x) => String(x.documentId) === id);
-        return d ? toDocument(d) : null;
+        if (!d) return null;
+        const r = toDocument(d); await withSecrets([r], `/v2/organization/${source}/documents`); return r;
       }
+      if (kind === 'fields') return oneEntity(id, source);
       const a = (await get(ctx, source === 'global' ? `/v2/knowledgebase/global/article/${id}` : `/v2/knowledgebase/article/${id}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
       return a ? toArticle(a, source === 'global') : null;
     },
     async change(r, values) {
+      if (r.kind === 'fields') return changeEntity(r, values);
       if (r.kind === 'document') {
-        const fields = fieldsFor(r.template!, values);
-        await write(ctx, 'PATCH', '/v2/organization/documents', [{ documentId: Number(r.id), ...(values.name === undefined ? {} : { documentName: values.name }), ...(Object.keys(fields).length ? { fields } : {}) }]);
+        const [open, secret] = split(values), fields = fieldsFor(r.template!, open);
+        if (Object.keys(open).length) await write(ctx, 'PATCH', '/v2/organization/documents', [{ documentId: Number(r.id), ...(values.name === undefined ? {} : { documentName: values.name }), ...(Object.keys(fields).length ? { fields } : {}) }]);
+        if (Object.keys(secret).length) await byPerson('/v2/organization/documents', [{ documentId: Number(r.id), fields: plain(secret) }]);
       } else {
         if (values.name !== undefined || values.html !== undefined) await write(ctx, 'PATCH', '/v2/knowledgebase/articles', [{ id: Number(r.id), ...(values.name === undefined ? {} : { name: values.name }), ...(values.html === undefined ? {} : { content: { html: values.html } }) }]);
         if (values.folder !== undefined) {
@@ -121,9 +152,11 @@ export function ninjaDocs(ctx: ConnectContext): Provider {
     },
     async create(kind, source, template, values) {
       if (kind === 'document') {
-        const fields = fieldsFor(template!, Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')));
+        const [open, secret] = split(Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''))), fields = fieldsFor(template!, open);
         const made = first(await write(ctx, 'POST', '/v2/organization/documents', [{ documentName: values.name, documentTemplateId: Number(template), organizationId: Number(source), fields }]));
-        return (await provider.one(kind, String(made.documentId), source)) ?? { ...toDocument({ ...made, organizationId: source, documentTemplateId: template }), values };
+        // The document is there now. Without its password it is said, not made a second time.
+        if (Object.keys(secret).length) await byPerson('/v2/organization/documents', [{ documentId: Number(made.documentId), fields: plain(secret) }]).catch(say);
+        return (await provider.one(kind, String(made.documentId), source)) ?? { ...toDocument({ ...made, organizationId: source, documentTemplateId: template }), values: { ...values, ...Object.fromEntries(Object.keys(secret).map((k) => [k, ''])) } };
       }
       const made = first(await write(ctx, 'POST', '/v2/knowledgebase/articles', [{ name: values.name, ...org(source), ...(pathOf(values.folder ?? '') ? { destinationFolderPath: pathOf(values.folder ?? '') } : {}), content: { html: values.html ?? '' } }]));
       return (await provider.one(kind, String(made.id), source)) ?? { ...toArticle(made, source === 'global'), values };
@@ -132,7 +165,10 @@ export function ninjaDocs(ctx: ConnectContext): Provider {
       const what = on ? 'archive' : 'restore';
       await write(ctx, 'POST', kind === 'article' ? `/v2/knowledgebase/articles/${what}` : `/v2/organization/documents/${what}`, [Number(id)]);
     },
+    trouble: () => trouble,
+    fields: (names) => readFields(names),
     async pictures(r) {
+      if (r.kind === 'fields') return new Map();
       const got = await get(ctx, r.kind === 'article' ? `/v2/knowledgebase/article/${r.id}/signed-urls` : `/v2/organization/document/${r.id}/signed-urls`).catch(() => null);
       const out = new Map<string, string>(); // whatever names a picture -> a fresh address
       const walk = (v: unknown, key = '') => {
@@ -143,5 +179,65 @@ export function ninjaDocs(ctx: ConnectContext): Provider {
       walk(got); return out;
     },
   };
+  /* ---------- custom fields ---------- */
+  const SCOPES = { NODE: 'node', ORGANIZATION: 'organization', LOCATION: 'location' } as const;
+  type Scope = (typeof SCOPES)[keyof typeof SCOPES];
+  const pathFor = (id: string, source: string) => { const [scope, n] = id.split(':'); return scope === 'node' ? `/v2/device/${n}/custom-fields` : scope === 'organization' ? `/v2/organization/${n}/custom-fields` : `/v2/organization/${source}/location/${n}/custom-fields`; };
+  const defined = new Map<Scope, string>(); // the names that were read, so that one entity can be read again
+  const define = async (names: string[]): Promise<FieldReport['fields']> => {
+    const out: FieldReport['fields'] = { node: [], organization: [], location: [] }, wanted = new Set(names.map((n) => n.toLowerCase()));
+    const all = customFieldList(await get(ctx, '/v2/device-custom-fields', { scopes: 'all' })).filter((f) => wanted.has(f.name.toLowerCase()) || wanted.has(f.label.toLowerCase()));
+    for (const s of Object.values(SCOPES)) {
+      const mine = all.filter((f) => f.scopes.includes(s) && f.readable && (f.secret ? !!user : !!TYPES[f.type]));
+      choices.set(s, new Map(mine.map((f) => [f.name, { name: f.name, type: f.type, values: f.values }])));
+      out[s] = mine.map((f) => ({ key: `${f.secret ? 's' : 'f'}:${f.name}`, label: f.label, section: s === 'node' ? CUSTOM : null, type: f.secret ? 'secret' : TYPES[f.type]!, fixed: !f.writable }));
+      fixed.set(s, new Set(out[s].filter((f) => f.fixed).map((f) => f.key))); defined.set(s, names.join(','));
+    }
+    return out;
+  };
+  const openValues = (s: Scope, fields: Row): Values => Object.fromEntries([...choices.get(s)!.values()].filter((c) => !isSecretType(c.type)).map((c) => [`f:${c.name}`, c.type === 'WYSIWYG' ? htmlOf(fields[c.name]) : customValue({ name: c.name, type: c.type, content: { values: c.values } }, fields[c.name])]));
+  const secretsOf = (s: Scope) => [...choices.get(s)!.values()].filter((c) => isSecretType(c.type));
+
+  async function readFields(names: string[]): Promise<FieldReport> {
+    const fields = await define(names), used = (Object.keys(fields) as Scope[]).filter((s) => fields[s].length), values: FieldReport['values'] = new Map();
+    const scopes = used.map((s) => s.toUpperCase()).join(',');
+    const query = (f: TemplateField[]) => ({ fields: [...new Set(f.map((x) => x.key.slice(2)))].join(','), scopes }), every = used.flatMap((s) => fields[s]), secret = every.filter((f) => isSecret(f.key)), open = every.filter((f) => !isSecret(f.key));
+    const scopeOf = (r: Row) => SCOPES[String(r.scope) as keyof typeof SCOPES];
+    if (open.length) for (const r of await report(ctx, '/v2/queries/scoped-custom-fields', query(open))) { const s = scopeOf(r); if (s) values.set(`${s}:${r.entityId}`, openValues(s, (r.fields ?? {}) as Row)); }
+    if (secret.length && user) try {
+      for (const r of await report(ctx, '/v2/queries/scoped-custom-fields', { ...query(secret), showSecureValues: 'true' }, (c, path, q) => asUser(c, user, path, { query: q }))) {
+        const s = scopeOf(r); if (!s) continue;
+        const id = `${s}:${r.entityId}`, mine = values.get(id) ?? openValues(s, {}); values.set(id, mine);
+        // A name that is missing says nothing here: it may be empty, or not for this person.
+        for (const c of secretsOf(s)) if (c.name in ((r.fields ?? {}) as Row)) take(mine, c.name, (r.fields as Row)[c.name]);
+      }
+    } catch (e) { say(e); }
+    const organizations = fields.organization.length ? (await list(ctx, '/v2/organizations')).map((o) => ({ id: String(o.id), name: text(o.name) })) : [];
+    const locations = fields.location.length ? (await list(ctx, '/v2/locations')).map((l) => ({ id: String(l.id), name: text(l.name), source: String(l.organizationId) })) : [];
+    return { fields, values, organizations, locations };
+  }
+  async function oneEntity(id: string, source: string): Promise<Remote | null> {
+    const s = id.split(':')[0] as Scope; if (!defined.has(s)) await define(String(ctx.config.customFields ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+    const got = (await get(ctx, pathFor(id, source)).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
+    if (!got) return null;
+    const values = openValues(s, got);
+    if (user && secretsOf(s).length) try { const seen = (await asUser(ctx, user, pathFor(id, source))) as Row; for (const c of secretsOf(s)) take(values, c.name, seen[c.name]); } catch (e) { say(e); }
+    return { kind: 'fields', id, source, template: s, name: '', revision: '', archived: false, values };
+  }
+  async function changeEntity(r: Remote, values: Values): Promise<Remote> {
+    const s = r.id.split(':')[0]!, [open, secret] = split(values);
+    if (Object.keys(open).length) await write(ctx, 'PATCH', pathFor(r.id, r.source), fieldsFor(s, open));
+    if (Object.keys(secret).length) await byPerson(pathFor(r.id, r.source), plain(secret));
+    return (await oneEntity(r.id, r.source)) ?? { ...r, values: { ...r.values, ...values } };
+  }
   return provider;
+}
+
+export interface CustomField { name: string; label: string; type: string; scopes: string[]; secret: boolean; readable: boolean; writable: boolean; values: { id?: string; name?: string }[] }
+/** The custom fields NinjaOne has, for choosing among them. */
+export function customFieldList(answer: unknown): CustomField[] {
+  return rows(answer).filter((f) => f.name && (!f.entityType || f.entityType === 'NODE')).map((f) => {
+    const may = text(f.apiPermission) || 'READ_WRITE', type = text(f.type), scopes = ((f.definitionScope ?? ['NODE']) as string[]).map((s) => s.toLowerCase()).filter((s) => ['node', 'organization', 'location'].includes(s));
+    return { name: text(f.name), label: (text(f.label) || text(f.name)).trim(), type, scopes, secret: isSecretType(type), readable: may === 'READ_ONLY' || may === 'READ_WRITE', writable: may === 'READ_WRITE' && !READ_ONLY.has(type), values: ((f.content as { values?: CustomField['values'] } | undefined)?.values ?? []) };
+  }).filter((f) => f.scopes.length && (f.secret || TYPES[f.type]));
 }

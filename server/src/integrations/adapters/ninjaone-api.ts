@@ -30,6 +30,11 @@ async function call(ctx: ConnectContext, scope: string, path: string, opts: { qu
 export const get = (ctx: ConnectContext, path: string, query: Record<string, string | number | undefined> = {}) => call(ctx, 'monitoring', path, { query });
 export const write = (ctx: ConnectContext, method: 'POST' | 'PATCH', path: string, body?: unknown) => call(ctx, 'monitoring management', path, { method, body });
 
+/** The same as a person who signed in (ninjaone-user.ts), for what programs are not shown. */
+export async function asUser(ctx: ConnectContext, token: (fresh?: boolean) => Promise<string>, path: string, opts: { query?: Record<string, string | number | undefined>; method?: 'POST' | 'PATCH'; body?: unknown } = {}): Promise<unknown> {
+  const go = async (fresh: boolean) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(await token(fresh)), timeoutMs: TIMEOUT_MS, ...opts });
+  return go(false).catch((e: ConnectError) => { if (e.status !== 401) throw e; return go(true); });
+}
 /** Organizations, locations and devices page by the last id seen. */
 export function list(ctx: ConnectContext, path: string, size = PAGE) {
   let after: number | undefined;
@@ -40,10 +45,10 @@ export function list(ctx: ConnectContext, path: string, size = PAGE) {
   });
 }
 /** Reports page through a named server-side cursor. */
-export function report(ctx: ConnectContext, path: string, query: Record<string, string> = {}) {
+export function report(ctx: ConnectContext, path: string, query: Record<string, string> = {}, ask: typeof get = get) {
   let cursor: string | undefined;
   return collect(async () => {
-    const res = await get(ctx, path, { ...query, pageSize: PAGE, cursor });
+    const res = await ask(ctx, path, { ...query, pageSize: PAGE, cursor });
     cursor = (res as { cursor?: { name?: string } } | null)?.cursor?.name;
     const got = rows(res, 'results');
     return { rows: got, more: !!cursor && got.length === PAGE };

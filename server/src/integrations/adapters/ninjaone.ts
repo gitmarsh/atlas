@@ -4,6 +4,7 @@
    devices   organizations become mappable sources, devices become assets (ninjaone-devices.ts, ../asset-sync.ts)
    software  what is installed on the devices that are assets here. NinjaOne lists it for every device of the MSP, easily
              a hundred times as much, so the rest is not kept
+   fields    custom fields both ways, those of organizations and locations, and passwords in them (../field-sync.ts)
    docs      knowledge base articles and documents, when config.docs says so (ninjaone-docs.ts, ../doc-sync.ts) */
 import { all, type DB } from '../../db.js';
 import { syncAssets, type Device } from '../asset-sync.js';
@@ -14,6 +15,8 @@ import { syncDocs } from '../doc-sync.js';
 import { isAsset, STATUS, toDevice, day, nameOf, type Antivirus, type Context, type NinjaDevice } from './ninjaone-devices.js';
 import { get, list, report } from './ninjaone-api.js';
 import { docsProvider } from '../doc-providers.js';
+import { fieldsMode, wantsSecrets } from '../doc-links.js';
+import { syncFields } from '../field-sync.js';
 import type { Row } from './paging.js';
 
 const DETAIL_PAGE = 250; // a detailed device is a few KB; 1000 of them time out on large tenants
@@ -26,6 +29,7 @@ const byDevice = <T>(list: Row[], pick: (r: Row) => T) => {
 /* ---------- custom fields ---------- */
 interface Attribute { name: string; label?: string; type?: string; content?: { values?: { id?: string; name?: string }[] } }
 /** Encrypted fields are never read: assets are visible to every Atlas user. Files and references have no readable value. */
+export const isSecretType = (type?: string) => type === 'TEXT_ENCRYPTED' || type === 'TOTP';
 const UNREADABLE = /^(TEXT_ENCRYPTED|TOTP|ATTACHMENT|NODE_|CLIENT_)/;
 
 export function customValue(a: Attribute, v: unknown): string {
@@ -39,14 +43,16 @@ export function customValue(a: Attribute, v: unknown): string {
   return a.content?.values?.find((o) => o.id === v)?.name ?? String(v).trim();
 }
 
-async function customFields(ctx: ConnectContext, notes: string[]): Promise<Context['custom']> {
+/** One way, as part of the device. Both ways, and passwords, are up to ../field-sync.ts. */
+async function customFields(ctx: ConnectContext, notes: string[], secrets = false): Promise<Context['custom']> {
   const wanted = String(ctx.config.customFields ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!wanted.length) return new Map();
+  if (!wanted.length || ctx.config.fields === 'out' || ctx.config.fields === 'both') return new Map();
   const known = rows(await get(ctx, '/v2/device-custom-fields', {})) as unknown as Attribute[];
   const chosen: Attribute[] = [];
   for (const w of wanted) {
     const a = known.find((k) => [k.name, k.label].some((n) => n?.toLowerCase() === w.toLowerCase()));
     if (!a) notes.push(`no custom field “${w}”`);
+    else if (secrets && isSecretType(a.type)) continue;
     else if (UNREADABLE.test(a.type ?? '')) notes.push(`custom field “${w}” is encrypted or not text, not copied`);
     else if (!chosen.includes(a)) chosen.push(a);
   }
@@ -70,7 +76,7 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   const raw = ((await list(ctx, '/v2/devices-detailed', DETAIL_PAGE)) as unknown as NinjaDevice[]).filter(isAsset);
   const locations = await optional('locations', () => list(ctx, '/v2/locations'), []);
   const antivirus = await optional('antivirus status', () => report(ctx, '/v2/queries/antivirus-status'), []);
-  const custom = await optional('custom fields', () => customFields(ctx, notes), new Map() as Context['custom']);
+  const custom = await optional('custom fields', () => customFields(ctx, notes, wantsSecrets(row) && fieldsMode(row) === 'in'), new Map() as Context['custom']);
 
   const c: Context = {
     webUrl: new URL(ctx.baseUrl).origin,
@@ -102,6 +108,6 @@ const ninja: Adapter = {
   async pull(ctx) {
     return (await report(ctx, '/v2/queries/software')).map((s) => ({ kind: 'software', externalId: `${s.deviceId}:${s.name}:${s.version ?? ''}`, name: String(s.name), data: s }));
   },
-  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(row)) : null),
+  sync: async (db, row, key) => (key === 'devices' ? syncDevices(db, row) : key === 'software' ? syncSoftware(db, row) : key === 'docs' ? syncDocs(db, row, docsProvider(db, row)) : key === 'fields' ? syncFields(db, row, docsProvider(db, row)) : null),
 };
 export default ninja;

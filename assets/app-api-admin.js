@@ -70,7 +70,7 @@
           var busy = S.busy[i.id];
           var one = function (ic, text, what, off) { return '<button type="button" class="menu__item' + (what === 'int-del' ? ' menu__item--danger' : '') + '" data-act="' + what + '" ' + ref(i.id) + (off ? ' disabled' : '') + '>' + icon(ic, 'icon--sm') + esc(text) + '</button>'; };
           return '<span class="btn-group">' + act(busyText(i, 'sync', 'Sync now'), 'int-sync', ref(i.id), 'redo', '', '', !!busy || i.status === 'paused') + A.menu('int-' + i.id, icon('more', 'icon--sm'), 'class="btn btn--ghost btn--icon" aria-label="More for ' + esc(i.name) + '"',
-            one('edit', 'Edit', 'int-edit') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
+            one('edit', 'Edit', 'int-edit') + (i.provider === 'ninjaone' ? one('sync', 'What to sync', 'docs-setup') : '') + one('check', busyText(i, 'test', 'Test the connection'), 'int-test', !!busy) + (MAPPED[i.provider] ? one('store', W('Clients'), 'int-map') : '') + (i.provider === 'bitwarden' ? one('eye', 'Preview the next sync', 'int-preview') : (i.config || {}).docs ? one('eye', 'Preview the documentation sync', 'int-preview') : '') + one('clock', 'Runs', 'int-runs') + one('database', 'Objects pulled', 'int-objects') + one(i.status === 'paused' ? 'play' : 'pause', i.status === 'paused' ? 'Resume' : 'Pause', i.status === 'paused' ? 'int-resume' : 'int-pause') + '<div class="menu__sep"></div>' + one('trash', 'Delete', 'int-del')) + '</span>';
         } }
       ] });
     var main = H.listHead([['Admin', '#/admin'], ['Integrations']], 'plug', 'Integrations', 'Connect backup, networking, identity, RMM and password tools. Devices, tenants and subscriptions become assets, and Bitwarden logins become passwords.',
@@ -136,9 +136,7 @@
         field(p.code === 'cipp' ? 'API address of CIPP' : p.code === 'bitwarden' || p.regions ? 'Server address' : 'API base URL', 'baseUrl', d.baseUrl, { placeholder: p.baseUrl || p.address, required: !p.baseUrl, hint: p.baseUrl ? 'Leave empty for ' + p.baseUrl : 'Required', list: p.regions ? 'regions' : '' }) +
         (p.regions ? '<datalist id="regions">' + p.regions.map(function (r) { return '<option value="' + esc(r.url) + '">' + esc(r.name) + '</option>'; }).join('') + '</datalist><p class="note">Your address must be your NinjaOne region: ' + p.regions.map(function (r) { return esc(r.name) + ' ' + esc(r.url.replace('https://', '')); }).join(' · ') + '. In NinjaOne, add the API app under Administration › Apps › API with the “Client Credentials” grant and the “Monitoring” scope.</p>' : '') +
         (p.code === 'tempstick' ? note('In Temp Stick, open Account › Developers and create a key. Make it “Read only” and give it Sensors, Alerts and Account. Atlas only reads.') : p.code === 'cipp' ? note('In CIPP, open Settings › Integrations › CIPP-API and create an API client. Give it a role that can only read, enable it, copy the secret, then choose “Save to Azure”. The page also shows the API address and your tenant ID. Atlas only reads.') : p.category === 'identity' ? '<p class="note">These ' + p.name + ' credentials come from an app registration with permission to read your tenant.</p>' : '') + auth +
-        (p.code === 'ninjaone' ? field('Custom fields to copy', 'customFields', (n ? {} : existing.config || {}).customFields || '', { placeholder: 'Asset tag, Purchase date', hint: 'Names, separated by commas. Encrypted fields are never copied' }) +
-          field('Documentation', 'docs', (n ? {} : existing.config || {}).docs || '', { type: 'select', options: A.docs.MODES, hint: 'Knowledge base articles, and documents as assets' }) +
-          note('To write to NinjaOne, the API app needs the “Management” scope as well. Nothing is ever deleted there, only archived, and passwords in documents are never read.') : '') +
+        (p.code === 'ninjaone' ? note('Documentation, custom fields and passwords have settings of their own: “What to sync” in the menu of the connection.') : '') +
         (p.code === 'bitwarden' ? field('Direction', 'push', !n && (existing.config || {}).push ? 'both' : '', { type: 'select', options: [['', 'From Bitwarden to Atlas'], ['both', 'Both ways']], hint: 'Both ways: edits, new passwords and deletes in Atlas also happen in Bitwarden' }) : '') +
         field('Schedule', 'schedule', d.schedule, { type: 'select', options: SCHEDULE.filter(function (s) { return s[0] !== 'quarter' || p.code === 'bitwarden' || p.code === 'tempstick'; }) }) +
         (p.code === 'bitwarden' ? note(W('Use a separate Bitwarden account that can see only the collections you want in Atlas. Who can see the copies is set per client in Admin › Groups; administrators see all of them.')) : '') +
@@ -150,10 +148,6 @@
         if (v.baseUrl.trim()) config.baseUrl = v.baseUrl.trim();
         if (p.code === 'bitwarden') { config.push = !!v.push; if (!v.push) delete config.sendNew; }
         var turned = p.code === 'bitwarden' && v.push && !n && !(existing.config || {}).push;
-        if (p.code === 'ninjaone') {
-          config.customFields = v.customFields.trim(); config.docs = v.docs; if (!v.docs) delete config.docs; if (!v.docs || v.docs === 'in') delete config.docsNew;
-          turned = !n && !!v.docs && v.docs !== ((existing.config || {}).docs || '');
-        }
         var body = { name: v.name.trim(), companyId: v.companyId || null, config: config, schedule: v.schedule };
         var creds = {}, any = false;
         p.auth.fields.forEach(function (f) { var val = String(v['cred_' + f.key] || '').trim(); if (val) { creds[f.key] = val; any = true; } });
@@ -188,8 +182,9 @@
   function preview(i) {
     if (i.provider === 'ninjaone') {
       A.docs.preview(i, function (send) {
-        if (send === undefined) return sync(i, 'docs');
-        Api.try(Api.put(I + '/' + encodeURIComponent(i.id), { config: Object.assign({}, i.config, { docsNew: send }) }), send ? null : 'New documents stay in Atlas').then(function (r) { if (!r) return; if (send) sync(r, 'docs'); else refreshed(); });
+        var what = (i.config || {}).fields ? undefined : 'docs'; /* custom fields need the devices first */
+        if (send === undefined) return sync(i, what);
+        Api.try(Api.put(I + '/' + encodeURIComponent(i.id), { config: Object.assign({}, i.config, { docsNew: send }) }), send ? null : 'New documents stay in Atlas').then(function (r) { if (!r) return; if (send) sync(r, what); else refreshed(); });
       });
       return;
     }
@@ -225,17 +220,18 @@
   }
   /* What a finished sync says: what changed, what waits for a client, and what the provider did not give. */
   function outcome(i, runs) {
-    var facts = [], waits = '', rest = [], ask = false, m = MAPPED[i.provider], failed = runs.filter(function (x) { return x.status !== 'ok'; });
+    var facts = [], sums = {}, waits = '', rest = [], ask = false, m = MAPPED[i.provider], failed = runs.filter(function (x) { return x.status !== 'ok'; });
     if (failed.length && failed[0] === runs[0]) { runs = [runs[0]]; failed = [runs[0]]; } /* the later parts build on the first */
     runs.forEach(function (x) {
       (x.note || '').split(/, (?![^(]*\))/).forEach(function (part) {
         var w = /^(\d+)(?: (\w+))? not mapped to a client$/.exec(part), n = w && +w[1];
         if (w) waits = n.toLocaleString() + ' ' + (w[2] || (n === 1 ? m.item : m.items || m.item + 's')) + W(n === 1 ? ' waits for a client' : ' wait for a client');
         else if (/^\d+ (refused|uploaded files?|needs? a decision)/.test(part)) { ask = ask || !/uploaded/.test(part); rest.push(part); }
-        else if (/^\d+ /.test(part)) facts.push(part.replace(/^\d+/, function (d) { return (+d).toLocaleString(); }));
+        else if (/^\d+ /.test(part)) { var said = part.replace(/^\d+ /, ''); if (!(said in sums)) facts.push(said); sums[said] = (sums[said] || 0) + parseInt(part, 10); }
         else if (part) rest.push(part);
       });
     });
+    facts = facts.map(function (x) { return sums[x].toLocaleString() + ' ' + x; }); /* the parts of a sync, added up */
     if (waits) rest = rest.filter(function (x) { return x !== 'no device belongs to a client yet'; });
     var other = rest.join(', ');
     return { waits: !!waits, state: failed.length ? 'bad' : other && (ask || !/^\d+ uploaded files? [^,]*$/.test(other)) ? 'warn' : 'ok', fresh: facts.some(function (x) { return / only in Atlas$/.test(x); }),
@@ -267,7 +263,7 @@
   }
 
   /* ---------- actions ---------- */
-  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
+  var ACTS = { 'int-new': 1, 'int-edit': 1, 'int-test': 1, 'int-sync': 1, 'int-map': 1, 'int-map-create': 1, 'int-preview': 1, 'bw-list': 1, 'docs-list': 1, 'docs-setup': 1, 'docs-signout': 1, 'int-runs': 1, 'int-objects': 1, 'int-pause': 1, 'int-resume': 1, 'int-del': 1, 'exp-activity': 1, demo: 1 };
   function handles(act, el) {
     if (!remote()) return false;
     if (act === 'demo') return el.getAttribute('data-what') === 'Refreshing an integration';
@@ -293,6 +289,8 @@
       case 'int-map': i = find(d('id')); if (i) mapModal(i); break;
       case 'int-preview': i = find(d('id')); if (i) preview(i); break;
       case 'bw-list': i = find(d('id')); if (i) A.bw.open(i); break;
+      case 'docs-setup': i = find(d('id')); if (i) A.docs.setup(i, function (r, docs, fields) { refreshed().then(function () { var x = find(r.id); if (!x) return; if (docs) preview(x); else if (fields) sync(x); }); }); break;
+      case 'docs-signout': Api.try(Api.del(I + '/' + encodeURIComponent(d('id')) + '/signin'), 'Atlas no longer reads passwords from NinjaOne').then(function (r) { if (r) { A.closeModal(); refreshed(); } }); break;
       case 'docs-list': i = find(d('id')); if (i) A.docs.open(i); break;
       case 'int-map-create':
         Array.prototype.forEach.call(document.querySelectorAll('#modal-form select'), function (s) { if (!s.value && s.querySelector('option[value="+"]')) s.value = '+'; });

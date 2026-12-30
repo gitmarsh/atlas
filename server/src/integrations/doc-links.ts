@@ -4,25 +4,33 @@ import { ApiError } from '../http.js';
 import type { Base, Mode } from './doc-merge.js';
 import { configOf, type IntegrationRow } from './runner.js';
 
-export type DocKind = 'article' | 'document';
+/** `fields`: the custom fields of a device ("node:12"), an organization or a location. */
+export type DocKind = 'article' | 'document' | 'fields';
 export type DocRecord = 'article' | 'asset';
 export interface DocLink { integration_id: string; kind: DocKind; external_id: string; source_id: string; record_type: DocRecord; record_id: string; name: string; revision: string; base: string; clash: string; problem: string; pictures: string; checked_at: string }
 
-export const docsMode = (i: Pick<IntegrationRow, 'config'>): Mode | null => { const m = configOf(i as IntegrationRow).docs; return m === 'in' || m === 'out' || m === 'both' ? m : null; };
+const modeOf = (m: unknown): Mode | null => (m === 'in' || m === 'out' || m === 'both' ? m : null);
+export const docsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).docs);
+export const fieldsMode = (i: Pick<IntegrationRow, 'config'>) => modeOf(configOf(i as IntegrationRow).fields);
+export const kindMode = (i: Pick<IntegrationRow, 'config'>, kind: DocKind) => (kind === 'fields' ? fieldsMode(i) : docsMode(i));
+/** Whether passwords in documents and custom fields come along. */
+export const wantsSecrets = (i: Pick<IntegrationRow, 'config'>) => configOf(i as IntegrationRow).secrets === true;
 export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;
 export const clashOf = (l: Pick<DocLink, 'clash'>) => (l.clash ? (JSON.parse(l.clash) as string[]) : []);
 export const linkOf = (db: DB, type: DocRecord, id: string) => one<DocLink>(db, 'SELECT * FROM doc_links WHERE record_type = ? AND record_id = ?', type, id) ?? null;
 
-type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'source_id'> & { name: string; config: string };
-const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.source_id, i.name, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = ?';
-const shape = (r: Shown) => { const mode = docsMode(r); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem }; };
+type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string };
+const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = ?';
+const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, device: r.external_id.startsWith('node:') }; };
 /** null for a record that is not synced, or whose connection has documentation turned off. */
 export const docJson = (db: DB, type: DocRecord, id: string) => { const r = one<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id); return r ? shape(r) : null; };
 export const docJsonAll = (db: DB, type: DocRecord) => new Map(all<Shown>(db, SHOWN, type).map((r) => [r.record_id, shape(r)]));
 
-/** The connection that is right about this record, when it is a read-only copy. */
+/** The connection that is right about the synced values of this record, when they are read-only copies. */
 export const ownerOf = (db: DB, type: string, id: string): string | null => { const j = type === 'article' || type === 'asset' ? docJson(db, type, id) : null; return j?.mode === 'in' ? j.name : null; };
-export function refuseCopy(db: DB, type: string, id: string): void {
+/** `whole`: about the record itself. A device is an asset of its own, only its custom fields are copies. */
+export function refuseCopy(db: DB, type: string, id: string, whole = false): void {
+  if (whole && type === 'asset' && docJson(db, 'asset', id)?.device) return;
   const by = ownerOf(db, type, id);
   if (by) throw new ApiError(409, 'conflict', `This is a copy from ${by}. Change it there, and it changes here with the next sync`);
 }

@@ -284,8 +284,24 @@ organization documents are assets of a layout made per template. It is the sync 
 - **Rights**: reading uses the scope `monitoring`, writing asks for `monitoring management`. Without it the run says so; what came in stays.
 - **Pictures** behind addresses that expire are copied; when a text goes back, they go by their address there, new ones as `data:`. If NinjaOne
   drops one, the record says so, and its text does not overwrite the one here.
-- **Not synced**: uploaded files in the knowledge base (counted), checklists, encrypted fields, one-time passwords, attachments and
-  fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
+- **Not synced**: uploaded files in the knowledge base (counted), checklists, attachments and fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
+
+### Custom fields and passwords (NinjaOne)
+
+`field-sync.ts` syncs the fields named in `config.customFields` in the direction of `config.fields`, with the same merge and the same
+decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
+
+- **Devices**: fields of the asset, in the section "NinjaOne custom fields". With `in`, `asset-sync.ts` brings them as part of the device, and what
+  somebody typed stays. A name the device sync fills itself gets a field of its own ("Service tag 2"), or the two would never agree.
+- **Organizations and locations**: one asset each, in "Organization details" and "Location details".
+- An entity that is missing from the report but had values is asked for by itself, so an empty report empties nothing.
+- **Passwords** (`config.secrets`): `TEXT_ENCRYPTED` and `TOTP`, in documents and custom fields, into fields of the type `secret`: encrypted,
+  revealed only with password access, and never written into a field an admin has turned into plain text.
+- **Sign-in** (`adapters/ninjaone-user.ts`): NinjaOne masks these for client credentials and refuses to write them. An administrator signs in once through a
+  second API app (platform Web, grants Authorization Code and Refresh Token, redirect `/api/admin/integrations/signin`). Only passwords go this way; lists
+  come from the API app, because the person may not see every organization. Without a sign-in the run says so, and the rest still syncs.
+- **Dots are not a password**: a masked answer counts as not read, so it neither overwrites nor is sent back.
+- The fingerprints in `doc_links.base` are keyed with `ATLAS_SECRET`, so a short password cannot be guessed from them.
 
 ### CIPP
 

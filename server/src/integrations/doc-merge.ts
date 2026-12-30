@@ -1,5 +1,5 @@
 /* Two versions of a document: what changed on which side, and what has to happen. No database and no network in here. */
-import { createHash } from 'node:crypto';
+import { fingerprint } from '../slices/crypto.js';
 
 /** in: the provider is right. out: Atlas is right. both: whoever changed it, and a person when both did. */
 export type Mode = 'in' | 'out' | 'both';
@@ -8,10 +8,12 @@ export type Values = Record<string, string>;
 export type Base = Record<string, [string, string]>;
 
 /** Links to pictures are signed anew with every answer, so what follows the "?" does not count. */
-const steady = (v: string) => v.replace(/(\bsrc="[^"?]*)\?[^"]*"/g, '$1"').replace(/\r\n/g, '\n').trim();
-export const hash = (v: string) => (v === '' ? '' : createHash('sha256').update(steady(v)).digest('base64url').slice(0, 22));
+const steady = (v: string) => v.replace(/(\bsrc="[^"?]*)\?[^"]*"/g, '$1"').replace(/\r\n/g, '\n');
+export const hash = (v: string) => (v === '' ? '' : fingerprint(steady(v)));
+/** Names of values: "s:…" is a secret, "f:…" a field of a template, the rest belongs to the document itself. */
+export const isSecret = (k: string) => k.startsWith('s:');
 /** The same words and tags, however they are spaced. */
-export const alike = (a: string, b: string) => { const flat = (v: string) => steady(v).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').replace(/> /g, '>').replace(/ </g, '<').replace(/<br ?\/>/g, '<br>'); return a === b || flat(a) === flat(b); };
+export const alike = (a: string, b: string) => { const flat = (v: string) => steady(v).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').replace(/> /g, '>').replace(/ </g, '<').replace(/<br ?\/>/g, '<br>').trim(); return a === b || flat(a) === flat(b); };
 
 export interface Decision { take: string[]; send: string[]; clash: string[]; agree: string[] }
 
@@ -24,7 +26,7 @@ export function decide(mode: Mode, base: Base, mine: Values, theirs: Values, fix
     if (there === undefined) { if (b && hash(mine[k]!) !== b[0]) (mode === 'in' || fixed.has(k) ? d.take : d.send).push(k); continue; }
     const here = !b || hash(mine[k]!) !== b[0], away = !b || hash(there) !== b[1];
     if (!here && !away) continue;
-    if (alike(mine[k]!, there)) d.agree.push(k);
+    if (isSecret(k) ? mine[k] === there : alike(mine[k]!, there)) d.agree.push(k);
     else if (fixed.has(k)) { if (mode !== 'out') d.take.push(k); }
     // Compared for the first time: what only one of them has goes to the other, the rest is for a person.
     else if (!b) (mode === 'in' || mine[k] === '' ? d.take : there === '' || (mode === 'out' && known) ? d.send : d.clash).push(k);

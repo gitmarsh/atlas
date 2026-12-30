@@ -13,8 +13,9 @@ import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { docClash, settleDoc } from '../integrations/doc-sync.js';
-import { docJson, ownerOf, refuseCopy } from '../integrations/doc-links.js';
+import { clashOf, docJson, linkOf, ownerOf, refuseCopy, wantsSecrets } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
+import { isSecret } from '../integrations/doc-merge.js';
 import { DocLayouts, readDoc } from '../integrations/doc-records.js';
 import { asProblem } from '../integrations/types.js';
 import { getCompany } from './companies.routes.js';
@@ -167,6 +168,8 @@ export function storeFields(db: DB, assetId: string, layout: Layout, input: Arra
   for (const r of out) ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
 }
 
+const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };
+
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
   const listFor = (where: string, args: string[], withCompany = true) => ({
@@ -215,7 +218,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const user = req.user!;
     requireSecretAccess(db, user, row.company_id ?? '', layout, body.fields ?? [], false);
     // A read-only copy: only fields that are Atlas's own may change.
-    const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, new DocLayouts(db, one<{ i: string }>(db, "SELECT integration_id AS i FROM doc_links WHERE record_type = 'asset' AND record_id = ?", id)!.i), 'asset', id)?.values) : ''), before = copy();
+    const copy = () => (ownerOf(db, 'asset', id) ? JSON.stringify(readDoc(db, copyLayouts(db, id), 'asset', id)?.values) : ''), before = copy();
     tx(db, () => {
       if (body.name !== undefined) run(db, 'UPDATE assets SET name = ? WHERE id = ?', body.name, id);
       if (body.fields !== undefined) {
@@ -230,9 +233,14 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   });
 
   /* In step with the documentation of a provider: what differs, and the decision. */
-  app.get('/api/assets/:id/sync', async (req) => docClash(db, 'asset', getAsset(db, (req.params as { id: string }).id).id, docsProvider).catch(asProblem));
+  app.get('/api/assets/:id/sync', async (req) => {
+    const row = getAsset(db, (req.params as { id: string }).id), reveal = (req.query as { reveal?: string }).reveal === '1';
+    if (reveal) { requirePasswordAccess(db, req.user!, row.company_id ?? ''); logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'compared the passwords of', title: row.name, record: { type: 'asset', id: row.id }, companyId: row.company_id }); }
+    return docClash(db, 'asset', row.id, docsProvider, reveal).catch(asProblem);
+  });
   app.post('/api/assets/:id/sync', async (req) => {
-    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = getAsset(db, (req.params as { id: string }).id);
+    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = getAsset(db, (req.params as { id: string }).id), l = linkOf(db, 'asset', row.id);
+    if (keep && l && clashOf(l).some(isSecret)) requirePasswordAccess(db, req.user!, row.company_id ?? '');
     await settleDoc(db, 'asset', row.id, docsProvider, keep).catch(asProblem);
     if (keep) logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: `kept the ${keep === 'atlas' ? 'Atlas' : 'synced'} version of`, title: row.name, record: { type: 'asset', id: row.id }, companyId: row.company_id });
     return assetJson(db, getAsset(db, row.id));
