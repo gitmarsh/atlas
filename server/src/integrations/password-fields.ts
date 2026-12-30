@@ -7,6 +7,8 @@
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { logActivity } from '../records.js';
+import { clashOf, fieldsMode, wantsSecrets } from './doc-links.js';
+import { hash, type Base } from './doc-merge.js';
 import { decryptSecret, encryptSecret, fingerprint } from '../slices/crypto.js';
 import { rememberPassword } from '../slices/password-history.js';
 import { asUser, get, list } from './adapters/ninjaone-api.js';
@@ -125,7 +127,8 @@ async function takeOver(db: DB, row: IntegrationRow, p: Password, value: string,
 }
 
 type Result = 'same' | 'sent' | 'took' | 'clash' | 'refused' | 'skipped';
-async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep): Promise<Result> {
+/** `fields`: the secret fields there are now, when they were just read. */
+async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, keep?: Keep, fields?: CustomField[]): Promise<Result> {
   const p = passwordOf(db, l.password_id); if (!p || p.archived_at) return 'skipped';
   const done = (what: Result, more: Partial<FieldLink> = {}): Result => { save(db, Object.assign(l, { clash: 0, problem: '', checked_at: nowIso() }, more)); return what; };
   try {
@@ -133,6 +136,8 @@ async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, kee
     const home = await homeOf(contextFor(row), l.entity);
     if (!home || !owns(db, row, p.company_id, home)) return done('refused', { problem: `“${l.place}” ${home ? ELSEWHERE : GONE}. Take this away${home ? ', and connect the password with a place of its own client' : ''}` });
     l.source_id = home;
+    // Made anew as plain text, it would show the password to everybody there.
+    if (!(fields ?? (await loadFields(db, row))).some((f) => f.name === l.field)) return done('refused', { problem: `“${l.field}” is no longer a secret field in NinjaOne that Atlas may read and write`, clash: l.clash });
     const there = await readField(db, row, l), now = passwordOf(db, p.id);
     // Taken away, moved or mapped anew while NinjaOne was answering.
     if (!now || !one(db, 'SELECT 1 AS x FROM password_fields WHERE id = ?', l.id) || !owns(db, row, now.company_id, home)) return 'skipped';
@@ -151,15 +156,16 @@ async function settle(db: DB, row: IntegrationRow, l: FieldLink, by: string, kee
 
 export async function syncPasswordFields(db: DB, row: IntegrationRow): Promise<{ fetched: number; upserted: number; note: string | null }> {
   const links = all<FieldLink>(db, 'SELECT * FROM password_fields WHERE integration_id = ?', row.id), n: Record<Result, number> = { same: 0, sent: 0, took: 0, clash: 0, refused: 0, skipped: 0 }; let why = '';
-  if (links.length) await loadFields(db, row);
-  for (const l of links) { const r = await settle(db, row, l, row.name); n[r]++; if (r === 'refused') why ||= l.problem; }
+  const fields = links.length ? await loadFields(db, row) : [];
+  for (const l of links) { const r = await settle(db, row, l, row.name, undefined, fields); n[r]++; if (r === 'refused') why ||= l.problem; }
   const s = (count: number, words: string, many = words) => (count ? `${count} ${count === 1 ? words : many}` : '');
   const text = [s(n.took, 'password taken from NinjaOne', 'passwords taken from NinjaOne'), s(n.sent, 'password sent to NinjaOne', 'passwords sent to NinjaOne'), s(n.clash, 'needs a decision', 'need a decision'), s(n.refused, `refused by NinjaOne (${why.replace(/[()]/g, '')})`)].filter(Boolean).join(', ');
   return { fetched: links.length, upserted: n.took, note: text || null };
 }
 export async function settleField(db: DB, passwordId: string, id: string, by: string, keep?: Keep): Promise<void> {
   const l = one<FieldLink>(db, 'SELECT * FROM password_fields WHERE id = ? AND password_id = ?', id, passwordId); if (!l) throw ApiError.notFound('Field');
-  await settle(db, rowOf(db, l.integration_id), l, by, keep);
+  const row = rowOf(db, l.integration_id); if (row.status === 'paused') throw new ApiError(409, 'conflict', `“${row.name}” is paused. Resume it first: Admin, Integrations`);
+  await settle(db, row, l, by, keep);
 }
 /** Passwords that were changed in Atlas since they were last compared. */
 export async function sendPasswordFields(db: DB, busy: { has(id: string): boolean; add(id: string): void; delete(id: string): void }): Promise<void> {
@@ -175,14 +181,17 @@ export async function sendPasswordFields(db: DB, busy: { has(id: string): boolea
 /* ---------- for scripts ---------- */
 
 interface Hit { entity: string; name: string; place: string; label: string | null; scopes: string | null; script: number | null; clash?: number; problem?: string }
-/** A secret field of an asset that is itself a custom field in NinjaOne (field-sync.ts). */
+/** A secret field of an asset that is itself a custom field in NinjaOne (field-sync.ts). When both are not the same, that is said:
+    a script never gets the plain password instead. */
 function assetHit(db: DB, assetId: string, label?: string): Hit[] {
-  const l = one<{ integration_id: string; entity: string; place: string; map: string; layout: string }>(db, `SELECT l.integration_id, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
-    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.clash = '' AND l.problem = ''`, assetId);
+  const l = one<{ integration_id: string; entity: string; place: string; map: string; layout: string; base: string; clash: string; problem: string }>(db, `SELECT l.integration_id, l.base, l.clash, l.problem, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
+    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && rowOf(db, l.integration_id);
   const id = l && (JSON.parse(l.layout) as { id: string; label: string }[]).find((f) => f.label === label)?.id, key = l && Object.entries(JSON.parse(l.map) as Record<string, string>).find(([k, v]) => k.startsWith('s:') && v === id)?.[0];
-  if (!l || !key) return [];
+  if (!l || !key || !fieldsMode(row!) || !wantsSecrets(row!)) return [];
+  const here = decryptSecret(one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', assetId, id!)?.value ?? '');
+  const problem = clashOf(l).includes(key) ? 'NinjaOne has another password in this field. Decide on the asset which one stays' : l.problem || ((JSON.parse(l.base) as Base)[key]?.[0] === hash(here) ? '' : 'The password here is not the one in NinjaOne yet. The next sync compares them');
   const def = one<Pick<Hit, 'label' | 'scopes' | 'script'>>(db, 'SELECT label, scopes, script FROM provider_fields WHERE integration_id = ? AND name = ?', l.integration_id, key.slice(2));
-  return [{ entity: l.entity, name: key.slice(2), place: l.place, label: def?.label ?? null, scopes: def?.scopes ?? null, script: def?.script ?? null }];
+  return [{ entity: l.entity, name: key.slice(2), place: l.place, label: def?.label ?? null, scopes: def?.scopes ?? null, script: def?.script ?? null, problem }];
 }
 const WIDEST = ['organization', 'location', 'node'];
 /** The NinjaOne field a script can read this secret from. The widest place first: one device alone is little use for a client. */

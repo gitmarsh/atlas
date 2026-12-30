@@ -87,6 +87,13 @@ describe('two versions of a document', () => {
     expect([run('both', {}, 'a', 'b'), run('both', {}, 'a', ''), run('both', {}, '', 'b'), run('out', {}, 'a', 'b'), run('in', {}, 'a', 'b')]).toEqual(['clash', 'send', 'take', 'clash', 'take']);
     expect(decide('both', at('a', 'a'), { name: 'b' }, { name: 'a' }, new Set(['name'])).take).toEqual(['name']);
   });
+  it('sends nothing over a value it has not seen, and takes nothing where Atlas is right', () => {
+    const unseen = (mode: 'in' | 'out' | 'both', base: Base, mine: string) => { const d = decide(mode, base, { 's:x': mine }, {}, new Set()); return Object.entries(d).filter(([, v]) => v.length).map(([k]) => k).join(); };
+    const b: Base = { 's:x': [hash('a'), hash('a')] };
+    expect([unseen('both', b, 'a'), unseen('both', b, 'b'), unseen('both', {}, 'b'), unseen('both', {}, ''), unseen('in', b, 'b'), unseen('out', b, 'b')]).toEqual(['', 'unread', 'unread', '', 'unread', 'send']);
+    expect([run('out', {}, '', 'b'), run('out', { other: ['x', 'x'] }, '', 'b')]).toEqual(['', '']);
+    expect(Object.entries(decide('both', b, { 's:x': 'a' }, { 's:x': '' }, new Set())).filter(([, v]) => v.length).map(([k]) => k)).toEqual(['clash']); // a password emptied there is asked about
+  });
   it('does not take a new signature or other spacing for a change', () => {
     expect(hash('<img src="https://x/p.png?sig=1">')).toBe(hash('<img src="https://x/p.png?sig=2">'));
     expect(alike('<p>a</p>\n<p>b</p>', '<p>a</p><p>b</p>')).toBe(true);
@@ -196,6 +203,30 @@ describe('documentation both ways', () => {
       expect(kb[0]!.content.html).toBe(there);
       expect((await sync()).note).not.toContain('decision');
     }
+  });
+
+  it('keeps asking while the list does not carry the texts, and overwrites nothing meanwhile', async () => {
+    lists = false; await start(); const a = await article('VPN'); await tick();
+    await call('PUT', `/api/articles/${a.id}`, { html: '<p>mine</p>' }); kb[0]!.content = { html: '<p>theirs</p>' }; kb[0]!.updateTime = ++clock;
+    for (const run of [1, 2, 3]) { expect((await sync()).note, `run ${run}`).toContain('1 needs a decision'); expect([kb[0]!.content.html, (await article('VPN')).synced.clash], `run ${run}`).toEqual(['<p>theirs</p>', 1]); }
+    await call('PUT', `/api/articles/${a.id}`, { html: '<p>mine again</p>' }); await sendEdited(t.db, docsProvider, new Set()); expect(kb[0]!.content.html).toBe('<p>theirs</p>');
+    await call('POST', `/api/articles/${a.id}/sync`, { keep: 'atlas' }); expect(kb[0]!.content.html).toBe('<p class="n">mine again</p>'); expect((await sync()).note).not.toContain('decision');
+  });
+
+  it('keeps trying a value that does not fit the type an admin gave the field, and leaves one that is there alone', async () => {
+    await start(); const layout = async () => (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.name === 'Firewall') as Rec;
+    const type = async (label: string, to: string) => { const l = await layout(); expect((await call('PUT', `/api/admin/asset-layouts/${l.id}`, { ...l, fields: l.fields.map((f: Rec) => (f.label === label ? { ...f, type: to } : f)) })).status).toBe(200); };
+    const there = (name: string, v: unknown) => { docs[0]!.fields.find((f: Rec) => f.name === name).value = v; docs[0]!.documentUpdateTime = ++clock; };
+    await type('Model', 'number'); there('cost', 200); expect(await sync()).toMatchObject({ status: 'ok' }); // "FG-60F" stays, though it is no number
+    expect([value(await asset('HQ firewall'), 'Cost'), value(await asset('HQ firewall'), 'Model')]).toEqual(['200', 'FG-60F']);
+    there('model', 'FG-80F'); for (const run of [1, 2]) { await sync(); expect((await asset('HQ firewall')).doc.problem, `run ${run}`).toContain('“Model” does not fit'); expect(value(await asset('HQ firewall'), 'Model'), `run ${run}`).toBe('FG-60F'); }
+    writes = []; await type('Model', 'text'); await sync(); expect([value(await asset('HQ firewall'), 'Model'), (await asset('HQ firewall')).doc.problem, writes]).toEqual(['FG-80F', '', []]);
+  });
+
+  it('does nothing for a connection that is paused, also when somebody decides', async () => {
+    await start(); const a = await article('VPN'); await tick(); await call('PUT', `/api/articles/${a.id}`, { html: '<p>mine</p>' });
+    await call('PUT', `/api/admin/integrations/${id}`, { status: 'paused' }); writes = [];
+    expect([(await call('POST', `/api/articles/${a.id}/sync`, { keep: 'atlas' })).status, writes]).toEqual([409, []]);
   });
 
   it('creates nothing in NinjaOne before somebody agreed, and shows what it would be', async () => {

@@ -100,9 +100,9 @@ export function createDoc(db: DB, layouts: DocLayouts, kind: DocKind, company: s
   run(db, 'INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', id, company, layoutId, name, now, now, by);
   return { type: 'asset', id };
 }
-/** Writes some values. Returns the names of fields whose value does not fit the type an admin gave the field. */
-export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string, values: Values, by: string): string[] {
-  const now = nowIso(), bad: string[] = [];
+/** Writes some values. Returns those that do not fit the type an admin gave the field, by key and name. */
+export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: string, values: Values, by: string): Map<string, string> {
+  const now = nowIso(), bad = new Map<string, string>();
   if (type === 'article') {
     const r = one<ArticleRow>(db, 'SELECT * FROM articles WHERE id = ?', id)!;
     const html = values.html === undefined ? r.html : keepInlineImages(db, values.html, 'article', id, by);
@@ -112,7 +112,7 @@ export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: strin
   const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.forLayout(r.layout_id)!.fields, next = new Map<string, string>();
   for (const [k, v] of Object.entries(values)) {
     const field = layout.fields.find((f) => f.id === map[k]); if (!field || (field.type === 'secret') !== isSecret(k)) continue;
-    try { next.set(field.id, isSecret(k) ? v : coerceFieldValue(field, v)); } catch { bad.push(field.label); }
+    try { next.set(field.id, isSecret(k) ? v : coerceFieldValue(field, v)); } catch { bad.set(k, field.label); }
   }
   patchFields(db, id, layout, next);
   run(db, 'UPDATE assets SET name = ?, updated_at = ?, updated_by = ? WHERE id = ?', values.name || r.name, now, by, id);

@@ -120,7 +120,8 @@ function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layou
   if (input.some((f) => secret.has(f.fieldId) && !(isNew && String(f.value ?? '') === ''))) requirePasswordAccess(db, user, companyId);
 }
 
-function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
+/** `untouched`: these keep what they have, also when an admin gave the field another type since. */
+function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[], untouched?: ReadonlySet<string>) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
   const given = new Map<string, string>();
@@ -138,6 +139,7 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     const field = row.field;
     const old = prevById.get(field.id);
     const raw = given.get(field.id);
+    if (old && untouched?.has(field.id)) { out.push({ position, heading: null, label: field.label, value: old.value, full: old.full, href: old.href, html: old.html, fieldId: field.id, expiry: field.expiry ? parseDateValue(old.value) : null }); return; }
     try {
       // A secret that was not sent stays as it is; an empty one is removed.
       let value = field.type === 'secret' ? (raw === undefined ? old?.value ?? '' : encryptSecret(raw)) : coerceFieldValue(field, raw);
@@ -158,6 +160,9 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
     }
   });
   if (Object.keys(details).length) throw ApiError.badRequest('Validation failed', details);
+  // What a field held that is no longer in the layout stays, for when it comes back.
+  const labels = new Set(layout.fields.map((f) => f.label));
+  for (const p of previous ?? []) if (p.heading === null && p.value && !(p.field_id ? byId.has(p.field_id) : labels.has(p.label ?? ''))) out.push({ position: out.length, heading: null, label: p.label, value: p.value, full: p.full, href: p.href, html: p.html, fieldId: p.field_id, expiry: null });
   // All formatted fields together: a picture stays as long as one of them shows it.
   const mark = '\u0000', texts = keepInlineImages(db, out.map((r) => r.html ?? '').join(mark), 'asset', assetId, null).split(mark);
   out.forEach((r, i) => { if (r.html) r.html = texts[i]!; });
@@ -170,8 +175,8 @@ function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fie
 
 /** Changes these fields and leaves the others as they are, secrets included. */
 export function patchFields(db: DB, assetId: string, layout: Layout, changes: Map<string, string>): void {
-  const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId), now = new Map(previous.filter((p) => p.field_id).map((p) => [p.field_id!, p.html ?? p.value]));
-  storeFields(db, assetId, layout, layout.fields.filter((f) => changes.has(f.id) || (f.type !== 'secret' && now.has(f.id))).map((f) => ({ fieldId: f.id, value: changes.get(f.id) ?? now.get(f.id)! })), previous);
+  const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId), others = previous.map((p) => p.field_id ?? '').filter((id) => id && !changes.has(id));
+  storeFields(db, assetId, layout, [...changes].map(([fieldId, value]) => ({ fieldId, value })), previous, new Set(others));
 }
 
 const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };
@@ -245,9 +250,8 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     return docClash(db, 'asset', row.id, docsProvider, reveal).catch(asProblem);
   });
   app.post('/api/assets/:id/sync', async (req) => {
-    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = getAsset(db, (req.params as { id: string }).id), l = linkOf(db, 'asset', row.id);
-    if (keep && l && clashOf(l).some(isSecret)) requirePasswordAccess(db, req.user!, row.company_id ?? '');
-    await settleDoc(db, 'asset', row.id, docsProvider, keep).catch(asProblem);
+    const { keep } = parse(z.object({ keep: z.enum(['atlas', 'theirs']).optional() }), req.body ?? {}), row = getAsset(db, (req.params as { id: string }).id);
+    await settleDoc(db, 'asset', row.id, docsProvider, keep, (clash) => { if (clash.some(isSecret)) requirePasswordAccess(db, req.user!, row.company_id ?? ''); }).catch(asProblem);
     if (keep) logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: `kept the ${keep === 'atlas' ? 'Atlas' : 'synced'} version of`, title: row.name, record: { type: 'asset', id: row.id }, companyId: row.company_id });
     return assetJson(db, getAsset(db, row.id));
   });

@@ -4,7 +4,7 @@
    something to show or something to fill in. One way in, the values of devices come with the device itself
    (asset-sync.ts), where what somebody typed stays; only passwords are handled here then. */
 import { all, one, tx, type DB } from '../db.js';
-import { baseOf, dropLink, fieldsMode, wantsSecrets, type DocLink } from './doc-links.js';
+import { baseOf, dropLink, fieldsMode, restLink, wantsSecrets, type DocLink } from './doc-links.js';
 import { isSecret, type Values } from './doc-merge.js';
 import { createDoc, DocLayouts, readDoc, type TemplateField } from './doc-records.js';
 import { clientsBySource, judge, move, newLink, saveLink, settle, type Provider, type Remote, type Work } from './doc-sync.js';
@@ -15,25 +15,28 @@ const KINDS = { organization: { name: 'Organization details', description: 'Cust
 export const chosenFields = (row: IntegrationRow) => String(configOf(row).customFields ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Promise<{ fetched: number; upserted: number; note: string | null }> {
-  const mode = fieldsMode(row), names = chosenFields(row); if (!mode || !names.length) return { fetched: 0, upserted: 0, note: names.length ? null : 'no custom fields are chosen yet' };
+  const mode = fieldsMode(row), names = chosenFields(row), linked = all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind = 'fields'", row.id);
+  if (mode && !names.length) for (const l of linked) restLink(db, l);
+  if (!mode || !names.length) return { fetched: 0, upserted: 0, note: names.length ? null : 'no custom fields are chosen yet' };
   const got = await p.fields(names); rememberFields(db, row.id, got.known);
   const w: Work = { db, row, mode, p, layouts: new DocLayouts(db, row.id, wantsSecrets(row)) };
-  const links = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind = 'fields'", row.id).map((l) => [l.external_id, l]));
+  const links = new Map(linked.map((l) => [l.external_id, l]));
   const clientOf = clientsBySource(db, row);
   const n = { added: 0, updated: 0, sent: 0, clash: 0, refused: 0, apart: 0 }, seen = new Set<string>(); let why = '';
 
   const blank = (fields: TemplateField[]): Values => Object.fromEntries(fields.filter((f) => !isSecret(f.key)).map((f) => [f.key, '']));
-  /** What the report has. Something it left out is empty, or was left out by mistake: when there was something, it is asked for by itself. */
+  /** What the report has. Something it left out is empty, or was left out by mistake: when there was something, it is asked for by itself.
+      The same for a password, unless passwords could not be read at all. */
   const valuesOf = async (id: string, source: string, fields: TemplateField[], l?: DocLink): Promise<Values | null> => {
-    const v = got.values.get(id); if (v) return v;
-    if (l && Object.entries(baseOf(l)).some(([k, b]) => k !== 'archived' && b[1] !== '')) return (await p.one('fields', id, source))?.values ?? null;
-    return blank(fields);
+    const v = got.values.get(id), had = l ? Object.entries(baseOf(l)).filter(([k, b]) => k !== 'archived' && b[1] !== '').map(([k]) => k) : [];
+    if (v ? !p.trouble() && had.some((k) => isSecret(k) && v[k] === undefined && fields.some((f) => f.key === k)) : had.length) return (await p.one('fields', id, source))?.values ?? null;
+    return v ?? blank(fields);
   };
   const meet = async (id: string, source: string, template: string, recordId: string, values: Values, l?: DocLink, isNew = false) => {
-    const r: Remote = { kind: 'fields', id, source, template, name: '', revision: '', archived: false, values }, link = l ?? newLink(row, r, recordId), mine = readDoc(db, w.layouts, 'asset', recordId);
-    if (!mine || mine.archived) return;
+    const mine = readDoc(db, w.layouts, 'asset', recordId); if (!mine || mine.archived) return;
+    const r: Remote = { kind: 'fields', id, source, template, name: '', revision: '', archived: false, values }, link = l ?? newLink(row, r, recordId, mine.company);
     const d = judge(w, link, r, mine);
-    if (l && !l.problem && !l.clash && !d.take.length && !d.send.length && !d.clash.length && !d.agree.length) { if (l.source_id !== source) saveLink(db, { ...l, source_id: source }); return; }
+    if (l && !l.problem && !l.clash && !d.take.length && !d.send.length && !d.clash.length && !d.agree.length && !d.unread.length) { if (l.source_id !== source || l.company_id !== mine.company || l.resting) saveLink(db, { ...l, source_id: source, company_id: mine.company, resting: 0 }); return; }
     const res = await settle(w, link, r);
     if (res.took && !isNew) n.updated++; if (res.sent) n.sent++; if (res.clash) n.clash++;
     if (res.refused) { n.refused++; why ||= res.refused; }
@@ -70,8 +73,9 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
     });
     n.added++; await meet(id, x.source, x.scope, made.id, values, undefined, true);
   }
-  // Unmapped, no longer chosen or no longer there: the values stay, as ordinary ones.
-  for (const [id, l] of links) if (!seen.has(id)) dropLink(db, l);
+  // Unmapped or no longer there: the values stay, as ordinary ones. Not chosen at the moment: the same, but it is remembered.
+  const read = { node: forDevices, organization: got.fields.organization, location: got.fields.location };
+  for (const [id, l] of links) if (!seen.has(id)) (read[id.split(':')[0] as keyof typeof read].length ? dropLink : restLink)(db, l);
 
   const s = (count: number, text: string) => (count ? `${count} ${text}` : '');
   const text = [s(n.added, 'added'), s(n.updated, 'updated'), s(n.sent, `changed in ${p.name}`), s(n.clash, n.clash === 1 ? 'needs a decision' : 'need a decision'), s(n.refused, `refused by ${p.name} (${why.replace(/[()]/g, '')})`), s(n.apart, `left alone, with another client in ${p.name}`), p.trouble()].filter(Boolean).join(', ');

@@ -6,7 +6,7 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { logActivity } from '../records.js';
 import { requireAdmin } from '../lib/record-lookup.js';
-import { layoutSchema, type Layout, type LayoutField } from '../lib/asset-fields.js';
+import { layoutSchema, parseDateValue, type Layout, type LayoutField } from '../lib/asset-fields.js';
 import { encryptSecret } from '../slices/crypto.js';
 
 export interface LayoutRow {
@@ -81,6 +81,15 @@ export function encryptNewSecrets(db: DB, fields: LayoutField[], before: LayoutF
   }
 }
 
+/** A field that counts as an expiration from now on, or no longer, or is gone: Expirations follow at once. */
+function followExpiry(db: DB, layoutId: string, fields: LayoutField[], before: LayoutField[]): void {
+  const counts = (list: LayoutField[], id: string) => list.some((f) => f.id === id && f.expiry);
+  for (const id of new Set([...fields, ...before].map((f) => f.id))) {
+    if (counts(fields, id) === counts(before, id)) continue;
+    for (const r of all<{ id: string; value: string }>(db, "SELECT f.id, f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.layout_id = ? AND f.field_id = ? AND f.value <> ''", layoutId, id)) run(db, 'UPDATE asset_fields SET expiry_date = ? WHERE id = ?', counts(fields, id) ? parseDateValue(r.value) : null, r.id);
+  }
+}
+
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const list = () => {
     const rows = all<LayoutRow>(db, `SELECT ${COLS} FROM asset_layouts ORDER BY name COLLATE NOCASE`);
@@ -124,6 +133,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       encryptNewSecrets(db, body.fields, before);
       db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ?, category = COALESCE(?, category), singular = COALESCE(?, singular) WHERE id = ?')
         .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), body.category ?? null, body.singular ?? null, id);
+      followExpiry(db, id, body.fields, before);
       logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name });
     });
     return layoutJson(getLayout(db, id));

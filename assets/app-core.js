@@ -42,7 +42,8 @@
   App.signedIn = function () {
     try { var ok = sessionStorage.getItem(SESSION) === '1'; return ok || !!App._mem; } catch (e) { return !!App._mem; }
   };
-  App.setSignedIn = function (v) { App._mem = v; if (!v) App.dropCards(); try { v ? sessionStorage.setItem(SESSION, '1') : sessionStorage.removeItem(SESSION); } catch (e) {} };
+  App.session = 0; /* counts sign-outs: what one person started does not show up for the next */
+  App.setSignedIn = function (v) { App._mem = v; if (!v) { App.session++; App.dropCards(); } try { v ? sessionStorage.setItem(SESSION, '1') : sessionStorage.removeItem(SESSION); } catch (e) {} };
 
   /* ---------- helpers ---------- */
   var esc = App.esc = function (s) {
@@ -292,10 +293,12 @@
   /* ---------- cards: work that goes on for a while, and how it ended ---------- */
   /* One card per `id`; the next call with the same id changes it in place.
      o: { state: 'busy' | 'ok' | 'warn' | 'bad', logo, title, lines: [text], steps: { done, of }, actions: [[label, function]], stay }.
-     A busy or failed card stays. The others leave after a while, but not under the pointer or with the focus in them. */
-  var cards = null;
+     A busy or failed card stays. The others leave after a while, but not under the pointer or with the focus in them.
+     A busy card that was dismissed comes back only with the result, or when the same work begins anew (`begin`). */
+  var cards = null, dismissed = {};
   function clock(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
   App.card = function (id, o) {
+    if (o.state !== 'busy' || o.begin) delete dismissed[id]; else if (dismissed[id]) return;
     if (!cards) { cards = document.createElement('section'); cards.id = 'cards'; cards.className = 'cards'; cards.setAttribute('aria-label', 'Notifications'); document.body.appendChild(cards); }
     var el = [].filter.call(cards.children, function (x) { return x.cardId === id; })[0], had = el && el.contains(document.activeElement), steps = '';
     if (!el) { el = document.createElement('div'); el.cardId = id; el.since = Date.now(); cards.appendChild(el); }
@@ -308,8 +311,8 @@
       (o.state === 'busy' ? '<time class="toastcard__time" aria-hidden="true">' + clock(Date.now() - el.since) + '</time>' : '') +
       '<button type="button" class="toastcard__x" aria-label="Dismiss" title="Dismiss">' + icon('x', 'icon--sm') + '</button>' + (steps ? '<span class="toastcard__steps" aria-hidden="true">' + steps + '</span>' : '');
     var leave = el.leave = function () { clearInterval(el.timer); el.remove(); App.placeToast(); };
-    el.querySelector('.toastcard__x').onclick = leave;
-    [].forEach.call(el.querySelectorAll('.toastcard__acts .btn'), function (b, i) { b.onclick = function () { leave(); o.actions[i][1](); }; });
+    el.querySelector('.toastcard__x').onclick = function () { if (o.state === 'busy') dismissed[id] = 1; leave(); };
+    [].forEach.call(el.querySelectorAll('.toastcard__acts .btn'), function (b, i) { b.onclick = function () { if (App.modalDirty()) return App.leaveModal(); /* asks first; the card waits */ leave(); o.actions[i][1](); }; });
     if (had) el.querySelector('.toastcard__x').focus();
     if (o.state === 'busy') el.timer = setInterval(function () { el.querySelector('.toastcard__time').textContent = clock(Date.now() - el.since); }, 1000);
     else if (o.state !== 'bad' && !o.stay) { var left = o.state === 'ok' && !(o.actions || []).length ? 7 : 14; el.timer = setInterval(function () { if (!document.hidden && !el.matches(':hover, :focus-within') && --left <= 0) leave(); }, 1000); }
@@ -317,7 +320,7 @@
     for (var old; cards.getBoundingClientRect().top < 60 && (old = [].filter.call(cards.children, function (x) { return x !== el && x.state !== 'busy'; })[0]);) old.leave();
     App.placeToast();
   };
-  App.dropCards = function () { if (cards) { [].forEach.call(cards.children, function (x) { clearInterval(x.timer); }); cards.innerHTML = ''; } };
+  App.dropCards = function () { dismissed = {}; if (cards) { [].forEach.call(cards.children, function (x) { clearInterval(x.timer); }); cards.innerHTML = ''; } };
   /* A newer Atlas is there: offered at once, and loaded with the next page when nothing is open or half done. */
   App.updated = function () { App.toast('Atlas was updated', { undo: function () { location.reload(); }, label: 'Reload' }); };
   App.loadUpdate = function () { if (!Api.outdated || Api.active || App.unsaved && App.unsaved() || document.getElementById('modal-root').firstChild || !App.signedIn()) return false; location.reload(); return true; };
