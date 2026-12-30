@@ -53,12 +53,12 @@
     shell.toggleAttribute('data-talk', !!turns.length); shell.querySelector('#ai-form [type=submit]').disabled = busy;
     var l = el('aide-log'), q = l.querySelectorAll('.chat__turn--user'); if (q.length) l.scrollTop += (q[q.length - 1].getBoundingClientRect().top - l.getBoundingClientRect().top) / (parseFloat(getComputedStyle(D.body).zoom) || 1) - 12;
   }
-  /* What the page around it has to know: how much room is left, and what the button in the header says. */
+  /* What the page around it has to know: whether the bar covers its end, and what the button in the header says. */
   function place() {
     var on = !!shell && !shell.hidden, m = on ? dock.mode() : ''; if (on) D.documentElement.setAttribute('data-aide', m); else D.documentElement.removeAttribute('data-aide');
     if (shell) shell.toggleAttribute('data-short', short);
     var b = D.querySelector('.header [data-act="aide"]'); if (b) b.setAttribute('aria-pressed', String(on));
-    if (m !== was) { was = m; window.dispatchEvent(new Event('resize')); A.placeToast(); }
+    if (m !== was) { was = m; A.placeToast(); }
   }
   function sync() {
     var may = A.remote && A.signedIn() && A.db.assistant && !!D.querySelector('#app > .header'), show = !!(may && saved.open), hid = !shell || shell.hidden;
