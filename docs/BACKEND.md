@@ -277,11 +277,28 @@ expiry field, so alerts and Expirations know it too; `followExpiry` brings dates
 NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
 several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.
 
+### Meraki
+
+`adapters/meraki.ts` turns devices into assets, `meraki-config.ts` writes what is set up as text on them, `meraki-networks.ts` reads the subnets (next
+section), and `meraki-api.ts` asks the questions. It only reads.
+
+- **Setup**: the API key of an administrator who may read the whole organization. What such a key may not see is named in the note of the run. A key
+  for Canada, China, India or FedRAMP needs its own `config.baseUrl` (`api.meraki.ca`, `.cn`, `.in`, `api.gov-meraki.com`), and its host in `ATLAS_PROXY_HOSTS`.
+- **Pace**: Meraki answers ten questions a second per organization, shared by all tools. Atlas asks five (`PACE`), and no details about devices that belong to no client.
+- **On the devices**: end of sale and end of support (both under Expirations), internet connections and public addresses, SIM cards, warm spare, port forwarding,
+  NAT, inbound rules, reachable services, VPN, Wi-Fi networks, switch ports and stacks, firmware window.
+- **Own records**: licenses (co-termination, per device or subscription), and the organization in *Cloud Accounts* with its administrators and unused devices.
+- **No answer changes nothing** (`tell(…, null)`); an answer that there is none does. A 400 means that a site does not have this, and counts as no answer.
+- **Secrets** come along in the answers (Wi-Fi passwords also masked, VPN secrets, license keys). `meraki-config.ts` reads named fields only.
+- **Redirects**: Meraki may send clients to another of its hosts and expects the key there. `proxy.ts` allows that between Meraki's own hosts over https only.
+
 ### Networks from a connection (Meraki)
 
 `network-sync.ts` turns subnets into networks, VLANs and addresses, `adapters/meraki-networks.ts` reads them: the VLANs of each security appliance, the
 single LAN of a site without VLANs, and static routes of /16 and smaller. It is the sync `networks` of the connection.
 
+- **Passthrough**: such an appliance has no subnets. They come from the routing interfaces of the switches, the DHCP servers the switches saw in the last 31
+  days, and the subnets entered for the VPN. Nothing without a mask is taken. When one of these places does not answer, networks that are there stay as they are.
 - **Rules** as for assets: a network of the same client with the same range is used, empty fields are filled, what somebody typed stays. `network_links`
   remembers what the sync wrote; a link whose record is gone keeps it from coming back.
 - **Gone**: the network gets the status "Deprecated". VLANs and addresses the sync made and nobody touched are removed.
