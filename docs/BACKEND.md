@@ -246,7 +246,7 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
 
 ### NinjaOne assets
 
-`adapters/ninjaone.ts` reads organizations, `devices-detailed`, locations and antivirus status;
+`adapters/ninjaone.ts` reads organizations, `devices-detailed`, locations, roles, policies, users (only when a device has an owner), Windows services and antivirus status;
 `adapters/ninjaone-devices.ts` turns a device into labelled facts; `asset-sync.ts`, which knows nothing about NinjaOne,
 writes them (`060_asset_sync.sql`). Another provider only needs its own list of facts.
 
@@ -265,6 +265,15 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   Atlas is not imported again unless its organization is mapped anew. An empty device list fails the run.
 - **Custom fields**: only the names in `config.customFields`, never encrypted ones, because every Atlas user sees assets.
   Device notes are left out for the same reason.
+- **Names by id**: role, policy (`policyId`, else `rolePolicyId`) and owner (`assignedOwnerUid`) are looked up in `/v2/roles`, `/v2/policies` and `/v2/users`.
+- **Virtual hosts and machines** (`VMHost`, `VMGuest`) have fields of their own names (`vendor`, `serviceTag`, `cpuCores` ...), which fill the same labels. Equipment written down
+  by hand (`UNMANAGED_DEVICE`) gets the layout its role name suggests, else *Special Role Devices*.
+- **Servers** (`adapters/ninjaone-servers.ts`): *Server roles* and *Service accounts* are read off `/v2/queries/windows-services`, for servers of mapped organizations only. A role is a known
+  service that is there only when somebody installed it. The list of services is not kept. A server that sent no list keeps what it has; no accounts at all reads "None".
+- **Software** is asked for with `df=organization in (…)`, without system components, and only name, version, publisher and install date are kept.
+- **Contacts** (`adapters/ninjaone-contacts.ts`, sync `contacts`, on with `config.contacts`): `/v2/contacts` become People, `contact:<id>` in `asset_links`. One with the same email address is
+  filled in; the name alone never matches (`nameless`), and neither does an address that two contacts share. The device sync leaves them alone, and the other way round.
+- **Paging**: NinjaOne does not say how many rows it gives at most, so lists and reports are read until a page is empty.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
 
 ### Warranties
@@ -274,8 +283,8 @@ the serial number and the model. Virtual machines are left out. `POST /api/warra
 fields when it lacks them: the end only for administrators, the rest for everybody once it is there. Only fields of the type date count. The end is made an
 expiry field, so alerts and Expirations know it too; `followExpiry` brings dates that were there before along. Read-only copies answer 409, as elsewhere.
 
-NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
-several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.
+NinjaOne sends the warranty of a device, and the date it was shipped, only with `?expand=warranty`, which its API description does not mention. When it refuses that, the devices
+come without it and the dates stay. The dates themselves exist there only while its app "Warranty Tracking" is on.
 
 ### Networks from a connection (Meraki)
 
@@ -319,6 +328,12 @@ organization documents are assets of a layout made per template. It is the sync 
   drops one, the record says so, and its text does not overwrite the one here.
 - **Not synced**: uploaded files in the knowledge base (counted), checklists, attachments and fields that point to other things in NinjaOne. Identifier, time, date-and-time, money and health fields only come in.
 
+### Relationships from NinjaOne (migration 143)
+
+`relation-sync.ts`, sync `relations`, runs after the documentation (`config.docs`). `GET /v2/related-items` gives everything in one answer. A pair becomes a relation when both ends came from this
+connection and are in Atlas: devices, locations, contacts, documents, articles. `relation_links` remembers each pair and whether the sync made it: only those go away when they are gone there, one a
+person made stays, and one deleted in Atlas does not come back. An empty or refused answer changes nothing. `SECURE` and attachments are skipped, `value` is never read.
+
 ### Custom fields and passwords (NinjaOne)
 
 `field-sync.ts` syncs the fields named in `config.customFields` in the direction of `config.fields`, with the same merge and the same
@@ -350,7 +365,7 @@ decisions as documents (`doc_links.kind = 'fields'`). It runs after the devices.
 - A change in Atlas goes out within a minute. A value a script wrote there comes back with the next run, and the old one goes to the history. With a
   Bitwarden connection that works both ways the new one goes there too; with one that works one way, Bitwarden stays right and NinjaOne is corrected.
 - Changed on both sides, or empty on one: `clash`, and a person decides. A blank is never passed on by itself.
-- Before every read and write NinjaOne is asked which organization the device or location is in now. If that belongs to another client, nothing goes
+- Before every read and write NinjaOne is asked which organization the device or location is in now (locations come as one list, read once per run). If that belongs to another client, nothing goes
   either way and the field says why: a password never follows a device to another client.
 - The field has to be a secret one still: made anew as plain text it gets nothing.
 - `provider_fields` remembers which fields scripts may read and whether they reach devices, so a script can be filled in without asking NinjaOne.
