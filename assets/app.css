@@ -66,7 +66,9 @@
   --t-med: 240ms;
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
-html { zoom: var(--ui); scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; }
+/* On body, not on html: what browser extensions add to html (link hints of Vimium) would be scaled a second time. */
+body { zoom: var(--ui); }
 * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 input, textarea, [contenteditable] { caret-color: var(--accent-ink); }
@@ -640,7 +642,7 @@ a.photo-tile:hover { border-color: var(--accent); text-decoration: none; color: 
 .api-docs { display: grid; gap: 12px; max-width: 980px; } .api-docs pre { overflow: auto; margin: 10px 0; padding: 12px; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; } .api-docs details { padding: 6px 0; border-top: 1px solid var(--border); } .api-docs summary { cursor: pointer; }
 .api-m { display: inline-block; min-width: 58px; padding: 1px 6px; border-radius: 4px; background: var(--surface-2); font-size: 12px; font-weight: 700; text-align: center; } .api-m--get { color: var(--ok); } .api-m--post { color: #3b82f6; } .api-m--put { color: var(--warn); } .api-m--delete { color: var(--danger); }
 @media print {
-  html { zoom: 1; }
+  body { zoom: 1; }
   .no-print { display: none !important; } .page, .shell__main { padding: 0 !important; } .handoff { padding: 0; border: 0; } .handoff__item, .qr-label { break-inside: avoid; } .handoff__part > h2, .handoff h3 { break-after: avoid; } .qr-label { border: 0; } .qr-sheet { gap: 0; }
   :root, [data-theme] { --text: #000; --text-muted: #444; --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --border: #bbb; }
   .header, .mobile-nav, .sidebar, .side-open, .pane-toggle, .record__aside, .toast, #modal-root, .btn, .btn-group, .toolbar, .bulkbar, .tabs, [aria-label="Breadcrumb"] { display: none !important; }

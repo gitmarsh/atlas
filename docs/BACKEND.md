@@ -528,7 +528,7 @@ Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) an
 
 ## Size of the interface
 
-`--ui` at the top of `assets/app.css` scales everything (1.2). Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
+`--ui` at the top of `assets/app.css` scales everything (1.2), as zoom on `body`: on `html` it would also move what browser extensions add there. Heights that follow the window use `--vh` instead of `vh`. Printing is not scaled.
 
 ## Working comfortably (migration 131)
 

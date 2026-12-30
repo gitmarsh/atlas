@@ -106,7 +106,7 @@
     if (!open) return;
     m.hidden = false; btn.setAttribute('aria-expanded', 'true');
     /* In a table that scrolls the menu would be cut off, so it floats above the page. */
-    if (btn.closest('.table-wrap')) { var at = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1, h = m.offsetHeight * z, up = at.bottom + h > innerHeight; m.style.cssText = 'position:fixed;left:auto;right:' + (document.documentElement.clientWidth - at.right) / z + 'px;top:' + (up ? Math.max(8, at.top - h - 6) : at.bottom + 6) / z + 'px'; }
+    if (btn.closest('.table-wrap')) { var at = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1, h = m.offsetHeight * z, up = at.bottom + h > innerHeight; m.style.cssText = 'position:fixed;left:auto;right:' + (document.documentElement.clientWidth - at.right) / z + 'px;top:' + (up ? Math.max(8, at.top - h - 6) : at.bottom + 6) / z + 'px'; }
     var f = m.querySelector('[data-act="menu-filter"]'); if (f) { f.value = ''; narrow(f); f.focus(); }
   }
   /* Only what matches stays in a long menu; Enter takes the first, the arrows go through them. */
