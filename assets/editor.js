@@ -18,15 +18,17 @@
   A.toEdit = function (html) { return window.cleanHtml(html, { frames: frames(), edit: true }).replace(/ loading="lazy"/g, ''); };
   A.fromEdit = function (html) { return window.cleanHtml(html, { frames: frames(), save: true }).replace(/ loading="lazy"/g, ''); };
 
-  /* The toolbar and the area to write in. `label` names the area, `attrs` go on the box. */
-  A.editorBox = function (html, label, attrs) {
+  /* The toolbar and the area to write in. `label` names the area, `attrs` go on the box. With `page`, the area is only
+     a place for the editor of a whole page, page-editor.js, which has a few more tools. */
+  var MORE = '<span class="ed__gap"></span><select data-ed="align" aria-label="Alignment"><option value="">Left</option><option value="center">Centered</option><option value="right">Right</option></select><button type="button" data-ed="highlight" title="Highlight" aria-label="Highlight"><mark>A</mark></button><button type="button" data-ed="code" title="Code in the text" aria-label="Code in the text">' + svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>') + '</button>';
+  A.editorBox = function (html, label, attrs, page) {
     return '<div class="ed' + attrs + '><div class="ed__bar" role="toolbar" aria-label="Formatting">' +
       '<select data-ed="block" aria-label="Style"><option value="p">Text</option><option value="h2">Heading</option><option value="h3">Subheading</option><option value="h4">Small heading</option><option value="blockquote">Quote</option><option value="pre">Code</option></select>' +
-      TOOLS.map(function (t) { return t === '|' ? '<span class="ed__gap"></span>' : '<button type="button" data-ed="' + t[0] + '" title="' + t[2] + '" aria-label="' + t[2].replace(/ \(.*/, '') + '">' + t[1] + '</button>'; }).join('') +
+      TOOLS.map(function (t) { return t === '|' ? '<span class="ed__gap"></span>' : '<button type="button" data-ed="' + t[0] + '" title="' + t[2] + '" aria-label="' + t[2].replace(/ \(.*/, '') + '">' + t[1] + '</button>'; }).join('') + (page ? MORE : '') +
       '<span class="ed__table" hidden>' + TABLE.map(function (t) { return '<button type="button" data-ed="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</span>' +
       '<span class="ed__table ed__picture" hidden>' + PICTURE.map(function (t) { return '<button type="button" data-ed="width" data-width="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '<button type="button" data-ed="alt">Describe</button></span></div>' +
       '<div class="ed__link" hidden><input type="text" class="input" aria-label="Address of the link" placeholder="https://"><button type="button" class="btn" data-link="on">Set link</button><button type="button" class="btn" data-link="off">Remove</button><button type="button" class="btn btn--ghost" data-link="no">Cancel</button></div>' +
-      '<div class="ed__area rich" contenteditable="true" role="textbox" aria-multiline="true" ' + label + '>' + html + '</div></div>';
+      (page ? '<div class="ed__place"></div></div>' : '<div class="ed__area rich" contenteditable="true" role="textbox" aria-multiline="true" ' + label + '>' + html + '</div></div>');
   };
   /* `original` is formatted when `isHtml`, else plain text. */
   A.editorField = function (label, name, original, isHtml, tall) {
@@ -92,6 +94,7 @@
     changed(b); state(b);
   }
   function run(b, act, el) {
+    if (b.page) return b.page.run(act, el);
     if (act === 'block') return cmd(b, 'formatBlock', '<' + el.value + '>');
     if (act === 'link') {
       var s = getSelection(), a = s.anchorNode && s.anchorNode.parentNode.closest('a'), range = s.rangeCount ? s.getRangeAt(0).cloneRange() : null, bar = b.querySelector('.ed__link'), field = bar.querySelector('input');
@@ -156,6 +159,7 @@
   }
 
   function state(b) {
+    if (b.page) return b.page.state();
     ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'].forEach(function (c) { var on = false; try { on = document.queryCommandState(c); } catch (e) {} b.querySelector('[data-ed=' + c + ']').setAttribute('aria-pressed', on); });
     var block = String(document.queryCommandValue('formatBlock') || 'p').toLowerCase(), sel = b.querySelector('select'); sel.value = block; if (!sel.value) sel.value = 'p';
     if (/^h\d$/.test(block)) b.querySelector('[data-ed=bold]').setAttribute('aria-pressed', false); /* a heading is always bold */
@@ -167,7 +171,7 @@
   document.addEventListener('keydown', function (e) { var bar = e.target.closest && e.target.closest('.ed__link'); if (!bar || (e.key !== 'Enter' && e.key !== 'Escape')) return; e.preventDefault(); e.stopPropagation(); bar.apply(e.key === 'Enter' ? bar.querySelector('input').value : null); }, true);
   document.addEventListener('mousedown', function (e) { if (e.target.closest && e.target.closest('button[data-ed]')) e.preventDefault(); }); /* keeps the selection */
   document.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('button[data-ed]'), b = box(t); if (b) { run(b, t.getAttribute('data-ed'), t); state(b); } });
-  document.addEventListener('change', function (e) { if (e.target.getAttribute && e.target.getAttribute('data-ed') === 'block') run(box(e.target), 'block', e.target); });
+  document.addEventListener('change', function (e) { var act = e.target.nodeName === 'SELECT' && e.target.getAttribute('data-ed'); if (act) run(box(e.target), act, e.target); });
   document.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('ed__area')) changed(box(e.target)); });
   document.addEventListener('selectionchange', function () { var n = getSelection().anchorNode, b = n && box(n.nodeType === 1 ? n : n.parentNode); if (b) state(b); });
   document.addEventListener('focusin', function (e) { if (e.target.classList && e.target.classList.contains('ed__area')) { document.execCommand('defaultParagraphSeparator', false, 'p'); document.execCommand('styleWithCSS', false, false); } });

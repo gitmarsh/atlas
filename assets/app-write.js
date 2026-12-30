@@ -13,20 +13,8 @@
   function copyOf(a) { return !!a.synced && a.synced.mode === 'in'; }
 
   /* ================= the text as a list of parts ================= */
-  function part(n) { return n.nodeType === 1 ? n.outerHTML : n.nodeValue; }
-  function parts(html) { var t = D.createElement('template'); t.innerHTML = A.toEdit(html); return [].map.call(t.content.childNodes, part); }
-  function area() { return w.box.querySelector('.ed__area'); }
-  function mine() { return parts(A.editorHtml(w.box)); }
-  /* Only what differs is replaced, so the cursor stays where it is. */
-  function put(next) {
-    var a = area(), now = mine(), nodes = a.childNodes;
-    if (nodes.length !== now.length) { a.innerHTML = next.join('') || '<p><br></p>'; return; }
-    window.Merge.changes(now, next).reverse().forEach(function (c) {
-      var t = D.createElement('template'); t.innerHTML = c.by.join('');
-      var before = nodes[c.to] || null; for (var i = c.to - 1; i >= c.from; i--) nodes[i].remove();
-      a.insertBefore(t.content, before);
-    });
-  }
+  function parts(html) { return A.pageText.parts(html); }
+  function mine() { return w.page.parts(); }
 
   /* ================= beginning and ending ================= */
   function start(id, at) {
@@ -34,27 +22,21 @@
     if (w && w.id === id) return;
     if (w) { end().then(function (ok) { if (ok) start(id, at); else A.toast('“' + w.title.value + '” is not saved yet. Atlas keeps trying', true); }); return; }
     var el = D.createElement('div'); el.className = 'write';
-    el.innerHTML = '<div class="write__ask" hidden></div>' + A.editorBox(A.toEdit(a.html) || '<p><br></p>', 'aria-label="Text of the article"', ' ed--page"');
+    el.innerHTML = '<div class="write__ask" hidden></div>' + A.editorBox('', '', ' ed--page"', true);
     var title = D.createElement('textarea'); title.className = 'write__title'; title.id = 'write-title'; title.rows = 1; title.maxLength = 300; title.value = a.name; title.setAttribute('aria-label', 'Title'); title.placeholder = 'Title';
     w = { id: id, el: el, box: el.querySelector('.ed'), title: title, base: parts(a.html), name: a.name, rev: a.rev || 0, dirty: false, saving: null, timer: 0, since: 0, state: '', others: [], clash: null };
-    w.box.onedit = edited; w.box.upload = upload;
+    w.page = A.pageEditor(w.box, el.querySelector('.ed__place'), a.html, { label: 'Text of the article', change: edited, upload: upload });
     title.addEventListener('input', function () { grow(); edited(); });
-    title.addEventListener('keydown', function (e) { if (e.key === 'Enter' || (e.key === 'ArrowDown' && title.selectionStart === title.value.length)) { e.preventDefault(); area().focus(); } });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter' || (e.key === 'ArrowDown' && title.selectionStart === title.value.length)) { e.preventDefault(); w.page.focus(); } });
     A.render(); look();
-    if (at) caret(at); else area().focus({ preventScroll: true });
+    if (at) { var to = w.page.caret(at.n); window.scrollBy(0, (to.top + to.bottom) / 2 - at.y); } else w.page.focus(); /* the text stays under the pointer */
   }
-  /* Where a click into the finished text is: the way to it through the elements, which are the same in the editor. */
+  /* Where a click into the finished text is: behind how many letters, which are the same in the editor. */
   function spot(root, x, y) {
     var r = D.caretRangeFromPoint ? D.caretRangeFromPoint(x, y) : null, p = !r && D.caretPositionFromPoint ? D.caretPositionFromPoint(x, y) : null;
-    var n = r ? r.startContainer : p && p.offsetNode, way = []; if (!n || !root.contains(n)) return null;
-    var off = r ? r.startOffset : p.offset; for (; n !== root; n = n.parentNode) way.unshift([].indexOf.call(n.parentNode.childNodes, n));
-    return { way: way, off: off, y: y };
-  }
-  function caret(at) {
-    var n = area(); n.focus({ preventScroll: true });
-    for (var i = 0; i < at.way.length; i++) { n = n.childNodes[at.way[i]]; if (!n) return; }
-    var r = D.createRange(), s = getSelection(); r.setStart(n, Math.min(at.off, n.nodeType === 3 ? n.length : n.childNodes.length)); s.removeAllRanges(); s.addRange(r);
-    var here = r.getBoundingClientRect(); if (here.height) window.scrollBy(0, here.top + here.height / 2 - at.y); /* the text stays under the pointer */
+    var n = r ? r.startContainer : p && p.offsetNode; if (!n || !root.contains(n)) return null;
+    var all = D.createRange(); all.setStart(root, 0); all.setEnd(n, r ? r.startOffset : p.offset);
+    return { n: all.toString().replace(/\s/g, '').length, y: y };
   }
   /* Saves what is left and closes the editor. False when that did not work: then it stays, and goes on trying. */
   function end() {
@@ -66,7 +48,7 @@
       drop(); return true;
     });
   }
-  function drop() { if (w) clearTimeout(w.timer); w = null; }
+  function drop() { if (w) { clearTimeout(w.timer); w.page.destroy(); } w = null; }
 
   /* ================= saving ================= */
   function edited() { if (!w) return; if (!w.dirty) w.since = Date.now(); w.dirty = true; soon(); say(); outline(); }
@@ -76,10 +58,10 @@
     clearTimeout(me.timer);
     if (me.saving) return me.saving.then(function () { return now && w === me && me.dirty ? save(now) : undefined; });
     if (!me.dirty || me.clash) return Promise.resolve();
-    var html = A.editorHtml(me.box), name = me.title.value.trim() || me.name;
+    var html = me.page.html(), name = me.title.value.trim() || me.name;
     me.dirty = false; me.failed = ''; me.saving = Api.put(url(me.id), { name: name, html: html, rev: me.rev, auto: true }).then(function (r) {
       A.apiC.keepArticle(r); if (w !== me) return;
-      if (r.html !== html) settlePictures(r.html);
+      if (r.html !== html) me.page.settlePictures(r.html);
       me.rev = r.rev; me.base = parts(r.html); me.name = r.name;
     }, function (e) {
       if (w !== me) return;
@@ -95,12 +77,6 @@
     });
     say();
     return me.saving;
-  }
-  /* The server keeps pasted pictures as files; the text here then points to those, too. */
-  function settlePictures(html) {
-    var t = D.createElement('template'); t.innerHTML = A.toEdit(html);
-    var theirs = t.content.querySelectorAll('img'), here = area().querySelectorAll('img');
-    if (theirs.length === here.length) [].forEach.call(here, function (i, n) { if (/^data:/.test(i.getAttribute('src'))) i.src = theirs[n].getAttribute('src'); });
   }
   function upload(blob, name) {
     var id = w.id;
@@ -132,7 +108,7 @@
     }).catch(function () {});
   }
   function take(r, theirs, text) {
-    put(text); outline(); w.clash = null; w.rev = r.rev; w.base = theirs; w.name = r.name; A.apiC.keepArticle(r);
+    w.page.put(text); outline(); w.clash = null; w.rev = r.rev; w.base = theirs; w.name = r.name; A.apiC.keepArticle(r);
     w.dirty = mine().join('') !== theirs.join('') || w.title.value.trim() !== r.name; w.since = Date.now();
     ask(); if (w.dirty) soon(); say();
   }
@@ -149,7 +125,7 @@
     var c = w && w.clash; if (!c) return;
     if (how === 'theirs') {
       /* Mine goes into the history first: saved over theirs, then theirs again. */
-      var html = A.editorHtml(w.box), me = w, id = w.id;
+      var html = w.page.html(), me = w, id = w.id;
       Api.try(Api.put(url(id), { html: html, rev: c.r.rev }).then(function (r) { return Api.put(url(id), { html: c.r.html, name: c.r.name, rev: r.rev }); }), 'Your version is under History').then(function (r) { if (!r || w !== me) return; w.title.value = r.name; grow(); take(r, parts(r.html), parts(r.html)); });
       return;
     }
@@ -191,8 +167,7 @@
   A.beforeRender = function () {
     if (before0) before0.apply(this, arguments);
     had = null; if (!w || !w.el.isConnected) return;
-    var s = getSelection(), t = w.title; had = { title: D.activeElement === t ? [t.selectionStart, t.selectionEnd] : null, range: s.rangeCount && area().contains(s.anchorNode) && D.activeElement === area() ? s.getRangeAt(0).cloneRange() : null };
-    if (had.range) had.range = { a: had.range.startContainer, b: had.range.startOffset, c: had.range.endContainer, d: had.range.endOffset };
+    var t = w.title; had = { title: D.activeElement === t ? [t.selectionStart, t.selectionEnd] : null, text: w.page.view.hasFocus() };
   };
   A.afterRender = function () {
     if (after0) after0.apply(this, arguments);
@@ -202,7 +177,7 @@
     slot.replaceWith(w.el); D.getElementById('write-name').replaceWith(w.title); grow(); say(); outline();
     if (!had) return;
     if (had.title) { w.title.focus({ preventScroll: true }); w.title.setSelectionRange(had.title[0], had.title[1]); }
-    if (had.range) { area().focus({ preventScroll: true }); var r = D.createRange(); r.setStart(had.range.a, had.range.b); r.setEnd(had.range.c, had.range.d); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    if (had.text) w.page.focus();
   };
   var unsaved0 = A.unsaved; A.unsaved = function () { return !!w && (w.dirty || !!w.saving) || !!(unsaved0 && unsaved0()); };
   window.addEventListener('pagehide', function () { if (w) fetch(url(w.id, '/editing'), { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tab: TAB, done: true }) }).catch(function () {}); });
