@@ -55,7 +55,7 @@
     return hit.map(function (x) { return '<details class="card help"' + (t ? ' open' : '') + '><summary>' + x[0] + '</summary><p>' + x[1] + '</p></details>'; }).join('') || '<div class="card"><div class="empty"><p>Nothing about “' + esc(q.trim()) + '”. Try another word.</p></div></div>';
   }
   V.help = function () {
-    return { nav: '', title: 'Help', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('book') + '</span><h1>Help</h1></div><div class="btn-group">' + H.btn('Keyboard shortcuts', 'shortcuts', '', 'keyboard') + '</div></div>' +
+    return { nav: '', title: 'Help', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><span class="icon-tile">' + icon('c:knowledge-base') + '</span><h1>Help</h1></div><div class="btn-group">' + H.btn('Keyboard shortcuts', 'shortcuts', '', 'keyboard') + '</div></div>' +
       '<label class="toolbar__search measure" style="margin-bottom:16px">' + icon('search', 'icon--sm') + '<span class="sr-only">Search the help</span><input type="search" id="help-q" data-act="help-q" placeholder="What do you want to do?" value="' + esc(q) + '"></label><div class="measure" id="help-list">' + list() + '</div></div>' };
   };
   var input0 = A.extraInput;

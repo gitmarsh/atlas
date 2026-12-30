@@ -208,13 +208,13 @@
     var o = { type: type, id: id, rec: r, name: r.name, company: c, companyName: c && type !== 'company' ? c.name : '' };
     if (type === 'company') { o.icon = 'store'; o.href = '#/c/' + id; }
     else if (type === 'asset') { var l = App.layout(r.layout); o.icon = l ? l.icon : 'circle'; o.href = '#/a/' + id; o.kind = l ? l.name : 'Asset'; }
-    else if (type === 'password') { o.icon = 'key'; o.href = '#/passwords/' + id; }
-    else if (type === 'article') { o.icon = 'book'; o.href = '#/kba/' + id; }
-    else if (type === 'process') { o.icon = 'check'; o.href = '#/processes/' + id; }
-    else if (type === 'website') { o.icon = 'globe'; o.href = '#/websites/' + id; }
-    else if (type === 'network') { o.icon = 'network'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
-    else if (type === 'rack') { o.icon = 'rack'; o.href = '#/racks/' + id; }
-    else if (type === 'script') { o.icon = 'code'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
+    else if (type === 'password') { o.icon = 'c:passwords'; o.href = '#/passwords/' + id; }
+    else if (type === 'article') { o.icon = 'c:knowledge-base'; o.href = '#/kba/' + id; }
+    else if (type === 'process') { o.icon = 'c:processes'; o.href = '#/processes/' + id; }
+    else if (type === 'website') { o.icon = 'c:websites'; o.href = '#/websites/' + id; }
+    else if (type === 'network') { o.icon = 'c:networks'; o.href = '#/networks/' + id; o.name = r.name || r.cidr; o.kind = r.cidr; }
+    else if (type === 'rack') { o.icon = 'c:racks'; o.href = '#/racks/' + id; }
+    else if (type === 'script') { o.icon = 'c:scripts'; o.href = '#/scripts/' + id; if (!c) o.companyName = 'Script library'; }
     else if (type === 'ai') { o.icon = App.aiIcon(r); o.kind = App.aiKind(r); o.href = '#/ai/' + id; if (!c) o.companyName = 'AI library'; }
     return o;
   };
@@ -545,7 +545,7 @@
   App.selected = function (tableId) { var st = App.tstate(tableId); return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }); };
 
   /* ---------- search ---------- */
-  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'circle'], ['password', 'Passwords', 'key'], ['article', 'Articles', 'book'], ['process', 'Processes', 'check'], ['website', 'Websites', 'globe'], ['network', 'Networks', 'network'], ['rack', 'Racks', 'rack'], ['script', 'Scripts', 'code'], ['ai', 'AI library', 'sparkle']];
+  App.SCOPES = [['', 'All', 'grid'], ['company', 'Clients', 'store'], ['asset', 'Assets', 'c:asset-layouts'], ['password', 'Passwords', 'c:passwords'], ['article', 'Articles', 'c:knowledge-base'], ['process', 'Processes', 'c:processes'], ['website', 'Websites', 'c:websites'], ['network', 'Networks', 'c:networks'], ['rack', 'Racks', 'c:racks'], ['script', 'Scripts', 'c:scripts'], ['ai', 'AI library', 'c:ai']];
   /* Finds a text in the names first, then in everything a record says: fields, notes, addresses, serial numbers. What
      was found inside a record is shown with it (`found`). Secret fields and passwords are never searched. */
   var plain = {}; /* the words of an article, kept until it changes */
