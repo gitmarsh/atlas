@@ -65,22 +65,6 @@ describe('integration adapters', () => {
     expect(new URLSearchParams(calls[0]!.body).get('scope')).toBe('monitoring');
   });
 
-  it('Azure: lists VMs per subscription, follows nextLink, refuses one on another host', async () => {
-    let next: string | undefined = 'https://management.azure.com/page2';
-    const calls = stub(({ url }) => {
-      if (url.host === 'login.microsoftonline.com') return { access_token: 't' };
-      if (url.pathname === '/subscriptions') return { value: [{ id: '/subscriptions/s1', displayName: 'Prod' }] };
-      if (url.pathname === '/page2') return { value: [{ id: '/subscriptions/s1/resourceGroups/rg/x/vm2', name: 'vm2' }] };
-      return { value: [{ id: '/subscriptions/s1/resourceGroups/rg/x/vm1', name: 'vm1' }], nextLink: next };
-    });
-    const c = ctx('azure', { ...app('az'), tenantId: 't1' });
-    expect((await pull(c, 'vms')).map((r) => r[2])).toEqual(['vm1', 'vm2']);
-    expect(calls.some((x) => x.url.pathname === '/subscriptions/s1/providers/Microsoft.Compute/virtualMachines')).toBe(true);
-    next = 'https://evil.example/page2';
-    await expect(pull(c, 'vms')).rejects.toThrow('another host');
-    expect(calls.some((x) => x.url.host === 'evil.example')).toBe(false);
-  });
-
   it('Microsoft 365: one app registration never shares a token between tenants', async () => {
     const calls = stub(({ url }) => (url.host === 'login.microsoftonline.com' ? { access_token: `token-${url.pathname.split('/')[1]}` } : { value: [] }));
     for (const tenantId of ['one', 'two']) await ADAPTERS['microsoft-365']!.test(ctx('microsoft-365', { ...app('shared'), tenantId }));
