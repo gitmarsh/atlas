@@ -13,7 +13,7 @@ import { contextFor, storeObjects, type IntegrationRow } from '../runner.js';
 import type { Adapter, ConnectContext } from '../types.js';
 import { syncDocs } from '../doc-sync.js';
 import { isAsset, STATUS, toDevice, day, nameOf, type Antivirus, type Context, type NinjaDevice } from './ninjaone-devices.js';
-import { get, list, report } from './ninjaone-api.js';
+import { get, list, report, withReferences } from './ninjaone-api.js';
 import { docsProvider } from '../doc-providers.js';
 import { fieldsMode, wantsSecrets } from '../doc-links.js';
 import { syncFields } from '../field-sync.js';
@@ -74,7 +74,8 @@ async function syncDevices(db: DB, row: IntegrationRow) {
     try { return await load(); } catch (e) { notes.push(`${what} unavailable (${(e as Error).message})`); return none; }
   };
   const orgs = await list(ctx, '/v2/organizations');
-  const raw = ((await list(ctx, '/v2/devices-detailed', DETAIL_PAGE)) as unknown as NinjaDevice[]).filter(isAsset);
+  const devicesPath = await withReferences(ctx, '/v2/devices-detailed', ['warranty', 'assignedOwner', 'role', 'policy', 'rolePolicy']);
+  const raw = ((await list(ctx, devicesPath, DETAIL_PAGE)) as unknown as NinjaDevice[]).filter(isAsset);
   const locations = await optional('locations', () => list(ctx, '/v2/locations'), []);
   const antivirus = await optional('antivirus status', () => report(ctx, '/v2/queries/antivirus-status'), []);
   const custom = await optional('custom fields', () => customFields(ctx, notes, wantsSecrets(row) && fieldsMode(row) === 'in'), new Map() as Context['custom']);

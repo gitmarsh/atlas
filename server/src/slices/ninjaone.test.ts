@@ -21,7 +21,7 @@ const phone = (): Rec => ({ id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', d
 const wap = (): Rec => ({ id: 4, organizationId: 10, nodeClass: 'NMS_WAP', displayName: 'AP-Lobby', ipAddresses: ['10.0.0.20'], macAddresses: ['AA:BB:CC:00:00:04'] });
 
 describe('ninjaone devices', () => {
-  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[] };
+  let t: TestApp, id: string, api: { devices: Rec[]; orgs: Rec[]; fail: Record<string, number[]>; tokens: number; valid: string; calls: URL[]; pageCap?: number; software?: Rec[]; expand?: 'repeated' | 'refused' };
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
   const sync = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'devices' })).body.runs[0];
   const map = (o: object = { companyId: 'exampleco' }) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: null, ...o }] });
@@ -51,7 +51,11 @@ describe('ninjaone devices', () => {
       const page = (all: Rec[]) => json(all.filter((r) => Number(r.id) > Number(q.get('after') ?? 0)).slice(0, Number(q.get('pageSize'))));
       switch (url.pathname) {
         case '/v2/organizations': return page(api.orgs);
-        case '/v2/devices-detailed': return page(api.devices);
+        case '/v2/devices-detailed': { // like the real one: nothing about warranty, owner, role and policy unless asked, in the way it understands
+          const asked = api.expand === 'repeated' ? q.getAll('expand') : (q.get('expand') ?? '').split(',');
+          if (api.expand === 'refused' && q.has('expand')) return json({ resultCode: 'bad' }, 400);
+          return page(api.devices.map(({ references, ...d }) => { const kept = Object.fromEntries(Object.entries((references ?? {}) as Rec).filter(([k]) => asked.includes(k))); return Object.keys(kept).length ? { ...d, references: kept } : d; }));
+        }
         case '/v2/locations': return page([{ id: 100, name: 'HQ', organizationId: 10 }]);
         case '/v2/queries/antivirus-status': return json({ results: [{ deviceId: 1, productName: 'SentinelOne', version: '23.4', productState: 'ON', definitionStatus: 'UP_TO_DATE' }] });
         case '/v2/device-custom-fields': return json([{ name: 'assetTag', label: 'Asset tag', type: 'TEXT' }, { name: 'tier', label: 'Tier', type: 'DROPDOWN', content: { values: [{ id: 'guid-1', name: 'Gold' }] } }, { name: 'localAdmin', label: 'Local admin', type: 'TEXT_ENCRYPTED' }]);
@@ -87,6 +91,12 @@ describe('ninjaone devices', () => {
     expect(Object.keys(v).filter((k) => k.toLowerCase() === 'operating system')).toHaveLength(1); // the layout's own field, not a second one
     expect(a.fields.filter((f) => f.h).map((f) => f.h)).toEqual(['Hardware', 'Operating system details', 'Network', 'Assignment', 'Warranty', 'NinjaOne']);
     expect((await call('GET', '/api/expirations')).body.items).toContainEqual(expect.objectContaining({ asset: a.id, type: 'Warranty End', date: '2030-01-01' }));
+  });
+
+  it('asks for the warranty in whichever way NinjaOne understands, and does without when it does not', async () => {
+    api.expand = 'repeated'; await sync(); await map(); await sync();
+    expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01', 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Servers' });
+    api.expand = 'refused'; expect(await sync()).toMatchObject({ status: 'ok' }); expect(values(await asset('SRV-APP01'))).toMatchObject({ 'Warranty End': '2030-01-01' });
   });
 
   it('puts virtual machines, phones and network gear in their own layouts, using the fields those have', async () => {

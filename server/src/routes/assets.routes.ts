@@ -120,7 +120,7 @@ function requireSecretAccess(db: DB, user: SessionUser, companyId: string, layou
   if (input.some((f) => secret.has(f.fieldId) && !(isNew && String(f.value ?? '') === ''))) requirePasswordAccess(db, user, companyId);
 }
 
-export function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
+function storeFields(db: DB, assetId: string, layout: Layout, input: Array<{ fieldId: string; value?: string | number | boolean }>, previous?: FieldRow[]) {
   const details: Record<string, string> = {};
   const byId = new Map(layout.fields.map((f) => [f.id, f]));
   const given = new Map<string, string>();
@@ -166,6 +166,12 @@ export function storeFields(db: DB, assetId: string, layout: Layout, input: Arra
     'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   for (const r of out) ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
+}
+
+/** Changes these fields and leaves the others as they are, secrets included. */
+export function patchFields(db: DB, assetId: string, layout: Layout, changes: Map<string, string>): void {
+  const previous = all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId), now = new Map(previous.filter((p) => p.field_id).map((p) => [p.field_id!, p.html ?? p.value]));
+  storeFields(db, assetId, layout, layout.fields.filter((f) => changes.has(f.id) || (f.type !== 'secret' && now.has(f.id))).map((f) => ({ fieldId: f.id, value: changes.get(f.id) ?? now.get(f.id)! })), previous);
 }
 
 const copyLayouts = (db: DB, assetId: string) => { const i = one<{ id: string; config: string }>(db, "SELECT i.id, i.config FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.record_type = 'asset' AND l.record_id = ?", assetId)!; return new DocLayouts(db, i.id, wantsSecrets(i)); };

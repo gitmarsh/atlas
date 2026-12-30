@@ -267,6 +267,15 @@ writes them (`060_asset_sync.sql`). Another provider only needs its own list of 
   Device notes are left out for the same reason.
 - *Warranty End* is an expiry field, so warranties show up under Expirations.
 
+### Warranties
+
+The tracker (`assets/app-warranty.js`, Global › Warranties) is worked out on the page from fields every asset has: "Warranty End", "Warranty Start",
+the serial number and the model. Virtual machines are left out. `POST /api/warranties` sets the dates of up to 500 assets and gives a layout the two
+fields when it lacks them (administrators only). The end is an expiry field, so alerts and Expirations know it too.
+
+NinjaOne sends warranty, owner, role and policy of a device only with `?expand=…`, which its API description does not mention. `withReferences` finds out how
+several names have to be written. The dates themselves exist there only while its app "Warranty Tracking" is on.
+
 ### Documentation sync (NinjaOne)
 
 `doc-sync.ts` keeps written documentation in step and knows nothing about NinjaOne; `adapters/ninjaone-docs.ts` is the provider,

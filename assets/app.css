@@ -560,6 +560,11 @@ button.photo-tile { font: inherit; cursor: pointer; } button.photo-tile:hover { 
 @media (min-width: 761px) { html[data-aide="docked"] .cards { right: calc(var(--aide-w) + var(--s4)); } html[data-aide="bar"] .cards { bottom: 88px; } }
 @media (max-width: 760px) { .cards { right: var(--s3); bottom: var(--s3); left: var(--s3); width: auto; } }
 
+.pill--soon { background: color-mix(in srgb, var(--warn) 20%, transparent); border-color: var(--warn); }
+.wtile { display: block; padding: var(--s3) var(--s4); color: var(--text); text-align: left; cursor: pointer; } .wtile:hover { border-color: var(--border-strong); } .wtile[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.wtile .n { display: block; font-size: 28px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; } .wtile .l { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
+.wtile .l::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); } .wtile--over .l::before { background: var(--bad); } .wtile--soon .l::before { background: var(--warn); } .wtile--ok .l::before { background: var(--ok); }
+@media (max-width: 760px) { .statrow:has(.wtile) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wtile .n { font-size: 24px; } }
 /* The parts of a longer dialog. */
 .setup { padding: var(--s4); } .setup + .setup { margin-top: var(--s3); } .setup h3 + p { margin: 2px 0 var(--s3); } .setup .field:last-child { margin-bottom: 0; } .setup .check + p { margin-top: var(--s1); } #docs-fields { margin-top: var(--s3); } #docs-signin { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
 .setup__steps { margin: var(--s2) 0 var(--s3); padding-left: 20px; list-style: disc; } .setup__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--s4); margin-top: var(--s3); }

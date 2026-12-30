@@ -3,7 +3,7 @@ import { all, newId, nowIso, one, run, type DB } from '../db.js';
 import { coerceFieldValue, type FieldType, type LayoutField } from '../lib/asset-fields.js';
 import { keepInlineImages } from '../lib/files.js';
 import { layoutFields } from '../routes/asset-layouts.routes.js';
-import { storeFields, type FieldRow } from '../routes/assets.routes.js';
+import { patchFields, type FieldRow } from '../routes/assets.routes.js';
 import type { DocKind, DocRecord } from './doc-links.js';
 import { decryptSecret } from '../slices/crypto.js';
 import { isSecret, type Values } from './doc-merge.js';
@@ -109,15 +109,12 @@ export function writeDoc(db: DB, layouts: DocLayouts, type: DocRecord, id: strin
     run(db, 'UPDATE articles SET name = ?, folder = ?, html = ?, updated_at = ? WHERE id = ?', values.name || r.name, values.folder ?? r.folder, html, now, id);
     return bad;
   }
-  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.forLayout(r.layout_id)!.fields, previous = all<FieldRow>(db, ROWS, id);
-  const next = new Map(previous.filter((p) => p.field_id).map((p) => [p.field_id!, p.html ?? p.value])), secret = new Map<string, string>();
+  const r = one<AssetRow>(db, 'SELECT * FROM assets WHERE id = ?', id)!, layout = layoutFields(db, r.layout_id), map = layouts.forLayout(r.layout_id)!.fields, next = new Map<string, string>();
   for (const [k, v] of Object.entries(values)) {
     const field = layout.fields.find((f) => f.id === map[k]); if (!field || (field.type === 'secret') !== isSecret(k)) continue;
-    if (isSecret(k)) { secret.set(field.id, v); continue; }
-    try { next.set(field.id, coerceFieldValue(field, v)); } catch { bad.push(field.label); }
+    try { next.set(field.id, isSecret(k) ? v : coerceFieldValue(field, v)); } catch { bad.push(field.label); }
   }
-  // A secret that is not named here stays as it is.
-  storeFields(db, id, layout, layout.fields.filter((f) => (f.type === 'secret' ? secret : next).has(f.id)).map((f) => ({ fieldId: f.id, value: (f.type === 'secret' ? secret : next).get(f.id)! })), previous);
+  patchFields(db, id, layout, next);
   run(db, 'UPDATE assets SET name = ?, updated_at = ?, updated_by = ? WHERE id = ?', values.name || r.name, now, by, id);
   return bad;
 }

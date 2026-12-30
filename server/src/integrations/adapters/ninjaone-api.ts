@@ -35,6 +35,15 @@ export async function asUser(ctx: ConnectContext, token: (fresh?: boolean) => Pr
   const go = async (fresh: boolean) => fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(await token(fresh)), timeoutMs: TIMEOUT_MS, ...opts });
   return go(false).catch((e: ConnectError) => { if (e.status !== 401) throw e; return go(true); });
 }
+/** Warranty, owner, role and policy of a device come only when they are asked for by name, which the API description leaves
+    out. How several names are written is not said either, so the way that brings something is found on a few devices. */
+export async function withReferences(ctx: ConnectContext, path: string, names: string[]): Promise<string> {
+  for (const query of [`expand=${names.join(',')}`, names.map((n) => `expand=${n}`).join('&')]) {
+    const got = rows(await get(ctx, `${path}?${query}`, { pageSize: 20 }).catch((e: ConnectError) => { if (e.status === 400 || e.status === 422) return []; throw e; }));
+    if (got.some((r) => r.references && Object.keys(r.references as object).length)) return `${path}?${query}`;
+  }
+  return path;
+}
 /** Organizations, locations and devices page by the last id seen. */
 export function list(ctx: ConnectContext, path: string, size = PAGE) {
   let after: number | undefined;
