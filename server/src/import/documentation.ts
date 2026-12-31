@@ -507,14 +507,15 @@ export class DocumentationImport {
 
 /* ---------- one import at a time ---------- */
 
-let current: { job: DocumentationImport; stop: boolean; run: number } | null = null;
+let current: { job: DocumentationImport; stop: boolean } | null = null;
 export const importState = () => (current ? { running: true, ...current.job.progress } : { running: false });
 export function stopImport(): void { if (current) current.stop = true; }
 export function startImport(db: DB, o: ImportOptions, rest?: (ms: number) => Promise<void>): Promise<void> {
   if (current) throw new Error('An import is already running');
-  const id = Number(db.prepare("INSERT INTO import_runs (source, started_at, status) VALUES (?, ?, 'running')").run(new URL(o.url).host, nowIso()).lastInsertRowid);
-  const me = { job: null as unknown as DocumentationImport, stop: false, run: id }; me.job = new DocumentationImport(db, o, () => me.stop, rest); current = me;
-  return me.job.run().then(() => ({ status: 'ok', error: '' }), (e: Error) => (e instanceof Stopped ? { status: 'stopped', error: '' } : { status: 'error', error: e.message })).then(({ status, error }) => {
+  const me = { job: null as unknown as DocumentationImport, stop: false }; me.job = new DocumentationImport(db, o, () => me.stop, rest); current = me; // before anything is waited for, so that a second one is refused
+  let id = 0;
+  const work = async () => { id = (await one<{ id: number }>(db, "INSERT INTO import_runs (source, started_at, status) VALUES (?, ?, 'running') RETURNING id", new URL(o.url).host, nowIso()))!.id; await me.job.run(); };
+  return work().then(() => ({ status: 'ok', error: '' }), (e: Error) => (e instanceof Stopped ? { status: 'stopped', error: '' } : { status: 'error', error: e.message })).then(({ status, error }) => {
     run(db, 'UPDATE import_runs SET finished_at = ?, status = ?, counts = ?, notes = ?, error = ? WHERE id = ?', nowIso(), status, JSON.stringify(me.job.progress.counts), JSON.stringify(me.job.progress.notes), error, id);
   }).finally(() => { current = null; });
 }

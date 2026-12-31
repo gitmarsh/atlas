@@ -102,11 +102,13 @@ const FILE_URL = /\/api\/files\/(file_[\w-]+)/g;
 /** Pictures pasted into a text arrive as data: addresses. They become files of the record, and files the text no
     longer shows are deleted. Returns the text to store. */
 export function keepInlineImages(db: DB, html: string, type: string, id: string, by: string | null): string {
-  const out = html.replace(/(<img\b[^>]*?\bsrc=")data:image\/[\w.+-]+;base64,([A-Za-z0-9+/=\s]+)"/gi, (_all, before: string, data: string) => {
-    const bytes = Buffer.from(data, 'base64');
-    if (!isImage(sniff(bytes))) return `${before}"`;
-    return `${before}/api/files/${storeBytes(db, bytes, { kind: 'inline', record_type: type, record_id: id, name: 'picture', created_by: by }).id}"`;
-  });
+  let out = '', from = 0;
+  for (const m of html.matchAll(/(<img\b[^>]*?\bsrc=")data:image\/[\w.+-]+;base64,([A-Za-z0-9+/=\s]+)"/gi)) {
+    const bytes = Buffer.from(m[2]!, 'base64'), kept = isImage(sniff(bytes)) ? storeBytes(db, bytes, { kind: 'inline', record_type: type, record_id: id, name: 'picture', created_by: by }) : null;
+    out += `${html.slice(from, m.index)}${m[1]}${kept ? `/api/files/${kept.id}` : ''}"`;
+    from = m.index + m[0].length;
+  }
+  out += html.slice(from);
   const used = new Set([...out.matchAll(FILE_URL)].map((m) => m[1]));
   const others = type === 'company' ? one<{ notes: string; portal_notes: string; logo: string | null }>(db, 'SELECT notes, portal_notes, logo FROM companies WHERE id = ?', id) : undefined;
   // A client has two texts; a picture in the one not being saved stays.

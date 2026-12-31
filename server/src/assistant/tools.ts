@@ -3,7 +3,7 @@
 import type { SessionUser } from '../auth.js';
 import { expirations } from '../automation/rules.js';
 import { all, one, type DB } from '../db.js';
-import { recordFilter } from '../identity/access.js';
+import { recordFilter, type RecordFilter } from '../identity/access.js';
 import { plainText } from '../lib/asset-fields.js';
 import { siteLines } from '../lib/site-facts.js';
 import { assetFields } from '../routes/assets.routes.js';
@@ -42,8 +42,8 @@ type Row = { id: string; name: string; company_id: string | null } & Record<stri
 export class Lookup {
   /** What was read in full, for the links under an answer. */
   sources: Source[] = [];
-  private visible: ReturnType<typeof recordFilter>;
-  constructor(private db: DB, private user: SessionUser, private extra: Extra | null = null) { this.visible = recordFilter(db, user); }
+  private constructor(private db: DB, private user: SessionUser, private visible: RecordFilter, private extra: Extra | null) {}
+  static async open(db: DB, user: SessionUser, extra: Extra | null = null): Promise<Lookup> { return new Lookup(db, user, await recordFilter(db, user), extra); }
   get tools(): Tool[] { return [...TOOLS, ...(this.extra?.tools ?? [])]; }
   async use(name: string, input: Record<string, unknown>): Promise<string> { return this.extra?.tools.some((t) => t.name === name) ? this.extra.run(name, input) : this.run(name, input); }
 

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { all, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
-import { recordFilter, requirePasswordAccess } from '../identity/access.js';
+import { requirePasswordAccess, type RecordFilter } from '../identity/access.js';
 import { requireRecord, type RecordInfo } from '../lib/record-lookup.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, type RecordType } from '../records.js';
 import { docJson, refuseCopy } from '../integrations/doc-links.js';
@@ -18,7 +18,7 @@ type Dated = (typeof DATED)[number];
 const isDated = (t: string): t is Dated => (DATED as readonly string[]).includes(t);
 
 /** Archived records of the kinds above, for the Museum; the lists leave them out. */
-export function museum(db: DB, visible: ReturnType<typeof recordFilter>) {
+export function museum(db: DB, visible: RecordFilter) {
   return DATED.flatMap((type) => all<{ id: string; name: string; company: string | null; at: string; layout?: string }>(db, `SELECT id, name, company_id AS company, archived_at AS at${type === 'asset' ? ', layout_id AS layout' : ''} FROM ${RECORD_TABLES[type]} WHERE archived_at IS NOT NULL`)
     .filter((r) => visible(type, r.id, r.company)).map((r) => ({ type, ...r }))).sort((a, b) => (a.at < b.at ? 1 : -1));
 }

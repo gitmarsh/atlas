@@ -32,7 +32,7 @@ let busy = false;
 export async function runBackup(db: DB): Promise<{ status: string; error: string }> {
   if (busy) return { status: 'error', error: 'A backup is already running' };
   busy = true;
-  const s = backupSettings(db), t = targetOf(s), started = nowIso(), id = Number(db.prepare("INSERT INTO backups (started_at, status) VALUES (?, 'running')").run(started).lastInsertRowid);
+  const s = backupSettings(db), t = targetOf(s), started = nowIso(), id = one<{ id: number }>(db, "INSERT INTO backups (started_at, status) VALUES (?, 'running') RETURNING id", started)!.id;
   const dir = await mkdtemp(join(tmpdir(), 'atlas-backup-'));
   let error = '', object = '', size = 0, files = 0;
   try {

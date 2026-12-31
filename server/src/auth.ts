@@ -1,7 +1,7 @@
 /* Session storage and the request hook that resolves the current user. */
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply } from 'fastify';
-import { nowIso, newId } from './db.js';
+import { nowIso, newId, type DB } from './db.js';
 
 export const SESSION_COOKIE = 'atlas_session';
 export const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -29,7 +29,7 @@ export function tokenHash(token: string): string {
 }
 
 /** Creates a session for `userId` and returns the raw token (show once, store hashed). */
-export function createSession(db: DBLike, userId: string, via: 'password' | 'sso' = 'password'): string {
+export function createSession(db: DB, userId: string, via: 'password' | 'sso' = 'password'): string {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
   db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, via) VALUES (?, ?, ?, ?, ?, ?)')
@@ -37,12 +37,12 @@ export function createSession(db: DBLike, userId: string, via: 'password' | 'sso
   return token;
 }
 
-export function deleteSession(db: DBLike, token: string): void {
+export function deleteSession(db: DB, token: string): void {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash(token));
 }
 
 /** Looks the token up, loads the user, touches the session. Null when unknown, expired, or unused for `idleMinutes`. */
-export function userForToken(db: DBLike, token: string, idleMinutes: number): SessionUser | null {
+export function userForToken(db: DB, token: string, idleMinutes: number): SessionUser | null {
   const row = db.prepare(
     `SELECT u.id, u.name, u.role, u.email FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.expires_at > ? AND s.last_seen_at > ?`,
@@ -52,7 +52,7 @@ export function userForToken(db: DBLike, token: string, idleMinutes: number): Se
 }
 
 /** Loads a user by id without a session (admin listing, API keys). */
-export function userById(db: DBLike, id: string): SessionUser | null {
+export function userById(db: DB, id: string): SessionUser | null {
   return (db.prepare('SELECT id, name, role, email FROM users WHERE id = ?').get(id) as SessionUser | undefined) ?? null;
 }
 
@@ -63,11 +63,6 @@ export function setSessionCookie(reply: FastifyReply, token: string, secure = fa
 
 export function clearSessionCookie(reply: FastifyReply): void {
   reply.clearCookie(SESSION_COOKIE, { path: '/' });
-}
-
-/** Minimal surface the session helpers need, so tests can pass a raw DatabaseSync. */
-export interface DBLike {
-  prepare(sql: string): { get(...a: unknown[]): unknown; run(...a: unknown[]): unknown };
 }
 
 export function newUserId(): string {

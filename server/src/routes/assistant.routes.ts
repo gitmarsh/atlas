@@ -36,7 +36,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   });
 
   app.post('/api/assistant', async (req) => { 
-    const { turns, page } = parse(askSchema, req.body), here = page && new Lookup(db, req.user!).here(page.type, page.id), last = turns[turns.length - 1]!;
+    const { turns, page } = parse(askSchema, req.body), here = page && (await Lookup.open(db, req.user!)).here(page.type, page.id), last = turns[turns.length - 1]!;
     // Part of the question, not of the instructions: names of records are written by many people.
     return ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns, undefined, undefined, MappingTools.for(db, req.user!));
   });
@@ -57,7 +57,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       case 'tools/list': return ok({ tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema, annotations: { readOnlyHint: true, openWorldHint: false } })) });
       case 'tools/call': {
         if (!TOOLS.some((t) => t.name === m.params?.name)) return fail(-32602, 'Unknown tool');
-        try { return ok({ content: [{ type: 'text', text: new Lookup(db, req.user!).run(String(m.params!.name), (m.params!.arguments ?? {}) as Record<string, unknown>) }] }); } catch (e) { return ok({ content: [{ type: 'text', text: (e as Error).message }], isError: true }); }
+        try { return ok({ content: [{ type: 'text', text: (await Lookup.open(db, req.user!)).run(String(m.params!.name), (m.params!.arguments ?? {}) as Record<string, unknown>) }] }); } catch (e) { return ok({ content: [{ type: 'text', text: (e as Error).message }], isError: true }); }
       }
       case 'prompts/list': return ok({ prompts: prompts(req.user!.scope).map((r) => ({ name: r.id, title: r.name, description: r.description || r.name, arguments: aiParams(r).map((p) => ({ name: p.name, description: p.label || p.name, required: p.required })) })) });
       case 'prompts/get': {
