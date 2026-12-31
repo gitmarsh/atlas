@@ -45,6 +45,7 @@
     var s = A.db.settings, dark = A.dark(), v = s && (dark ? s.accentDark : s.accentLight), st = document.documentElement.style, shades = v && A.accentShades(v, dark);
     ACCENT.forEach(function (k, i) { if (v) st.setProperty(k, shades[i]); else st.removeProperty(k); });
   }
+  A.applyAccent = applyAccent;
   var header0 = V.header; V.header = function (nav) { applyAccent(); return header0(nav); };
   var login0 = V.login; V.login = function (step) { applyAccent(); return login0(step); };
 

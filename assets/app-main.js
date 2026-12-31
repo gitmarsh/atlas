@@ -66,6 +66,7 @@
       if (r && A.info(r.type, r.id)) A.visit(r.type, r.id);
       UI.mobileNav = false; UI.search.q = ''; UI.search.idx = -1;
     }
+    A.openSky(p[0] === 'login');
     var view = A.framed(dispatch(p), p);
     if (A.beforeRender) A.beforeRender();
     var ae = document.activeElement; if (ae && ae.closest && ae.closest('#aide')) ae = null; /* the assistant is not drawn anew */
@@ -93,7 +94,7 @@
     });
   }
   window.addEventListener('resize', widths);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!A.db.prefs.theme) A.render(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (!A.db.prefs.theme && !A.skyTheme) A.render(); });
   window.addEventListener('scroll', function () { if (document.querySelector('.bulkbar')) A.placeToast(); if (document.querySelector('.table-wrap .menu:not([hidden])')) closeMenus(); }, { passive: true });
 
   /* Once the page has moved, what is under the bar is no longer its own background. */

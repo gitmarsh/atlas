@@ -130,42 +130,9 @@
   };
 
   /* ================= sign-in ================= */
-  /* Every step of signing in stands in the same place; app-account.js adds the ones after the password. */
+  /* Every step of signing in stands in the same place; app-account.js adds the ones after the password, app-sky.js the sky behind them. */
   A.authPage = function (title, sub, body) {
-    return '<main class="auth"><div class="auth__mode">' + modeButton(A.dark()) + '</div><div class="auth__card"><div class="auth__brand">' + brand('signin', 290, 123) + '</div><h1>' + title + '</h1>' + (sub ? '<p class="auth__sub">' + sub + '</p>' : '') + body + '</div></main>';
-  };
-  /* The first sight of the sign-in page: the ball comes rolling over the arch and settles, once per visit. The form can be used
-     all the while. The layer is one element that moves along when the page is drawn anew, so a next step does not start it again. */
-  var scene = null, arrived = false;
-  /* Where the middle of the ball is along the top of the arch, in pixels of the 2688 x 1520 picture. The last is its place. */
-  var ROLL = [[-130, 432], [71, 326], [296, 222], [500, 152], [624, 121], [738, 108], [839, 113], [920, 131], [1000, 157], [1054, 186]];
-  function rolling() {
-    var last = ROLL[ROLL.length - 1], far = [0], out = [], all, n = 40;
-    for (var i = 1; i < ROLL.length; i++) far.push(far[i - 1] + Math.hypot(ROLL[i][0] - ROLL[i - 1][0], ROLL[i][1] - ROLL[i - 1][1]));
-    all = far[far.length - 1];
-    function at(d) { var k = 1; while (k < far.length - 1 && far[k] < d) k++; var t = (d - far[k - 1]) / (far[k] - far[k - 1]), a = ROLL[k - 1], b = ROLL[k]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
-    for (var j = 0; j <= n; j++) {
-      /* Slower the higher it gets, over the top, and one small rock back when it meets the arch in front. */
-      var t = j / n, d = t < 0.82 ? 1 - Math.pow(1 - t / 0.82, 2.2) * (1 - 0.12 * t) : 1 - 0.016 * Math.sin(Math.PI * (t - 0.82) / 0.18), p = at(all * d);
-      out.push({ transform: 'translate(' + ((p[0] - last[0]) / 26.88).toFixed(3) + '%,' + ((p[1] - last[1]) / 15.2).toFixed(3) + '%)' });
-    }
-    return out;
-  }
-  A.arrive = function () {
-    var page = document.querySelector('main.auth'); if (!page) { if (scene) scene.remove(); return; }
-    if (scene) { page.insertBefore(scene, page.firstChild); return; }
-    if (arrived) return; arrived = true;
-    if (!Element.prototype.animate || !matchMedia('(min-width: 761px) and (prefers-reduced-motion: no-preference)').matches) return;
-    scene = document.createElement('div'); scene.className = 'auth__scene'; scene.setAttribute('aria-hidden', 'true'); scene.innerHTML = '<div class="auth__fit"><i class="auth__behind"></i><i class="auth__roll"><b></b></i></div><div class="auth__shade"></div>';
-    page.insertBefore(scene, page.firstChild);
-    function gone() { if (scene) { scene.remove(); scene = null; } }
-    var pics = [getComputedStyle(page).backgroundImage, getComputedStyle(scene.querySelector('.auth__behind')).backgroundImage, getComputedStyle(scene.querySelector('b')).backgroundImage].map(function (u) { var i = new Image(); i.src = (/url\("([^"]+)"\)/.exec(u) || [])[1] || ''; return i.decode(); });
-    /* Slow line or a picture missing: the page as it is, without the show. */
-    Promise.race([Promise.all(pics), new Promise(function (_, no) { setTimeout(no, 1200); })]).then(function () {
-      if (!scene) return;
-      scene.querySelector('.auth__shade').animate([{ transform: 'translateX(-38%)' }, { transform: 'translateX(60%)' }], { duration: 1100, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' });
-      scene.querySelector('.auth__roll').animate(rolling(), { duration: 1500, fill: 'both' }).finished.then(function () { return scene && scene.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }).finished; }).then(gone, gone);
-    }, gone);
+    return '<main class="auth"><div class="auth__card"><div class="auth__brand">' + (A.branding && A.branding.signin ? brand('signin') : A.skyLogo()) + '</div><h1>' + title + '</h1>' + (sub ? '<p class="auth__sub">' + sub + '</p>' : '') + body + '</div></main>';
   };
   /* The arch below the name of the section: it swings over from the section somebody comes from. */
   var arch = null;

@@ -20,7 +20,7 @@
       ['Be told before something expires', 'Make an ' + to('#/admin/alerts', 'alert') + ' for dates: certificates, domains, warranties and contracts.', 1],
       ['See which devices are out of warranty', to('#/global/warranties', 'Global › Warranties') + W(' lists every device with a serial number: expired, ending soon, covered, or without a date. NinjaOne delivers the dates once “Warranty Tracking” is on there. You can also mark devices and set a date, check one at its maker, and download the list for a client.')],
       ['See more rows at once', 'Choose “Compact rows” in the account menu.'],
-      ['Switch between light and dark', 'Press the moon or the sun in the header. Until you do, Atlas looks like your computer.'],
+      ['Switch between light and dark', 'Press the moon or the sun in the header. Until you do, Atlas looks like your computer. The sign-in page goes by the time of day instead.'],
       'Passwords and sharing',
       ['Copy a password without opening it', 'Lists and search results have the buttons “User” and “Password” at the end of the row. On the page of a password, “Copy password” or Shift and C does it. Every copy is written to the activity log.'],
       ['Why can I not see a password?', W('Passwords are open to people through groups. A lock beside “Passwords” means that no group of yours covers this client. Ask an administrator.')],
