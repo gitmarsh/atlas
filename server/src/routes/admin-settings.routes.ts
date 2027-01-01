@@ -105,26 +105,24 @@ const settings: RoutePlugin = (app, ctx) => {
   app.get('/api/admin/settings/:section', async (req) => {
     const { section } = req.params as { section: string };
     sectionOf(section);
-    return settingsWithDefaults<Record<string, unknown>>(db, section);
+    return await settingsWithDefaults<Record<string, unknown>>(db, section);
   });
 
-  app.put('/api/admin/settings/:section', async (req) => {
+  app.put('/api/admin/settings/:section', async (req) => tx(db, async () => {
     const { section } = req.params as { section: string };
     const def = sectionOf(section);
     const patch = parse(def.patchSchema as unknown as Loose, req.body);
-    const next = parse(def.schema as unknown as Loose, def.merge(settingsWithDefaults<Record<string, unknown>>(db, section), patch));
+    const next = parse(def.schema as unknown as Loose, def.merge(await settingsWithDefaults<Record<string, unknown>>(db, section), patch));
     def.validate?.(next);
-    if (section === 'security' && next.require2fa && !settingsWithDefaults<{ require2fa?: boolean }>(db, section).require2fa) {
-      const you = one<{ totp_enabled: number; password_hash: string }>(db, 'SELECT totp_enabled, password_hash FROM users WHERE id = ?', req.user!.id)!;
+    if (section === 'security' && next.require2fa && !(await settingsWithDefaults<{ require2fa?: boolean }>(db, section)).require2fa) {
+      const you = (await one<{ totp_enabled: number; password_hash: string }>(db, 'SELECT totp_enabled, password_hash FROM users WHERE id = ?', req.user!.id))!;
       if (!you.totp_enabled && you.password_hash !== '!') throw ApiError.badRequest('Validation failed', { require2fa: 'Turn on two-factor for your own account first (Profile)' });
     }
     if (section === 'security') checkIpSettings(req, next as { ipControl: boolean; ips: { ip: string }[] });
-    tx(db, () => {
-      saveSettings(db, section, next, req.user!.id);
-      logActivity(db, { actorUserId: req.user!.id, action: 'updated settings', title: `Admin › ${section} settings` });
-    });
-    return getSettings(db, section);
-  });
+    await saveSettings(db, section, next, req.user!.id);
+    await logActivity(db, { actorUserId: req.user!.id, action: 'updated settings', title: `Admin › ${section} settings` });
+    return await getSettings(db, section);
+  }));
 };
 
 export default settings;

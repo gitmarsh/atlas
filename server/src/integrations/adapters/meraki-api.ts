@@ -34,9 +34,9 @@ function following(link: string | null): Record<string, string> | null {
   const query = /<([^>]*)>\s*;\s*rel="?next"?/i.exec(link ?? '')?.[1]?.split('?')[1];
   return query ? Object.fromEntries(new URLSearchParams(query)) : null;
 }
-export function list(ctx: Meraki, path: string, query: Record<string, string | number> = {}): Promise<Row[]> {
+export async function list(ctx: Meraki, path: string, query: Record<string, string | number> = {}): Promise<Row[]> {
   let next: Record<string, string | number> | null = { perPage: PAGE, ...query };
-  return collect(async () => {
+  return await collect(async () => {
     let link: string | null = null;
     const got = await get(ctx, path, next!, (h) => { link = h.get('link'); }), one = got as { items?: unknown; networkId?: unknown } | null, items = Array.isArray(got) ? got : one?.networkId ? [got] : one?.items;
     // Not an empty list: that would mark everything as gone.

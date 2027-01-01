@@ -99,7 +99,7 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
   /** Passwords are written by the person, everything else by the API app. */
   const split = (values: Values): [Values, Values] => [Object.fromEntries(Object.entries(values).filter(([k]) => !isSecret(k))), Object.fromEntries(Object.entries(values).filter(([k]) => isSecret(k)))];
   const plain = (secrets: Values) => Object.fromEntries(Object.entries(secrets).map(([k, v]) => [k.slice(2), v || null]));
-  const byPerson = (path: string, body: unknown) => { if (!user) throw new ConnectError('Passwords are not part of this sync', 403); return asUser(ctx, user, path, { method: 'PATCH', body }); };
+  const byPerson = async (path: string, body: unknown) => { if (!user) throw new ConnectError('Passwords are not part of this sync', 403); return await asUser(ctx, user, path, { method: 'PATCH', body }); };
 
   const toValue = (templateId: string, key: string, v: string): unknown => {
     const c = choices.get(templateId)!.get(key.slice(2))!;
@@ -145,12 +145,12 @@ export function ninjaDocs(ctx: ConnectContext, user: User | null = null): Provid
         if (!d) return null;
         const r = toDocument(d); await withSecrets([r], `/v2/organization/${source}/documents`); return r;
       }
-      if (kind === 'fields') return oneEntity(id);
+      if (kind === 'fields') return await oneEntity(id);
       const a = (await get(ctx, source === 'global' ? `/v2/knowledgebase/global/article/${id}` : `/v2/knowledgebase/article/${id}`).catch((e: ConnectError) => { if (e.status === 404) return null; throw e; })) as Row | null;
       return a ? toArticle(a, source === 'global') : null;
     },
     async change(r, values) {
-      if (r.kind === 'fields') return changeEntity(r, values);
+      if (r.kind === 'fields') return await changeEntity(r, values);
       if (r.kind === 'document') {
         const [open, secret] = split(values), fields = fieldsFor(r.template!, open);
         if (Object.keys(open).length) await write(ctx, 'PATCH', '/v2/organization/documents', [{ documentId: Number(r.id), ...(values.name === undefined ? {} : { documentName: values.name }), ...(Object.keys(fields).length ? { fields } : {}) }]);
@@ -256,7 +256,7 @@ export const pathFor = (id: string, source: string) => { const [scope, n] = id.s
 
 export type Locations = () => Promise<Row[]>;
 /** Every location, asked for once, however often it is needed. */
-export const allLocations = (ctx: ConnectContext): Locations => { let read: Promise<Row[]> | undefined; return () => (read ??= list(ctx, '/v2/locations')); };
+export const allLocations = (ctx: ConnectContext): Locations => { let read: Promise<Row[]> | undefined; return async () => (read ??= list(ctx, '/v2/locations')); };
 /** The organization a device or a location is in right now; what Atlas remembers may be older. null: it is gone. */
 export async function homeOf(ctx: ConnectContext, id: string, locations = allLocations(ctx)): Promise<string | null> {
   const [scope, n] = id.split(':');

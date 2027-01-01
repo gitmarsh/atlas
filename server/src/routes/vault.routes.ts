@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { newId, nowIso, tx, all, one } from '../db.js';
 import { ApiError, parse } from '../http.js';
+import { mapSeq } from '../lib/seq.js';
 import { removeRecordMeta } from '../records.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { creatorName, log, meta, params, query } from '../slices/shared.js';
@@ -42,7 +43,7 @@ function webAddress(raw: string): { url: string; rest: string } {
   return url && URL.canParse(url) ? { url, rest: '' } : { url: '', rest: raw };
 }
 
-function present(db: RequestContext['db'], r: VaultRow) {
+async function present(db: RequestContext['db'], r: VaultRow) {
   return {
     id: r.id,
     name: r.name,
@@ -51,12 +52,12 @@ function present(db: RequestContext['db'], r: VaultRow) {
     notes: r.notes,
     folder: r.folder,
     hasPassword: r.secret !== '',
-    ...meta(r, creatorName(db, r.created_by)),
+    ...meta(r, await creatorName(db, r.created_by)),
   };
 }
 
-function load(db: RequestContext['db'], id: string, userId: string): VaultRow {
-  const row = db.prepare('SELECT * FROM vault WHERE id = ?').get(id) as VaultRow | undefined;
+async function load(db: RequestContext['db'], id: string, userId: string): Promise<VaultRow> {
+  const row = await db.prepare('SELECT * FROM vault WHERE id = ?').get(id) as VaultRow | undefined;
   if (!row) throw ApiError.notFound('Vault entry');
   if (row.user_id !== userId) throw ApiError.forbidden('This vault entry belongs to another user');
   return row;
@@ -66,11 +67,11 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
   const { db } = ctx;
 
   app.get('/api/vault', async (req) => {
-    const rows = all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE', req.user!.id);
-    return { items: rows.map((r) => present(db, r)) };
+    const rows = await all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE', req.user!.id);
+    return { items: await mapSeq(rows, (r) => present(db, r)) };
   });
 
-  app.get('/api/vault/:id', async (req) => present(db, load(db, params(req).id, req.user!.id)));
+  app.get('/api/vault/:id', async (req) => present(db, await load(db, params(req).id, req.user!.id)));
 
   app.post('/api/vault', async (req, reply) => {
     const body = parse(entrySchema, req.body);
@@ -89,42 +90,40 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
       updated_at: now,
       created_by: req.user!.id,
     };
-    tx(db, () => {
-      db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    await tx(db, async () => {
+      await db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(row.id, row.name, row.user_id, row.username, row.secret, row.url, row.notes, row.folder, row.created_at, row.updated_at, row.created_by);
-      log(db, req, { action: 'created', title: row.name, record: { type: 'vault', id } });
+      await log(db, req, { action: 'created', title: row.name, record: { type: 'vault', id } });
     });
-    return reply.code(201).send(present(db, row));
+    return reply.code(201).send(await present(db, row));
   });
 
   /* Everything with its passwords, for a file. Posted, so that no cache or history keeps it. */
   app.post('/api/vault/export', async (req, reply) => {
-    const rows = all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE', req.user!.id);
-    log(db, req, { action: 'exported', title: 'My Vault' });
+    const rows = await all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE', req.user!.id);
+    await log(db, req, { action: 'exported', title: 'My Vault' });
     return reply.header('Cache-Control', 'no-store').send({ items: rows.map((r) => ({ folder: r.folder, name: r.name, username: r.username, password: decryptSecret(r.secret), url: r.url, notes: r.notes })) });
   });
 
   /* An entry that is there already, alike in everything, is left out, so a file can be read twice. */
-  app.post('/api/vault/import', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+  app.post('/api/vault/import', { bodyLimit: 8 * 1024 * 1024 }, async (req) => tx(db, async () => {
     const { items } = parse(importSchema, req.body), me = req.user!.id, now = nowIso(), key = (x: { name: string; username: string; url: string; notes: string; folder: string }, password: string) => JSON.stringify([x.name, x.username, x.url, x.notes, x.folder, password]);
-    const have = new Set(all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ?', me).map((r) => key(r, decryptSecret(r.secret))));
+    const have = new Set((await all<VaultRow>(db, 'SELECT * FROM vault WHERE user_id = ?', me)).map((r) => key(r, decryptSecret(r.secret))));
     let added = 0, same = 0;
-    tx(db, () => {
-      for (const i of items) {
-        const { url, rest } = webAddress(i.url), row = { name: i.name || (url ? new URL(url).hostname : i.username) || 'Entry', username: i.username, url, notes: [i.notes, rest].filter(Boolean).join('\n'), folder: i.folder }, k = key(row, i.password);
-        if (have.has(k)) { same++; continue; }
-        have.add(k); added++;
-        db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(newId('vt'), row.name, me, row.username, encryptSecret(i.password), url, row.notes, row.folder, now, now, me);
-      }
-      if (added) log(db, req, { action: `imported ${added} entries into`, title: 'My Vault' });
-    });
+    for (const i of items) {
+      const { url, rest } = webAddress(i.url), row = { name: i.name || (url ? new URL(url).hostname : i.username) || 'Entry', username: i.username, url, notes: [i.notes, rest].filter(Boolean).join('\n'), folder: i.folder }, k = key(row, i.password);
+      if (have.has(k)) { same++; continue; }
+      have.add(k); added++;
+      await db.prepare('INSERT INTO vault (id, company_id, name, user_id, username, secret, url, notes, folder, created_at, updated_at, created_by) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(newId('vt'), row.name, me, row.username, encryptSecret(i.password), url, row.notes, row.folder, now, now, me);
+    }
+    if (added) await log(db, req, { action: `imported ${added} entries into`, title: 'My Vault' });
     return { added, same };
-  });
+  }));
 
-  app.put('/api/vault/:id', async (req) => {
+  app.put('/api/vault/:id', async (req) => tx(db, async () => {
     const body = parse(entrySchema.partial(), req.body);
-    const row = load(db, params(req).id, req.user!.id);
+    const row = await load(db, params(req).id, req.user!.id);
     const next: VaultRow = {
       ...row,
       name: body.name ?? row.name,
@@ -135,28 +134,24 @@ const vault: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
       folder: body.folder ?? row.folder,
       updated_at: nowIso(),
     };
-    tx(db, () => {
-      db.prepare('UPDATE vault SET name = ?, username = ?, secret = ?, url = ?, notes = ?, folder = ?, updated_at = ? WHERE id = ?')
-        .run(next.name, next.username, next.secret, next.url, next.notes, next.folder, next.updated_at, next.id);
-      log(db, req, { action: 'updated', title: next.name, record: { type: 'vault', id: next.id } });
-    });
-    return present(db, next);
-  });
+    await db.prepare('UPDATE vault SET name = ?, username = ?, secret = ?, url = ?, notes = ?, folder = ?, updated_at = ? WHERE id = ?')
+      .run(next.name, next.username, next.secret, next.url, next.notes, next.folder, next.updated_at, next.id);
+    await log(db, req, { action: 'updated', title: next.name, record: { type: 'vault', id: next.id } });
+    return await present(db, next);
+  }));
 
-  app.delete('/api/vault/:id', async (req) => {
-    const row = load(db, params(req).id, req.user!.id);
-    tx(db, () => {
-      db.prepare('DELETE FROM vault WHERE id = ?').run(row.id);
-      removeRecordMeta(db, 'vault', row.id);
-      log(db, req, { action: 'deleted', title: row.name, record: { type: 'vault', id: row.id } });
-    });
+  app.delete('/api/vault/:id', async (req) => tx(db, async () => {
+    const row = await load(db, params(req).id, req.user!.id);
+    await db.prepare('DELETE FROM vault WHERE id = ?').run(row.id);
+    await removeRecordMeta(db, 'vault', row.id);
+    await log(db, req, { action: 'deleted', title: row.name, record: { type: 'vault', id: row.id } });
     return { ok: true };
-  });
+  }));
 
   app.get('/api/vault/:id/reveal', async (req) => {
-    const row = load(db, params(req).id, req.user!.id);
+    const row = await load(db, params(req).id, req.user!.id);
     const password = decryptSecret(row.secret);
-    tx(db, () => log(db, req, { action: 'revealed', title: row.name, record: { type: 'vault', id: row.id } }));
+    await tx(db, () => log(db, req, { action: 'revealed', title: row.name, record: { type: 'vault', id: row.id } }));
     return { password };
   });
 };

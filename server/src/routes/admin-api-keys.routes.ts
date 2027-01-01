@@ -42,31 +42,27 @@ const apiKeys: RoutePlugin = (app, ctx) => {
   requireAdmin(app);
   const db = ctx.db;
 
-  app.get('/api/admin/api-keys', async () => ({ items: all<KeyRow>(db, 'SELECT * FROM api_keys ORDER BY created_at DESC').map(out) }));
+  app.get('/api/admin/api-keys', async () => ({ items: (await all<KeyRow>(db, 'SELECT * FROM api_keys ORDER BY created_at DESC')).map(out) }));
 
-  app.post('/api/admin/api-keys', async (req) => {
+  app.post('/api/admin/api-keys', async (req) => tx(db, async () => {
     const body = parse(keySchema, req.body);
     const id = newId('key');
     const key = newApiKey();
     const expiresAt = body.expires ? `${body.expires}T23:59:59.999Z` : null;
-    tx(db, () => {
-      db.prepare('INSERT INTO api_keys (id, name, key_hash, scope, ips, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, body.name, sha256(key), body.scope, JSON.stringify(body.ips), req.user!.id, nowIso(), expiresAt);
-      logActivity(db, { actorUserId: req.user!.id, action: 'created api key', title: body.name });
-    });
-    return { ...out(one<KeyRow>(db, 'SELECT * FROM api_keys WHERE id = ?', id)!), key };
-  });
+    await db.prepare('INSERT INTO api_keys (id, name, key_hash, scope, ips, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, body.name, sha256(key), body.scope, JSON.stringify(body.ips), req.user!.id, nowIso(), expiresAt);
+    await logActivity(db, { actorUserId: req.user!.id, action: 'created api key', title: body.name });
+    return { ...out((await one<KeyRow>(db, 'SELECT * FROM api_keys WHERE id = ?', id))!), key };
+  }));
 
-  app.delete('/api/admin/api-keys/:id', async (req) => {
+  app.delete('/api/admin/api-keys/:id', async (req) => tx(db, async () => {
     const { id } = req.params as { id: string };
-    const existing = one<KeyRow>(db, 'SELECT * FROM api_keys WHERE id = ?', id);
+    const existing = await one<KeyRow>(db, 'SELECT * FROM api_keys WHERE id = ?', id);
     if (!existing) throw ApiError.notFound('API key');
-    tx(db, () => {
-      db.prepare('DELETE FROM api_keys WHERE id = ?').run(id);
-      logActivity(db, { actorUserId: req.user!.id, action: 'deleted api key', title: existing.name });
-    });
+    await db.prepare('DELETE FROM api_keys WHERE id = ?').run(id);
+    await logActivity(db, { actorUserId: req.user!.id, action: 'deleted api key', title: existing.name });
     return { ok: true };
-  });
+  }));
 };
 
 export default apiKeys;

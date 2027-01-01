@@ -38,7 +38,7 @@ async function siteNets(ctx: Meraki, net: Row, sourceId: string, devices: Row[],
   const base = `/networks/${encodeURIComponent(String(net.id))}/appliance`, site = text(net.name) || String(net.id), out: Net[] = [];
   // Without an answer the subnets themselves tell, as long as there are some.
   const mode = await ask(ctx, `${base}/settings`).then((r) => text((r as Row | null)?.deploymentMode), (e: unknown) => { if (e instanceof ConnectError) return ''; throw e; });
-  if (mode === 'passthrough') return behind(ctx, net, sourceId, site, devices);
+  if (mode === 'passthrough') return await behind(ctx, net, sourceId, site, devices);
   const [vlans, routes] = await Promise.all([ask(ctx, `${base}/vlans`), ask(ctx, `${base}/staticRoutes`)]), lan = vlans ? null : ((await ask(ctx, `${base}/singleLan`)) as Row | null);
   if (!lan && !(vlans && (mode || (vlans as Row[]).length))) throw new ConnectError('Meraki does not tell how the appliance is set up');
   const box = devices.filter((d) => d.productType === 'appliance'), head = box.length === 1 ? String(box[0]!.serial) : primary && (primary.get(String(net.id)) ?? undefined), add = (id: string, name: string, v: Row, gateway: string, more: Partial<Net> = {}, own = true) => {
@@ -106,7 +106,7 @@ async function primaries(ctx: Meraki, sites: Row[], devices: Row[]): Promise<Map
 
 export async function syncMerakiNetworks(db: DB, row: IntegrationRow) {
   const base = contextFor(row), orgs = await list(base, '/organizations'), single = orgs.length === 1, found: Net[] = [], notes: string[] = [], read = new Set<string>(), unread = new Set<string>();
-  const refused: ConnectError[] = [], here = new Set(all<{ id: string }>(db, "SELECT external_id AS id FROM network_links WHERE integration_id = ? AND kind = 'network'", row.id).map((l) => l.id));
+  const refused: ConnectError[] = [], here = new Set((await all<{ id: string }>(db, "SELECT external_id AS id FROM network_links WHERE integration_id = ? AND kind = 'network'", row.id)).map((l) => l.id));
   await pool(orgs, ORGS_AT_ONCE, async (org) => {
     const ctx = inOrg(base, org.id);
     let nets: Row[], devices: Row[];
@@ -130,6 +130,6 @@ export async function syncMerakiNetworks(db: DB, row: IntegrationRow) {
   });
   if (refused.length && !read.size) throw refused[0]!;
   found.sort((a, b) => a.id.localeCompare(b.id));
-  const res = syncNetworks(db, row, 'Meraki', found, (l) => l.source_id !== '' && !read.has(l.source_id) && refused.length > 0 || unread.has(l.external_id.split(':')[0]!));
+  const res = await syncNetworks(db, row, 'Meraki', found, (l) => l.source_id !== '' && !read.has(l.source_id) && refused.length > 0 || unread.has(l.external_id.split(':')[0]!));
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }

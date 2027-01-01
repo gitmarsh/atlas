@@ -40,7 +40,7 @@ export class Database {
     };
   }
   /** Several statements in one text, without values. */
-  exec(sql: string): Promise<void> { return this.#ask(() => this.raw.exec(sql)); }
+  async exec(sql: string): Promise<void> { return await this.#ask(() => this.raw.exec(sql)); }
 
   /** Runs `fn` in a transaction. It holds all the way or not at all. */
   async tx<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -105,8 +105,8 @@ export async function migrate(db: DB): Promise<void> {
 
 /** Runs `fn` inside a transaction; rolls back when it throws. Transactions run one after another, so what `fn` reads
  *  stays true until it is done. Not to be nested, and nothing in it may wait for another service. */
-export function tx<T>(db: DB, fn: () => T | Promise<T>): Promise<T> {
-  return db.tx(fn);
+export async function tx<T>(db: DB, fn: () => T | Promise<T>): Promise<T> {
+  return await db.tx(fn);
 }
 
 /** Runs `sql` with `args`, returning every row. */

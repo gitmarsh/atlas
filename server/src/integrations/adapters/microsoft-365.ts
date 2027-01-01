@@ -68,7 +68,7 @@ const m365: Adapter = {
     }
     const domains = ((org.verifiedDomains ?? []) as Row[]), first = (flag: string) => text(domains.find((d) => d[flag] === true)?.name), main = first('isDefault') || text(domains[0]?.name);
     if (main) devices.push(tenantRecord({ id: 'tenant', tenant, name: text(org.displayName), domain: main, initial: first('isInitial'), domains: domains.map((d) => text(d.name)), more: orgFacts(org) }));
-    return finish(db, row, M, [source(tenant, org.displayName)], devices, notes);
+    return await finish(db, row, M, [source(tenant, org.displayName)], devices, notes);
   },
   async test(ctx) {
     await list(ctx, '/organization', { $select: 'id,displayName' });

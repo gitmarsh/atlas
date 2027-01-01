@@ -29,31 +29,31 @@ export function tokenHash(token: string): string {
 }
 
 /** Creates a session for `userId` and returns the raw token (show once, store hashed). */
-export function createSession(db: DB, userId: string, via: 'password' | 'sso' = 'password'): string {
+export async function createSession(db: DB, userId: string, via: 'password' | 'sso' = 'password'): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, via) VALUES (?, ?, ?, ?, ?, ?)')
+  await db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, via) VALUES (?, ?, ?, ?, ?, ?)')
     .run(tokenHash(token), userId, new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString(), new Date(now).toISOString(), via);
   return token;
 }
 
-export function deleteSession(db: DB, token: string): void {
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash(token));
+export async function deleteSession(db: DB, token: string): Promise<void> {
+  await db.prepare('DELETE FROM sessions WHERE id = ?').run(tokenHash(token));
 }
 
 /** Looks the token up, loads the user, touches the session. Null when unknown, expired, or unused for `idleMinutes`. */
-export function userForToken(db: DB, token: string, idleMinutes: number): SessionUser | null {
-  const row = db.prepare(
+export async function userForToken(db: DB, token: string, idleMinutes: number): Promise<SessionUser | null> {
+  const row = await db.prepare(
     `SELECT u.id, u.name, u.role, u.email FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = ? AND s.expires_at > ? AND s.last_seen_at > ?`,
   ).get(tokenHash(token), nowIso(), new Date(Date.now() - idleMinutes * 60_000).toISOString()) as SessionUser | undefined;
-  if (row) db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso(), tokenHash(token));
+  if (row) await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso(), tokenHash(token));
   return row ?? null;
 }
 
 /** Loads a user by id without a session (admin listing, API keys). */
-export function userById(db: DB, id: string): SessionUser | null {
-  return (db.prepare('SELECT id, name, role, email FROM users WHERE id = ?').get(id) as SessionUser | undefined) ?? null;
+export async function userById(db: DB, id: string): Promise<SessionUser | null> {
+  return (await db.prepare('SELECT id, name, role, email FROM users WHERE id = ?').get(id) as SessionUser | undefined) ?? null;
 }
 
 /** `keep` false: the browser forgets it when it closes. */

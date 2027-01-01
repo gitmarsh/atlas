@@ -29,12 +29,12 @@ export class MappingTools implements Extra {
   private known = new Map<string, { templates: Counted[]; now: Mapping }>();
   constructor(private db: DB) {}
   /** For administrators, when a connection syncs documents. */
-  static for(db: DB, user: SessionUser): MappingTools | null {
-    return user.role === 'admin' && !user.scope && connections(db).length ? new MappingTools(db) : null;
+  static async for(db: DB, user: SessionUser): Promise<MappingTools | null> {
+    return user.role === 'admin' && !user.scope && (await connections(db)).length ? new MappingTools(db) : null;
   }
 
   async run(name: string, input: Record<string, unknown>): Promise<string> {
-    const text = (k: string) => (typeof input[k] === 'string' ? (input[k] as string).trim() : ''), rows = connections(this.db), row = text('connection') ? rows.find((r) => same(r.name, text('connection'))) : rows.length === 1 ? rows[0] : undefined;
+    const text = (k: string) => (typeof input[k] === 'string' ? (input[k] as string).trim() : ''), rows = await connections(this.db), row = text('connection') ? rows.find((r) => same(r.name, text('connection'))) : rows.length === 1 ? rows[0] : undefined;
     if (!row) throw new Error(`Name the connection: ${rows.map((r) => r.name).join(', ')}`);
     const { templates, now } = await this.read(row);
     const layoutOf = (n: string) => { const hit = now.layouts.find((l) => same(l.name, n)); if (!hit) throw new Error(`There is no kind of asset “${n}”. There are: ${now.layouts.map((l) => l.name).join(', ')}`); return hit; };
@@ -61,7 +61,7 @@ export class MappingTools implements Extra {
       else throw new Error(`${at?.name ?? 'A list of its own'} has no field “${dest}”${at ? `. It has: ${at.fields.map((x) => x.label).join(', ')}` : '. Use “new field” or “leave out”'}`);
     }
     const before = this.proposals.find((p) => p.connection === row.id && p.body.manual), body: MappingInput = { manual: true, templates: [...(before?.body.templates ?? now.templates.map(whole)).filter((x) => x.id !== t.id), next] };
-    checkMapping(this.db, templates, body);
+    await checkMapping(this.db, templates, body);
     const moved = to !== t.to || device !== t.device, lines = [...(before?.lines ?? []), `${t.name}${moved ? ` → ${place(now, { ...t, to, device })}` : ''} (${t.documents} ${t.documents === 1 ? 'document' : 'documents'})`, ...said], names = [...new Set([...(before?.body.templates ? before.title.replace(/^Mapping of /, '').split(', ') : []), t.name])];
     this.propose({ kind: 'mapping', connection: row.id, title: `Mapping of ${names.join(', ')}`, lines, body });
     return `Prepared, nothing is changed yet:\n${lines.join('\n')}\nThe person applies it with the button under your answer. The documents move with the next sync.`;
@@ -69,8 +69,8 @@ export class MappingTools implements Extra {
   private propose(p: Proposal): void { this.proposals = [...this.proposals.filter((x) => x.connection !== p.connection), p]; }
   private async read(row: IntegrationRow) {
     let hit = this.known.get(row.id);
-    if (!hit) { const templates = await templatesWithFields(contextFor(row), wanted(this.db, row), wantsSecrets(row)); this.known.set(row.id, (hit = { templates, now: mappingJson(this.db, row.id, templates) })); }
+    if (!hit) { const templates = await templatesWithFields(contextFor(row), await wanted(this.db, row), wantsSecrets(row)); this.known.set(row.id, (hit = { templates, now: await mappingJson(this.db, row.id, templates) })); }
     return hit;
   }
 }
-const connections = (db: DB) => all<IntegrationRow>(db, "SELECT * FROM integrations WHERE provider = 'ninjaone' ORDER BY name").filter((r) => docsMode(r));
+const connections = async (db: DB) => (await all<IntegrationRow>(db, "SELECT * FROM integrations WHERE provider = 'ninjaone' ORDER BY name")).filter((r) => docsMode(r));

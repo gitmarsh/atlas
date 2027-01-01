@@ -61,7 +61,7 @@ beforeEach(async () => {
     return json({ message: 'nope' }, 404);
   });
   t = await makeTestApp();
-  for (const table of ['articles', 'asset_comments']) t.db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['articles', 'asset_comments']) await t.db.prepare(`DELETE FROM ${table}`).run();
   id = (await call('POST', '/api/admin/integrations', { provider: 'ninjaone', name: 'Ninja', credentials: { clientId: `c-${Math.random()}`, clientSecret: 's' }, schedule: 'manual' })).body.id;
   await call('POST', `/api/admin/integrations/${id}/sync`, {});
   await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: 'exampleco' }] });
@@ -75,7 +75,7 @@ const articles = async () => (await call('GET', '/api/workspace')).body.articles
 const article = async (name: string) => (await articles()).find((a) => a.name === name)!;
 const asset = async (name: string) => ((await call('GET', '/api/workspace')).body.assets as Rec[]).find((a) => a.name === name)!;
 const value = (a: Rec, label: string) => { const f = a.fields.find((x: Rec) => x.l === label); return f?.html ?? f?.v; };
-const editAsset = async (a: Rec, changes: Record<string, unknown>) => { const l = (await call('GET', '/api/asset-layouts')).body.items.find((x: Rec) => x.id === a.layout) as Rec; return call('PUT', `/api/assets/${a.id}`, { fields: l.fields.map((f: Rec) => ({ fieldId: f.id, value: changes[f.label] ?? value(a, f.label) ?? '' })) }); };
+const editAsset = async (a: Rec, changes: Record<string, unknown>) => { const l = (await call('GET', '/api/asset-layouts')).body.items.find((x: Rec) => x.id === a.layout) as Rec; return await call('PUT', `/api/assets/${a.id}`, { fields: l.fields.map((f: Rec) => ({ fieldId: f.id, value: changes[f.label] ?? value(a, f.label) ?? '' })) }); };
 /** Time passes, so that an edit is later than the last comparison. */
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -348,12 +348,12 @@ describe('choosing which templates come along', () => {
 describe('many documents', () => {
   it('lets Atlas answer while they come in, and writes nothing when nothing changed', async () => {
     for (let n = 0; n < 600; n++) docs.push({ ...docs[0]!, documentId: 1000 + n, documentName: `Site ${n}` });
-    await set('in'); const seen = new Set<number>(), count = () => (t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
-    const look = setInterval(() => seen.add(count()), 1); await sync(); clearInterval(look);
-    expect(count()).toBe(603); expect([...seen].filter((n) => n > 0 && n < 603).length).toBeGreaterThan(1);
-    const written = () => (t.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n, stamps = () => t.db.prepare('SELECT external_id, checked_at FROM doc_links ORDER BY 1').all();
-    const before = stamps(), at = written(); await tick(); expect((await sync()).upserted).toBe(0);
-    expect(stamps()).toEqual(before); expect(written() - at).toBeLessThan(20);
+    await set('in'); const seen = new Set<number>(), count = async () => (await t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
+    const look = setInterval(() => { void count().then((n) => seen.add(n)); }, 1); await sync(); clearInterval(look);
+    expect(await count()).toBe(603); expect([...seen].filter((n) => n > 0 && n < 603).length).toBeGreaterThan(1);
+    const written = async () => (await t.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n, stamps = () => t.db.prepare('SELECT external_id, checked_at FROM doc_links ORDER BY 1').all();
+    const before = await stamps(), at = await written(); await tick(); expect((await sync()).upserted).toBe(0);
+    expect(await stamps()).toEqual(before); expect(await written() - at).toBeLessThan(20);
   });
 });
 

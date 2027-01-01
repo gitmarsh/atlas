@@ -34,9 +34,9 @@ export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const nameSchema = z.string().trim().min(1, 'Enter a name').max(120);
 export const roleSchema = z.enum(['admin', 'user', 'portal']);
 
-export function userOut(db: DB, row: UserRow): Record<string, unknown> {
-  const groups = all<{ name: string }>(db, `SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.name`, row.id);
-  const groupIds = all<{ id: string }>(db, 'SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.name', row.id).map((g) => g.id);
+export async function userOut(db: DB, row: UserRow): Promise<Record<string, unknown>> {
+  const groups = await all<{ name: string }>(db, `SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.name`, row.id);
+  const groupIds = (await all<{ id: string }>(db, 'SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.name', row.id)).map((g) => g.id);
   return {
     id: row.id,
     name: row.name,
@@ -53,43 +53,43 @@ export function publicUser(row: { id: string; name: string; email: string; role:
   return { id: row.id, name: row.name, email: row.email, role: row.role };
 }
 
-export function getUser(db: DB, id: string): UserRow {
-  const row = one<UserRow>(db, 'SELECT id, email, name, role, created_at, last_login_at FROM users WHERE id = ?', id);
+export async function getUser(db: DB, id: string): Promise<UserRow> {
+  const row = await one<UserRow>(db, 'SELECT id, email, name, role, created_at, last_login_at FROM users WHERE id = ?', id);
   if (!row) throw ApiError.notFound('User');
   return row;
 }
 
 /** Throws 409 when another user already has `email`. */
-export function assertEmailFree(db: DB, email: string, exceptId?: string): void {
-  const row = one(db, 'SELECT id FROM users WHERE lower(email) = lower(?)', email);
+export async function assertEmailFree(db: DB, email: string, exceptId?: string): Promise<void> {
+  const row = await one(db, 'SELECT id FROM users WHERE lower(email) = lower(?)', email);
   if (row && row.id !== exceptId) throw new ApiError(409, 'conflict', `A user with the email ${email} already exists`);
 }
 
 export const groupIdsSchema = z.array(z.string().min(1)).max(200).default([]);
 
 /** Resolves group ids, 400 when one is unknown. */
-export function resolveGroupIds(db: DB, ids: string[]): string[] {
-  const known = new Set(all<{ id: string }>(db, 'SELECT id FROM groups').map((g) => g.id));
+export async function resolveGroupIds(db: DB, ids: string[]): Promise<string[]> {
+  const known = new Set((await all<{ id: string }>(db, 'SELECT id FROM groups')).map((g) => g.id));
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length) throw ApiError.badRequest('Unknown group', { groupIds: `Unknown group: ${unknown.join(', ')}` });
   return [...new Set(ids)];
 }
 
-export function setGroupMembers(db: DB, groupId: string, userIds: string[]): void {
-  db.prepare('DELETE FROM group_members WHERE group_id = ?').run(groupId);
-  for (const userId of userIds) db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)').run(groupId, userId);
+export async function setGroupMembers(db: DB, groupId: string, userIds: string[]): Promise<void> {
+  await db.prepare('DELETE FROM group_members WHERE group_id = ?').run(groupId);
+  for (const userId of userIds) await db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)').run(groupId, userId);
 }
 
 /** The clients whose passwords a group opens (or closes, for a deny group). */
-export function groupClients(db: DB, g: { id: string; all_clients: number }): { allClients: boolean; clientIds: string[] } {
-  return { allClients: g.all_clients === 1, clientIds: all<{ client_id: string }>(db, 'SELECT client_id FROM group_clients WHERE group_id = ? ORDER BY client_id', g.id).map((r) => r.client_id) };
+export async function groupClients(db: DB, g: { id: string; all_clients: number }): Promise<{ allClients: boolean; clientIds: string[] }> {
+  return { allClients: g.all_clients === 1, clientIds: (await all<{ client_id: string }>(db, 'SELECT client_id FROM group_clients WHERE group_id = ? ORDER BY client_id', g.id)).map((r) => r.client_id) };
 }
 
-export function setGroupClients(db: DB, groupId: string, clientIds: string[]): void {
-  db.prepare('DELETE FROM group_clients WHERE group_id = ?').run(groupId);
+export async function setGroupClients(db: DB, groupId: string, clientIds: string[]): Promise<void> {
+  await db.prepare('DELETE FROM group_clients WHERE group_id = ?').run(groupId);
   for (const id of new Set(clientIds)) {
-    if (!one(db, 'SELECT id FROM companies WHERE id = ?', id)) throw ApiError.badRequest('Unknown client', { clientIds: `Unknown client: ${id}` });
-    db.prepare('INSERT INTO group_clients (group_id, client_id) VALUES (?, ?)').run(groupId, id);
+    if (!await one(db, 'SELECT id FROM companies WHERE id = ?', id)) throw ApiError.badRequest('Unknown client', { clientIds: `Unknown client: ${id}` });
+    await db.prepare('INSERT INTO group_clients (group_id, client_id) VALUES (?, ?)').run(groupId, id);
   }
 }
 
@@ -116,14 +116,14 @@ export function defaultSettings(section: string, frameSources: string[] = []): R
   }
 }
 
-export function getSettings<T extends object>(db: DB, section: string): T | null {
-  const row = one<{ value: string }>(db, 'SELECT value FROM settings WHERE section = ?', section);
+export async function getSettings<T extends object>(db: DB, section: string): Promise<T | null> {
+  const row = await one<{ value: string }>(db, 'SELECT value FROM settings WHERE section = ?', section);
   return row ? (JSON.parse(row.value) as T) : null;
 }
 
 /** The saved section merged over its defaults (deep for one level). */
-export function settingsWithDefaults<T extends object>(db: DB, section: string): T {
-  const saved = getSettings<T>(db, section);
+export async function settingsWithDefaults<T extends object>(db: DB, section: string): Promise<T> {
+  const saved = await getSettings<T>(db, section);
   const base = defaultSettings(section);
   if (!saved) return base as T;
   const out: Record<string, unknown> = { ...base };
@@ -133,8 +133,8 @@ export function settingsWithDefaults<T extends object>(db: DB, section: string):
   return out as T;
 }
 
-export function saveSettings(db: DB, section: string, value: object, userId: string | null): void {
-  db.prepare(
+export async function saveSettings(db: DB, section: string, value: object, userId: string | null): Promise<void> {
+  await db.prepare(
     `INSERT INTO settings (section, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
      ON CONFLICT(section) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
   ).run(section, JSON.stringify(value), nowIso(), userId);

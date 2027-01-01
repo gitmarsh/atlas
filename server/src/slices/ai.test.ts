@@ -70,8 +70,8 @@ it('hands out the keys only to people who may see them, and writes it down', asy
   expect(r.headers['cache-control']).toBe('no-store');
   expect(r.json().items).toEqual([{ name: 'TICKETS_AUTHORIZATION', for: 'tickets, Authorization', value: 'tk-777' }, { name: 'TICKETS_X_KEY', for: 'tickets, X-Key', value: 'tk-777' }, { name: 'FILES_TOKEN', for: 'files, FILES_TOKEN', value: 'tk-777' }]);
   expect((await keys(w.model.id)).json().items).toMatchObject([{ name: 'ANTHROPIC_API_KEY', value: 'tk-777' }]);
-  expect((t.db.prepare("SELECT action FROM activity_log WHERE title = 'Ticket key' AND action LIKE 'used%'").all() as Rec[]).map((x) => x.action)).toEqual(['used for “Service desk”:', 'used for “Opus”:']);
-  const no = await keys(w.agent.id, t.addUser('tech@example.com')); expect(no.body).not.toContain('tk-777'); expect(no.json().items[0].error).toMatch(/gone/);
+  expect((await t.db.prepare("SELECT action FROM activity_log WHERE title = 'Ticket key' AND action LIKE 'used%'").all() as Rec[]).map((x) => x.action)).toEqual(['used for “Service desk”:', 'used for “Opus”:']);
+  const no = await keys(w.agent.id, await t.addUser('tech@example.com')); expect(no.body).not.toContain('tk-777'); expect(no.json().items[0].error).toMatch(/gone/);
   const typed = [{ transport: 'http', url: 'https://x.example', headers: [{ name: 'Authorization', before: 'Bearer ', source: { from: 'text', text: 'abcdef123' } }] }, { transport: 'stdio', command: 'x', args: ['--api-key=abcdef123456'] }, { transport: 'http', url: 'https://x.example/?api_key=abcdef123' }];
   for (const data of typed) expect((await post(t, '/api/ai', { kind: 'connection', name: 'Bad', data })).json().error.message).toMatch(/under Passwords/);
 });

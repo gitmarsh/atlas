@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PACE } from '../integrations/adapters/meraki-api.js';
+import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -70,13 +71,13 @@ beforeEach(async () => {
   asked = []; id = (await call('POST', '/api/admin/integrations', { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' })).id;
 });
 afterEach(async () => { vi.unstubAllGlobals(); Object.assign(PACE, { perSecond: 5 }); await t.close(); });
-const start = async () => { await sync(); await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: 'o1', companyId: 'exampleco' }] }); return sync(); };
+const start = async () => { await sync(); await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: 'o1', companyId: 'exampleco' }] }); return await sync(); };
 
 it('reads the details only for clients that are mapped, and stores no secret', async () => {
   await sync();
   expect(asked.filter((x) => /\/networks\/N|inventory|admins|uplinks/.test(x))).toEqual([]);
   expect(await start()).toMatchObject({ status: 'ok', note: '11 added' });
-  const everything = JSON.stringify(['assets', 'asset_fields', 'asset_links', 'integration_objects', 'integration_runs'].map((x) => t.db.prepare(`SELECT * FROM ${x}`).all()));
+  const everything = JSON.stringify(await mapSeq(['assets', 'asset_fields', 'asset_links', 'integration_objects', 'integration_runs'], (x) => t.db.prepare(`SELECT * FROM ${x}`).all()));
   expect(everything).toContain('Guest'); for (const s of SECRETS) expect(everything).not.toContain(s);
   expect(await sync()).toMatchObject({ upserted: 0, note: null });
 });
@@ -188,15 +189,15 @@ it('blanks and removes nothing when a question is refused', async () => {
 
 it('leaves what somebody typed', async () => {
   await start(); const ap = await asset('AP-1');
-  t.db.prepare("UPDATE asset_fields SET value = 'Ours' WHERE asset_id = ? AND label = 'Wi-Fi networks'").run(ap.id);
+  await t.db.prepare("UPDATE asset_fields SET value = 'Ours' WHERE asset_id = ? AND label = 'Wi-Fi networks'").run(ap.id);
   await sync(); expect((await asset('AP-1'))['Wi-Fi networks']).toBe('Ours');
 });
 
 it('brings sensors that came in as network devices over to the sensors', async () => {
   await start(); const freezer = await asset('Freezer'), other = await asset('LTE');
-  t.db.prepare("INSERT OR IGNORE INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES ('network-devices', 'Network Devices', 'network', '', 99, '[]', '[]', '', '', '')").run();
-  t.db.prepare("UPDATE assets SET layout_id = 'network-devices' WHERE id IN (?, ?)").run(freezer.id, other.id);
-  t.db.exec(readFileSync(new URL('../migrations/144_meraki_sensors.sql', import.meta.url), 'utf8'));
+  await t.db.prepare("INSERT OR IGNORE INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES ('network-devices', 'Network Devices', 'network', '', 99, '[]', '[]', '', '', '')").run();
+  await t.db.prepare("UPDATE assets SET layout_id = 'network-devices' WHERE id IN (?, ?)").run(freezer.id, other.id);
+  await t.db.exec(readFileSync(new URL('../migrations/144_meraki_sensors.sql', import.meta.url), 'utf8'));
   expect((await asset('Freezer')).layout).toBe('environment-sensors'); expect((await asset('LTE')).layout).toBe('network-devices');
   expect(await sync()).toMatchObject({ status: 'ok' }); expect(await asset('Freezer')).toMatchObject({ Model: 'Cisco Meraki MT10', 'Serial Number': 'QT', 'Device type': 'Sensor' });
 });

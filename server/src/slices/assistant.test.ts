@@ -39,8 +39,8 @@ describe('MCP', () => {
     expect((await call(h, 'list', { type: 'client' })).text).toBe(`1 in all\nclient ${other}: Other`);
     expect((await call(h, 'search', { query: 'server' })).text).toBe('Nothing found');
     expect((await call(h, 'read', { type: 'asset', id: w.assets[0].id })).failed).toBe(true);
-    const tech = t.addUser('tech@ariat.local'), id = (t.db.prepare("SELECT id FROM users WHERE email = 'tech@ariat.local'").get() as { id: string }).id; void tech;
-    const mine = await key(); t.db.prepare('UPDATE api_keys SET created_by = ?').run(id);
+    const tech = await t.addUser('tech@ariat.local'), id = (await t.db.prepare("SELECT id FROM users WHERE email = 'tech@ariat.local'").get() as { id: string }).id; void tech;
+    const mine = await key(); await t.db.prepare('UPDATE api_keys SET created_by = ?').run(id);
     expect((await call(mine, 'list', { type: 'password' })).text).toBe('None');
   });
 });
@@ -55,7 +55,7 @@ describe('the assistant', () => {
     expect((await put(t, '/api/admin/ai', { provider: 'anthropic' })).json().error.details.key).toBe('Enter the API key');
     const s = await put(t, '/api/admin/ai', { provider: 'anthropic', key: 'sk-ant-xyz' });
     expect(s.json()).toMatchObject({ provider: 'anthropic', hasKey: true });
-    expect(JSON.stringify([s.json(), t.db.prepare('SELECT * FROM settings').all(), (await get(t, '/api/workspace')).json()])).not.toContain('sk-ant-xyz');
+    expect(JSON.stringify([s.json(), await t.db.prepare('SELECT * FROM settings').all(), (await get(t, '/api/workspace')).json()])).not.toContain('sk-ant-xyz');
     const nas = (await get(t, '/api/workspace')).json().assets.find((a: { layout: string }) => a.layout === 'nas');
     const thinking = { type: 'thinking', thinking: '', signature: 'sig' };
     const seen = provider(
@@ -81,7 +81,7 @@ describe('the assistant', () => {
     await post(t, '/api/assistant', { turns, page: { type: 'company', id: 'exampleco' } });
     expect(sent(1)).toContain('client exampleco: ExampleCo');
     await post(t, '/api/assistant', { turns, page: { type: 'users', id: 'x' } });
-    const tech = t.addUser('tech@ariat.local');
+    const tech = await t.addUser('tech@ariat.local');
     expect((await t.as(tech, { method: 'POST', url: '/api/assistant', payload: { turns, page: { type: 'password', id: w.passwords[0].id } } })).statusCode).toBe(200);
     expect([sent(2), sent(3)]).toEqual(['Is it covered?', 'Is it covered?']);
   });

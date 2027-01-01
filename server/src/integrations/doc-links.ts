@@ -21,30 +21,30 @@ export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;
 export const clashOf = (l: Pick<DocLink, 'clash'>) => (l.clash ? (JSON.parse(l.clash) as string[]) : []);
 /** A machine can have two: a document and its custom fields. The one that needs a person comes first. */
 export const linksOf = (db: DB, type: DocRecord, id: string) => all<DocLink>(db, "SELECT * FROM doc_links WHERE record_type = ? AND record_id = ? ORDER BY clash = '', problem = '', kind", type, id);
-export const linkOf = (db: DB, type: DocRecord, id: string) => linksOf(db, type, id)[0] ?? null;
+export const linkOf = async (db: DB, type: DocRecord, id: string) => (await linksOf(db, type, id))[0] ?? null;
 
 type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string; own: number };
 const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, l.guest = 1 OR (l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id)) AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
 const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, /** An asset of its own: a device, or a location that has a record. */ device: r.own === 1 }; };
 /** null for a record that is not synced, or whose connection has documentation turned off. */
-export function docJson(db: DB, type: DocRecord, id: string) {
-  const list = all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).filter((x) => !!x);
+export async function docJson(db: DB, type: DocRecord, id: string) {
+  const list = (await all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id)).map(shape).filter((x) => !!x);
   return list.length ? { ...(list.find((x) => x.clash || x.problem) ?? list.find((x) => x.mode === 'in') ?? list[0]!), device: list.every((x) => x.device) } : null;
 }
-export const docJsonAll = (db: DB, type: DocRecord) => new Map(all<Shown>(db, SHOWN, type).map((r) => [r.record_id, shape(r)]));
+export const docJsonAll = async (db: DB, type: DocRecord) => new Map((await all<Shown>(db, SHOWN, type)).map((r) => [r.record_id, shape(r)]));
 
 /** The connection that is right about the synced values of this record, when they are read-only copies. */
-export const ownerOf = (db: DB, type: string, id: string): string | null => (type === 'article' || type === 'asset' ? all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).find((x) => x && x.mode === 'in')?.name ?? null : null);
+export const ownerOf = async (db: DB, type: string, id: string): Promise<string | null> => (type === 'article' || type === 'asset' ? (await all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id)).map(shape).find((x) => x && x.mode === 'in')?.name ?? null : null);
 /** `whole`: about the record itself. A device or a location is an asset of its own, only its custom fields are copies. */
-export function refuseCopy(db: DB, type: string, id: string, whole = false): void {
-  if (whole && type === 'asset' && docJson(db, 'asset', id)?.device) return;
-  const by = ownerOf(db, type, id);
+export async function refuseCopy(db: DB, type: string, id: string, whole = false): Promise<void> {
+  if (whole && type === 'asset' && (await docJson(db, 'asset', id))?.device) return;
+  const by = await ownerOf(db, type, id);
   if (by) throw new ApiError(409, 'conflict', `This is a copy from ${by}. Change it there, and it changes here with the next sync`);
 }
 
 /** For the list of connections: how many need a person. */
-export function docState(db: DB, integrationId: string) {
-  return all<{ type: DocRecord; id: string; name: string; client: string | null; problem: string }>(db, `SELECT l.record_type AS type, l.record_id AS id, COALESCE(a.name, s.name) AS name, c.name AS client, l.problem FROM doc_links l
+export async function docState(db: DB, integrationId: string) {
+  return await all<{ type: DocRecord; id: string; name: string; client: string | null; problem: string }>(db, `SELECT l.record_type AS type, l.record_id AS id, COALESCE(a.name, s.name) AS name, c.name AS client, l.problem FROM doc_links l
     LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id LEFT JOIN companies c ON c.id = COALESCE(a.company_id, s.company_id)
     WHERE l.integration_id = ? AND l.resting = 0 AND (l.clash <> '' OR l.problem <> '') AND COALESCE(a.id, s.id) IS NOT NULL ORDER BY name COLLATE NOCASE LIMIT 500`, integrationId);
 }

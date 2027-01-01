@@ -11,6 +11,7 @@
 import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { coerceFieldValue, parseDateValue, templateRows, type FieldType, type LayoutField } from '../lib/asset-fields.js';
 import { LAYOUT_GROUPS } from '../lib/layout-groups.js';
+import { eachSeq, filterSeq, mapSeq } from '../lib/seq.js';
 import { logActivity } from '../records.js';
 import { leaveClient } from '../slices/moving.js';
 import type { IntegrationRow } from './runner.js';
@@ -57,13 +58,13 @@ const key = (s: string) => s.trim().toLowerCase();
 const NAME = ''; // the asset's name, in `synced`
 
 /** `leave` names devices that could not be read this time: missing from the list, but not gone. */
-export function syncAssets(db: DB, integration: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], status: FieldSpec, leave: (externalId: string) => boolean = () => false) {
-  return tx(db, () => {
+export async function syncAssets(db: DB, integration: IntegrationRow, provider: string, sources: SourceInput[], devices: Device[], status: FieldSpec, leave: (externalId: string) => boolean = () => false) {
+  return await tx(db, async () => {
     const id = integration.id;
-    const links = new Map(all<LinkRow>(db, 'SELECT external_id, source_id, asset_id, synced FROM asset_links WHERE integration_id = ?', id).map((l) => [l.external_id, l]));
+    const links = new Map((await all<LinkRow>(db, 'SELECT external_id, source_id, asset_id, synced FROM asset_links WHERE integration_id = ?', id)).map((l) => [l.external_id, l]));
     const live = [...links.values()].filter((l) => l.asset_id && !leave(l.external_id)).length;
     if (!devices.length && live) throw new ConnectError(`${provider} returned no devices, so the ${live} synced assets were left alone. Check what this API client can see`);
-    const clients = refreshSources(db, id, sources);
+    const clients = await refreshSources(db, id, sources);
     const layouts = new LayoutBook(db, id);
     const twins = new TwinFinder(db, id);
     const count = { added: 0, linked: 0, updated: 0, gone: 0, unmapped: 0, deleted: 0 };
@@ -77,35 +78,35 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
       if (link && !link.asset_id) { count.deleted++; continue; }
       if (!link && !d.importable) continue;
 
-      let asset = link ? one<AssetRow>(db, 'SELECT id, company_id, layout_id, name FROM assets WHERE id = ?', link.asset_id)! : twins.find(client, d);
+      let asset = link ? (await one<AssetRow>(db, 'SELECT id, company_id, layout_id, name FROM assets WHERE id = ?', link.asset_id))! : await twins.find(client, d);
       const isNew = !asset;
       if (!asset) {
         const now = nowIso();
-        asset = { id: newId('ast'), company_id: client, layout_id: layouts.ensure(d.layout), name: d.name };
-        run(db, 'INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', asset.id, client, asset.layout_id, d.name, now, now, integration.name);
+        asset = { id: newId('ast'), company_id: client, layout_id: await layouts.ensure(d.layout), name: d.name };
+        await run(db, 'INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', asset.id, client, asset.layout_id, d.name, now, now, integration.name);
         count.added++;
         addedPer.set(client, (addedPer.get(client) ?? 0) + 1);
       } else if (!link) count.linked++;
 
       const synced = link ? (JSON.parse(link.synced) as Record<string, string>) : {};
       const facts = [...d.facts, { spec: status, value: d.over || 'Active' }];
-      const others = isNew ? [] : claims(db, id, asset.id), shared = others.length > 0;
-      const changed = fill(db, layouts, asset, facts, synced, isNew, others);
-      if (!shared && asset.name !== d.name && asset.name === synced[NAME]) { run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
-      if (!shared && asset.company_id !== client) { leaveClient(db, 'asset', asset.id); run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
+      const others = isNew ? [] : await claims(db, id, asset.id), shared = others.length > 0;
+      const changed = await fill(db, layouts, asset, facts, synced, isNew, others);
+      if (!shared && asset.name !== d.name && asset.name === synced[NAME]) { await run(db, 'UPDATE assets SET name = ? WHERE id = ?', d.name, asset.id); changed.add(NAME); }
+      if (!shared && asset.company_id !== client) { await leaveClient(db, 'asset', asset.id); await run(db, 'UPDATE assets SET company_id = ? WHERE id = ?', client, asset.id); changed.add('client'); }
       synced[NAME] = d.name;
-      if (changed.size && !isNew) { touch(db, asset.id, integration.name); if (link) count.updated++; }
-      save(db, id, d.id, d.sourceId, asset.id, synced, link);
+      if (changed.size && !isNew) { await touch(db, asset.id, integration.name); if (link) count.updated++; }
+      await save(db, id, d.id, d.sourceId, asset.id, synced, link);
     }
 
     for (const link of links.values()) {
       if (!link.asset_id || leave(link.external_id)) continue;
-      const asset = one<AssetRow>(db, 'SELECT id, company_id, layout_id, name FROM assets WHERE id = ?', link.asset_id)!;
+      const asset = (await one<AssetRow>(db, 'SELECT id, company_id, layout_id, name FROM assets WHERE id = ?', link.asset_id))!;
       const synced = JSON.parse(link.synced) as Record<string, string>;
-      if (fill(db, layouts, asset, [{ spec: status, value: `Removed from ${provider}` }], synced, false, []).size) { touch(db, asset.id, integration.name); count.gone++; }
-      save(db, id, link.external_id, link.source_id, asset.id, synced, link);
+      if ((await fill(db, layouts, asset, [{ spec: status, value: `Removed from ${provider}` }], synced, false, [])).size) { await touch(db, asset.id, integration.name); count.gone++; }
+      await save(db, id, link.external_id, link.source_id, asset.id, synced, link);
     }
-    for (const [client, n] of addedPer) logActivity(db, { actorName: integration.name, action: `imported ${n} ${n === 1 ? 'asset' : 'assets'} from`, title: provider, companyId: client });
+    for (const [client, n] of addedPer) await logActivity(db, { actorName: integration.name, action: `imported ${n} ${n === 1 ? 'asset' : 'assets'} from`, title: provider, companyId: client });
 
     const parts = [count.added && `${count.added} added`, count.linked && `${count.linked} matched to existing assets`, count.updated && `${count.updated} updated`, count.gone && `${count.gone} no longer in ${provider}`,
       count.unmapped && `${count.unmapped} not mapped to a client`, count.deleted && `${count.deleted} skipped (deleted in Atlas)`].filter(Boolean);
@@ -113,24 +114,24 @@ export function syncAssets(db: DB, integration: IntegrationRow, provider: string
   });
 }
 
-function touch(db: DB, assetId: string, by: string): void {
-  run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), by, assetId);
+async function touch(db: DB, assetId: string, by: string): Promise<void> {
+  await run(db, 'UPDATE assets SET updated_at = ?, updated_by = ? WHERE id = ?', nowIso(), by, assetId);
 }
-function save(db: DB, integrationId: string, externalId: string, sourceId: string, assetId: string, synced: Record<string, string>, old: LinkRow | undefined): void {
+async function save(db: DB, integrationId: string, externalId: string, sourceId: string, assetId: string, synced: Record<string, string>, old: LinkRow | undefined): Promise<void> {
   const json = JSON.stringify(synced);
   if (old && old.synced === json && old.source_id === sourceId) return;
-  run(db, `INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES (?, ?, ?, ?, ?)
+  await run(db, `INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (integration_id, external_id) DO UPDATE SET source_id = excluded.source_id, asset_id = excluded.asset_id, synced = excluded.synced`, integrationId, externalId, sourceId, assetId, json);
 }
 
 /** The fields of an asset that other connections fill: one set of labels per connection. */
-function claims(db: DB, integrationId: string, assetId: string): Set<string>[] {
-  return all<{ synced: string }>(db, 'SELECT synced FROM asset_links WHERE asset_id = ? AND integration_id <> ?', assetId, integrationId).map((l) => new Set(Object.keys(JSON.parse(l.synced) as object)));
+async function claims(db: DB, integrationId: string, assetId: string): Promise<Set<string>[]> {
+  return (await all<{ synced: string }>(db, 'SELECT synced FROM asset_links WHERE asset_id = ? AND integration_id <> ?', assetId, integrationId)).map((l) => new Set(Object.keys(JSON.parse(l.synced) as object)));
 }
 
 /** Writes the facts into the asset's fields; returns the labels whose change is worth an "updated" stamp. */
-function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts'], synced: Record<string, string>, isNew: boolean, others: Set<string>[]): Set<string> {
-  const rows = all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
+async function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts'], synced: Record<string, string>, isNew: boolean, others: Set<string>[]): Promise<Set<string>> {
+  const rows = await all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
   const current = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r.value]));
   const writes = new Map<string, string>(), stamped = new Set<string>();
   for (const { spec, value: raw, known } of facts) {
@@ -139,7 +140,7 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
       if (current.get(label) && current.get(label) === synced[label]) { writes.set(label, ''); if (!spec.volatile) stamped.add(label); }
       delete synced[label]; continue;
     }
-    const field = layouts.field(asset.layout_id, spec);
+    const field = await layouts.field(asset.layout_id, spec);
     if (!field || field.type === 'secret' || field.type === 'asset') continue;
     let value: string;
     try { value = coerceFieldValue(field, raw); } catch { continue; } // the admin gave this field another type
@@ -152,12 +153,12 @@ function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts
     writes.set(label, value);
     if (!spec.volatile) stamped.add(label);
   }
-  if (writes.size || isNew) rewrite(db, asset, layouts.fields(asset.layout_id), rows, writes);
+  if (writes.size || isNew) await rewrite(db, asset, await layouts.fields(asset.layout_id), rows, writes);
   return stamped;
 }
 
 /** Stores the rows in the layout's order. Untouched rows keep their formatting; rows the layout no longer has stay at the end. */
-function rewrite(db: DB, asset: AssetRow, fields: LayoutField[], rows: FieldRow[], writes: Map<string, string>): void {
+async function rewrite(db: DB, asset: AssetRow, fields: LayoutField[], rows: FieldRow[], writes: Map<string, string>): Promise<void> {
   const left = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r]));
   const out: FieldRow[] = templateRows(fields).map((t) => {
     if ('h' in t) return { heading: t.h, label: null, value: '', full: 0, href: null, html: null, field_id: null, expiry_date: null };
@@ -168,9 +169,9 @@ function rewrite(db: DB, asset: AssetRow, fields: LayoutField[], rows: FieldRow[
     return { heading: null, label: f.label, value, full: f.wide ? 1 : 0, href: /^https?:\/\/\S+$/.test(value) ? value : null, html: null, field_id: f.id, expiry_date: f.expiry ? parseDateValue(value) : null };
   });
   out.push(...left.values());
-  run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', asset.id);
+  await run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', asset.id);
   const ins = db.prepare('INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  out.forEach((r, i) => ins.run(newId('af'), asset.id, i, r.heading, r.label, r.value, r.full, r.href, r.html, r.field_id, r.expiry_date));
+  await eachSeq(out, async (r, i) => await ins.run(newId('af'), asset.id, i, r.heading, r.label, r.value, r.full, r.href, r.html, r.field_id, r.expiry_date));
 }
 
 /** The layouts in use, and the fields this connection adds to them. */
@@ -178,28 +179,28 @@ class LayoutBook {
   private cache = new Map<string, { fields: LayoutField[]; offered: Set<string> }>();
   constructor(private db: DB, private integrationId: string) {}
 
-  ensure(spec: LayoutSpec): string {
-    if (!one(this.db, 'SELECT id FROM asset_layouts WHERE id = ?', spec.id)) {
-      const now = nowIso(), position = one<{ p: number }>(this.db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts')!.p;
-      run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)", spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), LAYOUT_GROUPS[spec.id] ?? '', now, now);
+  async ensure(spec: LayoutSpec): Promise<string> {
+    if (!await one(this.db, 'SELECT id FROM asset_layouts WHERE id = ?', spec.id)) {
+      const now = nowIso(), position = (await one<{ p: number }>(this.db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
+      await run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)", spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), LAYOUT_GROUPS[spec.id] ?? '', now, now);
     }
     return spec.id;
   }
-  private open(layoutId: string) {
+  private async open(layoutId: string) {
     let l = this.cache.get(layoutId);
     if (!l) {
-      const row = one<{ fields: string }>(this.db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId)!;
-      const offered = all<{ label: string }>(this.db, 'SELECT label FROM asset_sync_fields WHERE integration_id = ? AND layout_id = ?', this.integrationId, layoutId).map((r) => r.label);
+      const row = (await one<{ fields: string }>(this.db, 'SELECT fields FROM asset_layouts WHERE id = ?', layoutId))!;
+      const offered = (await all<{ label: string }>(this.db, 'SELECT label FROM asset_sync_fields WHERE integration_id = ? AND layout_id = ?', this.integrationId, layoutId)).map((r) => r.label);
       this.cache.set(layoutId, (l = { fields: JSON.parse(row.fields) as LayoutField[], offered: new Set(offered) }));
     }
     return l;
   }
-  fields(layoutId: string): LayoutField[] {
-    return this.open(layoutId).fields;
+  async fields(layoutId: string): Promise<LayoutField[]> {
+    return (await this.open(layoutId)).fields;
   }
   /** The field for a fact, added on first use. Undefined when an admin removed it from the layout. */
-  field(layoutId: string, spec: FieldSpec): LayoutField | undefined {
-    const l = this.open(layoutId);
+  async field(layoutId: string, spec: FieldSpec): Promise<LayoutField | undefined> {
+    const l = await this.open(layoutId);
     for (const name of [spec.label, ...(spec.aliases ?? [])]) {
       const hit = l.fields.find((f) => key(f.label) === key(name));
       if (hit) return hit;
@@ -210,8 +211,8 @@ class LayoutBook {
     const at = l.fields.map((f) => f.section).lastIndexOf(spec.section);
     l.fields.splice(at < 0 ? l.fields.length : at + 1, 0, field);
     l.offered.add(key(spec.label));
-    run(this.db, 'INSERT INTO asset_sync_fields (integration_id, layout_id, label) VALUES (?, ?, ?)', this.integrationId, layoutId, key(spec.label));
-    run(this.db, 'UPDATE asset_layouts SET fields = ?, updated_at = ? WHERE id = ?', JSON.stringify(l.fields), nowIso(), layoutId);
+    await run(this.db, 'INSERT INTO asset_sync_fields (integration_id, layout_id, label) VALUES (?, ?, ?)', this.integrationId, layoutId, key(spec.label));
+    await run(this.db, 'UPDATE asset_layouts SET fields = ?, updated_at = ? WHERE id = ?', JSON.stringify(l.fields), nowIso(), layoutId);
     return field;
   }
 }
@@ -221,12 +222,12 @@ class TwinFinder {
   private cache = new Map<string, { asset: AssetRow; owned: boolean; serials: Set<string> }[]>();
   constructor(private db: DB, private integrationId: string) {}
 
-  find(client: string, d: Device): AssetRow | undefined {
+  async find(client: string, d: Device): Promise<AssetRow | undefined> {
     let pool = this.cache.get(client);
     if (!pool) {
-      const owned = new Set(all<{ id: string }>(this.db, 'SELECT asset_id AS id FROM asset_links WHERE asset_id IS NOT NULL').map((r) => r.id));
-      pool = all<AssetRow>(this.db, 'SELECT id, company_id, layout_id, name FROM assets WHERE company_id = ? AND id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL AND integration_id = ?)', client, this.integrationId).map((asset) => ({
-        asset, owned: owned.has(asset.id), serials: new Set(all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) LIKE '%serial%' OR LOWER(label) LIKE '%service tag%')", asset.id).map((r) => key(r.value))),
+      const owned = new Set((await all<{ id: string }>(this.db, 'SELECT asset_id AS id FROM asset_links WHERE asset_id IS NOT NULL')).map((r) => r.id));
+      pool = await mapSeq((await all<AssetRow>(this.db, 'SELECT id, company_id, layout_id, name FROM assets WHERE company_id = ? AND id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL AND integration_id = ?)', client, this.integrationId)), async (asset) => ({
+        asset, owned: owned.has(asset.id), serials: new Set((await all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) LIKE '%serial%' OR LOWER(label) LIKE '%service tag%')", asset.id)).map((r) => key(r.value))),
       }));
       this.cache.set(client, pool);
     }
@@ -235,7 +236,7 @@ class TwinFinder {
     // A name counts only within the same layout, and not when the serial numbers contradict it.
     // The name is not enough for an asset another connection looks after: "Admin" may be two people.
     const byName = d.nameless ? [] : pool.filter((p) => !p.owned && p.asset.layout_id === d.layout.id && names.has(key(p.asset.name)) && !(d.serial && p.serials.size && !p.serials.has(key(d.serial))));
-    const bySame = !bySerial.length && d.same?.value ? pool.filter((p) => p.asset.layout_id === d.layout.id && one(this.db, 'SELECT id FROM asset_fields WHERE asset_id = ? AND LOWER(label) = LOWER(?) AND LOWER(TRIM(value)) = LOWER(TRIM(?))', p.asset.id, d.same!.label, d.same!.value)) : [];
+    const bySame = !bySerial.length && d.same?.value ? await filterSeq(pool, async (p) => p.asset.layout_id === d.layout.id && await one(this.db, 'SELECT id FROM asset_fields WHERE asset_id = ? AND LOWER(label) = LOWER(?) AND LOWER(TRIM(value)) = LOWER(TRIM(?))', p.asset.id, d.same!.label, d.same!.value)) : [];
     const hits = bySerial.length ? bySerial : bySame.length ? bySame : byName;
     if (hits.length !== 1) return undefined; // two candidates: guessing could mix up two machines
     pool.splice(pool.indexOf(hits[0]!), 1);

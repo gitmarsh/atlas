@@ -58,7 +58,7 @@ export const vaultBusy = (id: string): boolean => queues.has(id);
 /** Logs in when needed, unlocks, and runs `fn` while no other call touches this connection's vault. `patience` is how
     long one command may take; somebody who presses Save waits for less than a sync does. */
 export function withVault<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience = TIMEOUT_MS): Promise<T> {
-  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(() => open(ctx, fn, patience));
+  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(async () => await open(ctx, fn, patience));
   queues.set(ctx.id, next);
   void next.catch(() => {}).then(() => { if (queues.get(ctx.id) === next) queues.delete(ctx.id); });
   return next;
@@ -90,5 +90,5 @@ async function open<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience
   const session = { ...env, BW_SESSION: unlocked.raw };
   const bw: Bw = (args, input) => exec(args, session, input, patience);
   await bw(['sync']); // the CLI otherwise answers from its local copy
-  return fn(bw);
+  return await fn(bw);
 }

@@ -45,17 +45,17 @@ export interface RecordRef {
 }
 
 /** Returns the record row or throws 404. `withCompany` also rejects records of another company. */
-export function getRecord(db: DB, type: RecordType, id: string, label?: string): RecordRow {
+export async function getRecord(db: DB, type: RecordType, id: string, label?: string): Promise<RecordRow> {
   const table = RECORD_TABLES[type];
-  const row = db.prepare(`SELECT id, company_id, name, created_at, updated_at FROM ${table} WHERE id = ?`).get(id) as RecordRow | undefined;
+  const row = await db.prepare(`SELECT id, company_id, name, created_at, updated_at FROM ${table} WHERE id = ?`).get(id) as RecordRow | undefined;
   if (!row) throw ApiError.notFound(label ?? (type.charAt(0).toUpperCase() + type.slice(1)));
   return row;
 }
 
 /** Like getRecord but returns null instead of throwing. */
-export function findRecord(db: DB, type: RecordType, id: string): RecordRow | null {
+export async function findRecord(db: DB, type: RecordType, id: string): Promise<RecordRow | null> {
   const table = RECORD_TABLES[type];
-  return (db.prepare(`SELECT id, company_id, name, created_at, updated_at FROM ${table} WHERE id = ?`).get(id) as RecordRow | undefined) ?? null;
+  return (await db.prepare(`SELECT id, company_id, name, created_at, updated_at FROM ${table} WHERE id = ?`).get(id) as RecordRow | undefined) ?? null;
 }
 
 export interface ActivityInput {
@@ -68,14 +68,14 @@ export interface ActivityInput {
 }
 
 /** Appends an entry to the activity log. Call it inside the same transaction as the change it describes. */
-export function logActivity(db: DB, input: ActivityInput): void {
-  db.prepare(
+export async function logActivity(db: DB, input: ActivityInput): Promise<void> {
+  await db.prepare(
     `INSERT INTO activity_log (id, actor_user_id, actor_name, action, title, record_type, record_id, company_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     newId('act'),
     input.actorUserId ?? null,
-    input.actorName ?? (input.actorUserId ? (db.prepare('SELECT name FROM users WHERE id = ?').get(input.actorUserId) as { name: string } | undefined)?.name : undefined) ?? 'System',
+    input.actorName ?? (input.actorUserId ? (await db.prepare('SELECT name FROM users WHERE id = ?').get(input.actorUserId) as { name: string } | undefined)?.name : undefined) ?? 'System',
     input.action,
     input.title,
     input.record?.type ?? null,
@@ -86,13 +86,13 @@ export function logActivity(db: DB, input: ActivityInput): void {
 }
 
 /** Removes flags, favorites, recents and relations that point at a deleted record. */
-export function removeRecordMeta(db: DB, type: RecordType, id: string): void {
-  db.prepare('DELETE FROM flags WHERE record_type = ? AND record_id = ?').run(type, id);
-  deleteFilesOf(db, type, id);
-  db.prepare('DELETE FROM record_labels WHERE record_type = ? AND record_id = ?').run(type, id);
-  db.prepare('DELETE FROM portal_records WHERE record_type = ? AND record_id = ?').run(type, id);
-  db.prepare('DELETE FROM gold_standards WHERE record_type = ? AND record_id = ?').run(type, id);
-  db.prepare('DELETE FROM favorites WHERE record_type = ? AND record_id = ?').run(type, id);
-  db.prepare('DELETE FROM recents WHERE record_type = ? AND record_id = ?').run(type, id);
-  db.prepare('DELETE FROM relations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)').run(type, id, type, id);
+export async function removeRecordMeta(db: DB, type: RecordType, id: string): Promise<void> {
+  await db.prepare('DELETE FROM flags WHERE record_type = ? AND record_id = ?').run(type, id);
+  await deleteFilesOf(db, type, id);
+  await db.prepare('DELETE FROM record_labels WHERE record_type = ? AND record_id = ?').run(type, id);
+  await db.prepare('DELETE FROM portal_records WHERE record_type = ? AND record_id = ?').run(type, id);
+  await db.prepare('DELETE FROM gold_standards WHERE record_type = ? AND record_id = ?').run(type, id);
+  await db.prepare('DELETE FROM favorites WHERE record_type = ? AND record_id = ?').run(type, id);
+  await db.prepare('DELETE FROM recents WHERE record_type = ? AND record_id = ?').run(type, id);
+  await db.prepare('DELETE FROM relations WHERE (a_type = ? AND a_id = ?) OR (b_type = ? AND b_id = ?)').run(type, id, type, id);
 }

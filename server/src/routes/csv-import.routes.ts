@@ -7,6 +7,7 @@ import { newId, tx } from '../db.js';
 import { ApiError, parse, zodDetails } from '../http.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { parseCsv } from '../lib/csv.js';
+import { eachSeq } from '../lib/seq.js';
 import { params, requireCompany } from '../slices/shared.js';
 import { articleSchema, insertArticle } from './articles.routes.js';
 import { companyInput, insertCompany } from './companies.routes.js';
@@ -33,21 +34,21 @@ const paragraphs = (s: string) => s.split(/\n\s*\n/).map((p) => p.trim()).filter
 
 const routes: RoutePlugin = (app, { db }) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
-  const keep = <T>(rows: T[], add: (row: T) => unknown) => { tx(db, () => rows.forEach((r) => add(r))); return { imported: rows.length }; };
-  const clientOf = (req: FastifyRequest) => requireCompany(db, params(req).cid).id;
+  const keep = async <T>(rows: T[], add: (row: T) => Promise<unknown>) => { await tx(db, () => eachSeq(rows, add)); return { imported: rows.length }; };
+  const clientOf = async (req: FastifyRequest) => (await requireCompany(db, params(req).cid)).id;
 
   app.post('/api/companies/import', LARGE, async (req) => {
     const rows = readRows(req.body, { name: 'name', type: 'type', id_number: 'idNumber', address: 'address', city: 'city', state: 'state', zip: 'zip', phone: 'phone', website: 'website' }, companyInput);
-    return keep(rows, (r) => insertCompany(db, req.user!, newId('cmp'), r));
+    return await keep(rows, async (r) => await insertCompany(db, req.user!, newId('cmp'), r));
   });
   app.post('/api/companies/:cid/articles/import', LARGE, async (req) => {
-    const cid = clientOf(req), rows = readRows(req.body, { name: 'name', folder: 'folder', content: 'html' }, articleSchema, (o) => ({ ...o, html: paragraphs(o.html ?? '') }));
-    return keep(rows, (r) => insertArticle(db, req, cid, r));
+    const cid = await clientOf(req), rows = readRows(req.body, { name: 'name', folder: 'folder', content: 'html' }, articleSchema, (o) => ({ ...o, html: paragraphs(o.html ?? '') }));
+    return await keep(rows, async (r) => await insertArticle(db, req, cid, r));
   });
   app.post('/api/companies/:cid/passwords/import', LARGE, async (req) => {
-    const cid = clientOf(req);
-    requirePasswordAccess(db, req.user!, cid);
-    return keep(readRows(req.body, { name: 'name', username: 'username', url: 'url', notes: 'notes' }, createSchema), (r) => insertPassword(db, req, cid, r));
+    const cid = await clientOf(req);
+    await requirePasswordAccess(db, req.user!, cid);
+    return await keep(readRows(req.body, { name: 'name', username: 'username', url: 'url', notes: 'notes' }, createSchema), async (r) => await insertPassword(db, req, cid, r));
   });
 };
 

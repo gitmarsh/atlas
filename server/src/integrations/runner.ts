@@ -3,6 +3,7 @@ import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { PROVIDERS, providerByCode } from './providers.js';
 import { ConnectError, type ConnectContext, type PulledObject } from './types.js';
 import { all, newId, nowIso, run, tx, type DB } from '../db.js';
+import { eachSeq } from '../lib/seq.js';
 
 export interface IntegrationRow {
   id: string;
@@ -69,13 +70,13 @@ export function nextRun(row: IntegrationRow): string | null {
   return new Date(Date.parse(row.last_run_at) + ({ quarter: 900e3, hourly: 3600e3 }[row.schedule] ?? 86400e3)).toISOString();
 }
 
-export function integrationJson(db: DB, row: IntegrationRow): Record<string, unknown> {
+export async function integrationJson(db: DB, row: IntegrationRow): Promise<Record<string, unknown>> {
   const provider = providerByCode(row.provider);
-  const objects = (db.prepare('SELECT kind, COUNT(*) n FROM integration_objects WHERE integration_id = ? GROUP BY kind').all(row.id) as { kind: string; n: number }[])
+  const objects = (await db.prepare('SELECT kind, COUNT(*) n FROM integration_objects WHERE integration_id = ? GROUP BY kind').all(row.id) as { kind: string; n: number }[])
     .reduce<Record<string, number>>((acc, r) => { acc[r.kind] = r.n; return acc; }, {});
-  const passwords = (db.prepare('SELECT COUNT(*) n FROM password_links WHERE integration_id = ?').get(row.id) as { n: number }).n;
+  const passwords = (await db.prepare('SELECT COUNT(*) n FROM password_links WHERE integration_id = ?').get(row.id) as { n: number }).n;
   if (passwords) objects.password = passwords;
-  const assets = (db.prepare('SELECT COUNT(*) n FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL').get(row.id) as { n: number }).n;
+  const assets = (await db.prepare('SELECT COUNT(*) n FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL').get(row.id) as { n: number }).n;
   if (assets) objects.asset = assets;
   return {
     id: row.id,
@@ -100,13 +101,13 @@ export function integrationJson(db: DB, row: IntegrationRow): Record<string, unk
 const AT_ONCE = 1000;
 /** Keeps what one sync brought, and drops what the provider no longer has. Others have their turn in between. */
 export async function storeObjects(db: DB, integrationId: string, kind: string, objects: (PulledObject & { companyId?: string | null })[]): Promise<number> {
-  const seen = nowIso(), before = all<{ id: string; external_id: string }>(db, 'SELECT id, external_id FROM integration_objects WHERE integration_id = ? AND kind = ?', integrationId, kind), now = new Set(objects.map((o) => o.externalId));
+  const seen = nowIso(), before = await all<{ id: string; external_id: string }>(db, 'SELECT id, external_id FROM integration_objects WHERE integration_id = ? AND kind = ?', integrationId, kind), now = new Set(objects.map((o) => o.externalId));
   const insert = db.prepare(`INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`), drop = db.prepare('DELETE FROM integration_objects WHERE id = ?');
-  const inTurns = async <T>(list: T[], each: (x: T) => void) => { for (let i = 0; i < list.length; i += AT_ONCE) { tx(db, () => list.slice(i, i + AT_ONCE).forEach(each)); if (i + AT_ONCE < list.length) await new Promise((next) => setImmediate(next)); } };
-  await inTurns(objects, (o) => void insert.run(newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen));
-  await inTurns(before.filter((o) => !now.has(o.external_id)), (o) => void drop.run(o.id));
+  const inTurns = async <T>(list: T[], each: (x: T) => Promise<unknown>) => { for (let i = 0; i < list.length; i += AT_ONCE) { await tx(db, () => eachSeq(list.slice(i, i + AT_ONCE), each)); if (i + AT_ONCE < list.length) await new Promise((next) => setImmediate(next)); } };
+  await inTurns(objects, (o) => insert.run(newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen));
+  await inTurns(before.filter((o) => !now.has(o.external_id)), (o) => drop.run(o.id));
   return objects.length;
 }
 

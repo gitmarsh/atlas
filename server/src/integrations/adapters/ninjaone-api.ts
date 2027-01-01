@@ -20,7 +20,7 @@ async function call(ctx: ConnectContext, scope: string, path: string, opts: { qu
       }
       throw e;
     });
-    return fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), timeoutMs: TIMEOUT_MS, ...opts });
+    return await fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), timeoutMs: TIMEOUT_MS, ...opts });
   };
   return go().catch((e: ConnectError) => {
     if (e.status !== 401) throw e;
@@ -40,18 +40,18 @@ export async function asUser(ctx: ConnectContext, token: (fresh?: boolean) => Pr
 }
 /** Organizations, locations and devices page by the last id seen. How many rows NinjaOne gives at most is not said, so a short
     page may just be a smaller one: only an empty page is the end. */
-export function list(ctx: ConnectContext, path: string, size = PAGE) {
+export async function list(ctx: ConnectContext, path: string, size = PAGE) {
   let after: number | undefined;
-  return collect(async () => {
+  return await collect(async () => {
     const got = rows(await get(ctx, path, { pageSize: size, after }));
     after = got.length ? Number(got[got.length - 1]!.id) : undefined;
     return { rows: got, more: got.length > 0 };
   });
 }
 /** Reports page through a named server-side cursor, 1000 rows at a time unless `query.pageSize` says otherwise. */
-export function report(ctx: ConnectContext, path: string, query: Record<string, string | number> = {}, ask: typeof get = get) {
+export async function report(ctx: ConnectContext, path: string, query: Record<string, string | number> = {}, ask: typeof get = get) {
   let cursor: string | undefined;
-  return collect(async () => {
+  return await collect(async () => {
     const res = await ask(ctx, path, { pageSize: PAGE, ...query, cursor });
     cursor = (res as { cursor?: { name?: string } } | null)?.cursor?.name;
     const got = rows(res, 'results');

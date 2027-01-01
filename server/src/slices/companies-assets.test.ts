@@ -61,7 +61,7 @@ describe('companies, layouts, assets', () => {
     expect(bulk.json()).toEqual({ updated: 1 });
     expect((await t.asAdmin({ method: 'GET', url: `/api/companies/${cid}` })).json().archived).toBe(false);
 
-    const activity = t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at, rowid").all(cid) as { action: string }[];
+    const activity = await t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at, rowid").all(cid) as { action: string }[];
     expect(activity.map((a) => a.action)).toEqual(['created', 'updated', 'archived', 'restored']);
   });
 
@@ -75,7 +75,7 @@ describe('companies, layouts, assets', () => {
 
   /* ---------- asset layouts ---------- */
   it('manages layouts as admin only', async () => {
-    const user = t.addUser('someone@ariat.local');
+    const user = await t.addUser('someone@ariat.local');
     expect((await t.as(user, { method: 'POST', url: '/api/admin/asset-layouts', payload: { name: 'X' } })).statusCode).toBe(403);
     expect((await t.as(user, { method: 'GET', url: '/api/admin/asset-layouts' })).statusCode).toBe(403);
     expect((await t.as(user, { method: 'GET', url: '/api/asset-layouts' })).statusCode).toBe(200);
@@ -226,11 +226,11 @@ describe('companies, layouts, assets', () => {
 
   it('deletes assets with their fields, comments and flags', async () => {
     const id = 'b23deacead95'; // flagged asset
-    expect(t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(id)).toMatchObject({ n: 1 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(id)).toMatchObject({ n: 1 });
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/assets/${id}` })).statusCode).toBe(204);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM assets WHERE id = ?').get(id)).toMatchObject({ n: 0 });
-    expect(t.db.prepare('SELECT COUNT(*) n FROM asset_fields WHERE asset_id = ?').get(id)).toMatchObject({ n: 0 });
-    expect(t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(id)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM assets WHERE id = ?').get(id)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM asset_fields WHERE asset_id = ?').get(id)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(id)).toMatchObject({ n: 0 });
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/assets/${id}` })).statusCode).toBe(404);
   });
 
@@ -241,11 +241,11 @@ describe('companies, layouts, assets', () => {
     await t.asAdmin({ method: 'POST', url: '/api/flags', payload: { type: 'asset', recordId: a.json().id, flagTypeId: 'critical', description: '' } });
     await t.asAdmin({ method: 'POST', url: '/api/favorites/company/' + cid });
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/companies/${cid}` })).statusCode).toBe(204);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM assets WHERE company_id = ?').get(cid)).toMatchObject({ n: 0 });
-    expect(t.db.prepare('SELECT COUNT(*) n FROM asset_fields WHERE asset_id = ?').get(a.json().id)).toMatchObject({ n: 0 });
-    expect(t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(a.json().id)).toMatchObject({ n: 0 });
-    expect(t.db.prepare('SELECT COUNT(*) n FROM favorites WHERE record_id = ?').get(cid)).toMatchObject({ n: 0 });
-    expect(t.db.prepare("SELECT action FROM activity_log WHERE record_type IS NULL AND title = 'Doomed Co' ORDER BY created_at DESC LIMIT 1").get()).toMatchObject({ action: 'deleted' });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM assets WHERE company_id = ?').get(cid)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM asset_fields WHERE asset_id = ?').get(a.json().id)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM flags WHERE record_id = ?').get(a.json().id)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM favorites WHERE record_id = ?').get(cid)).toMatchObject({ n: 0 });
+    expect(await t.db.prepare("SELECT action FROM activity_log WHERE record_type IS NULL AND title = 'Doomed Co' ORDER BY created_at DESC LIMIT 1").get()).toMatchObject({ action: 'deleted' });
     expect((await t.asAdmin({ method: 'GET', url: `/api/companies/${cid}` })).statusCode).toBe(404);
   });
 });

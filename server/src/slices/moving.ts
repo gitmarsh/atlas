@@ -4,27 +4,27 @@ import { loosen, paramsOf } from '../lib/sources.js';
 import { RECORD_TABLES, type RecordType } from '../records.js';
 
 /** Cuts what ties a record to its old client, and everything that shares it: the new client's records are shared on purpose or not at all. */
-export function leaveClient(db: DB, type: RecordType, id: string): void {
-  run(db, 'DELETE FROM portal_records WHERE record_type = ? AND record_id = ?', type, id);
+export async function leaveClient(db: DB, type: RecordType, id: string): Promise<void> {
+  await run(db, 'DELETE FROM portal_records WHERE record_type = ? AND record_id = ?', type, id);
   if (type === 'asset') {
-    run(db, 'UPDATE passwords SET asset_id = NULL WHERE asset_id = ?', id);
-    run(db, 'UPDATE ip_addresses SET asset_id = NULL WHERE asset_id = ?', id);
-    run(db, 'DELETE FROM rack_units WHERE asset_id = ?', id);
+    await run(db, 'UPDATE passwords SET asset_id = NULL WHERE asset_id = ?', id);
+    await run(db, 'UPDATE ip_addresses SET asset_id = NULL WHERE asset_id = ?', id);
+    await run(db, 'DELETE FROM rack_units WHERE asset_id = ?', id);
     // Fields that link to an asset hold its id: those pointing here, and those pointing from here to what stays behind.
-    run(db, "UPDATE asset_fields SET value = '' WHERE value = ?", id);
-    run(db, "UPDATE asset_fields SET value = '' WHERE asset_id = ? AND value IN (SELECT id FROM assets)", id);
+    await run(db, "UPDATE asset_fields SET value = '' WHERE value = ?", id);
+    await run(db, "UPDATE asset_fields SET value = '' WHERE asset_id = ? AND value IN (SELECT id FROM assets)", id);
   }
   if (type === 'password') {
-    run(db, 'UPDATE passwords SET asset_id = NULL WHERE id = ?', id);
-    run(db, 'DELETE FROM password_shares WHERE password_id = ?', id);
-    run(db, 'DELETE FROM password_fields WHERE password_id = ?', id);
+    await run(db, 'UPDATE passwords SET asset_id = NULL WHERE id = ?', id);
+    await run(db, 'DELETE FROM password_shares WHERE password_id = ?', id);
+    await run(db, 'DELETE FROM password_fields WHERE password_id = ?', id);
   }
   if (type === 'script' || type === 'ai') {
     const table = RECORD_TABLES[type];
-    run(db, `UPDATE ${table} SET params = ? WHERE id = ?`, JSON.stringify(loosen(db, paramsOf(one<{ params: string }>(db, `SELECT params FROM ${table} WHERE id = ?`, id)!.params))), id);
+    await run(db, `UPDATE ${table} SET params = ? WHERE id = ?`, JSON.stringify(await loosen(db, paramsOf((await one<{ params: string }>(db, `SELECT params FROM ${table} WHERE id = ?`, id))!.params))), id);
   }
-  if (type === 'article') run(db, 'UPDATE articles SET "public" = 0, share_token = NULL WHERE id = ?', id);
+  if (type === 'article') await run(db, 'UPDATE articles SET "public" = 0, share_token = NULL WHERE id = ?', id);
 }
 
 /** Whether an asset holds the value of a secret field, which only people with access to the client's passwords may see. */
-export const holdsSecrets = (db: DB, assetId: string): boolean => one(db, "SELECT 1 AS x FROM asset_fields WHERE asset_id = ? AND value LIKE 'v1:%' LIMIT 1", assetId) !== null;
+export const holdsSecrets = async (db: DB, assetId: string): Promise<boolean> => await one(db, "SELECT 1 AS x FROM asset_fields WHERE asset_id = ? AND value LIKE 'v1:%' LIMIT 1", assetId) !== null;

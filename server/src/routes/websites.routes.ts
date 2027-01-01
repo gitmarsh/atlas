@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { RequestContext } from '../app.js';
 import { findWebsites } from '../automation/find-websites.js';
 import { checkSite, uptime, type Details } from '../automation/monitor.js';
+import { mapSeq } from '../lib/seq.js';
 import { foundOf, infoSchema, mergeInfo, type SiteInfo } from '../lib/site-facts.js';
 import { newId, nowIso, tx, all, one, run } from '../db.js';
 import { ApiError, parse } from '../http.js';
@@ -48,7 +49,7 @@ const updateSchema = z.object({
   info: infoSchema.optional(),
 });
 
-function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) {
+async function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) {
   return {
     id: r.id,
     company: r.company_id,
@@ -63,13 +64,13 @@ function present(db: RequestContext['db'], r: WebsiteRow, withCompany: boolean) 
     state: r.state,
     info: JSON.parse(r.info) as SiteInfo,
     found: foundOf(r.name, JSON.parse(r.details) as Details),
-    ...(withCompany ? { companyName: companyName(db, r.company_id) } : {}),
-    ...meta(r, creatorName(db, r.created_by)),
+    ...(withCompany ? { companyName: await companyName(db, r.company_id) } : {}),
+    ...meta(r, await creatorName(db, r.created_by)),
   };
 }
 
-function load(db: RequestContext['db'], id: string): WebsiteRow {
-  const row = db.prepare('SELECT * FROM websites WHERE id = ?').get(id) as WebsiteRow | undefined;
+async function load(db: RequestContext['db'], id: string): Promise<WebsiteRow> {
+  const row = await db.prepare('SELECT * FROM websites WHERE id = ?').get(id) as WebsiteRow | undefined;
   if (!row) throw ApiError.notFound('Website');
   return row;
 }
@@ -78,18 +79,18 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
   const { db } = ctx;
 
   app.get('/api/companies/:cid/websites', async (req) => {
-    const company = requireCompany(db, params(req).cid);
-    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', company.id);
-    return { items: rows.map((r) => present(db, r, false)) };
+    const company = await requireCompany(db, params(req).cid);
+    const rows = await all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL AND company_id = ? ORDER BY name COLLATE NOCASE', company.id);
+    return { items: await mapSeq(rows, (r) => present(db, r, false)) };
   });
 
   app.get('/api/global/websites', async () => {
-    const rows = all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
-    return { items: rows.map((r) => present(db, r, true)) };
+    const rows = await all<WebsiteRow>(db, 'SELECT * FROM websites WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE');
+    return { items: await mapSeq(rows, (r) => present(db, r, true)) };
   });
 
   app.post('/api/companies/:cid/websites', async (req, reply) => {
-    const company = requireCompany(db, params(req).cid);
+    const company = await requireCompany(db, params(req).cid);
     const body = parse(createSchema, req.body);
     const id = newId('web');
     const now = nowIso();
@@ -111,19 +112,19 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       updated_at: now,
       created_by: req.user!.id,
     };
-    tx(db, () => {
-      db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, monitor, info, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    await tx(db, async () => {
+      await db.prepare('INSERT INTO websites (id, company_id, name, notes, status, monitored_at, checked_at, domain_expires, ssl_expires, monitor, info, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(row.id, row.company_id, row.name, row.notes, row.status, row.monitored_at, row.checked_at, row.domain_expires, row.ssl_expires, row.monitor, row.info, row.created_at, row.updated_at, row.created_by);
-      log(db, req, { action: 'created', title: row.name, record: { type: 'website', id }, companyId: company.id });
+      await log(db, req, { action: 'created', title: row.name, record: { type: 'website', id }, companyId: company.id });
     });
-    return reply.code(201).send(present(db, row, false));
+    return reply.code(201).send(await present(db, row, false));
   });
 
-  app.get('/api/websites/:id', async (req) => present(db, load(db, params(req).id), true));
+  app.get('/api/websites/:id', async (req) => present(db, await load(db, params(req).id), true));
 
-  app.put('/api/websites/:id', async (req) => {
+  app.put('/api/websites/:id', async (req) => tx(db, async () => {
     const body = parse(updateSchema, req.body);
-    const row = load(db, params(req).id);
+    const row = await load(db, params(req).id);
     const next: WebsiteRow = {
       ...row,
       name: body.name ?? row.name,
@@ -138,40 +139,36 @@ const websites: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
       details: body.name && body.name !== row.name ? '{}' : row.details,
       updated_at: nowIso(),
     };
-    tx(db, () => {
-      // What was measured belongs to the old address.
-      if (next.name !== row.name) { run(db, "UPDATE websites SET state = '', fails = 0, details = '{}', details_at = NULL, domain_at = NULL WHERE id = ?", row.id); run(db, 'DELETE FROM website_checks WHERE website_id = ?', row.id); }
-      db.prepare('UPDATE websites SET info = ?, monitor = ?, name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
-        .run(next.info, next.monitor, next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
-      log(db, req, { action: 'updated', title: next.name, record: { type: 'website', id: next.id }, companyId: next.company_id });
-    });
-    return present(db, next, true);
-  });
+    // What was measured belongs to the old address.
+    if (next.name !== row.name) { await run(db, "UPDATE websites SET state = '', fails = 0, details = '{}', details_at = NULL, domain_at = NULL WHERE id = ?", row.id); await run(db, 'DELETE FROM website_checks WHERE website_id = ?', row.id); }
+    await db.prepare('UPDATE websites SET info = ?, monitor = ?, name = ?, notes = ?, status = ?, monitored_at = ?, checked_at = ?, domain_expires = ?, ssl_expires = ?, updated_at = ? WHERE id = ?')
+      .run(next.info, next.monitor, next.name, next.notes, next.status, next.monitored_at, next.checked_at, next.domain_expires, next.ssl_expires, next.updated_at, next.id);
+    await log(db, req, { action: 'updated', title: next.name, record: { type: 'website', id: next.id }, companyId: next.company_id });
+    return await present(db, next, true);
+  }));
 
-  app.get('/api/websites/:id/uptime', async (req) => uptime(db, load(db, params(req).id).id));
+  app.get('/api/websites/:id/uptime', async (req) => uptime(db, (await load(db, params(req).id)).id));
 
   /** Looks for websites at the domains of the clients now, also at those that did not answer lately. */
   app.post('/api/websites/find', async (req) => {
     const body = parse(z.object({ companyId: z.string().min(1).optional() }), req.body ?? {});
-    return findWebsites(db, undefined, { company: body.companyId && requireCompany(db, body.companyId).id, again: true });
+    return await findWebsites(db, undefined, { company: body.companyId && (await requireCompany(db, body.companyId)).id, again: true });
   });
 
   /** A check by hand, with everything there is to know. */
   app.post('/api/websites/:id/check', async (req) => {
-    const row = load(db, params(req).id);
+    const row = await load(db, params(req).id);
     await checkSite(db, row.id, undefined, true);
-    return { ...present(db, load(db, row.id), true), details: JSON.parse(load(db, row.id).details) };
+    return { ...await present(db, await load(db, row.id), true), details: JSON.parse((await load(db, row.id)).details) };
   });
 
-  app.delete('/api/websites/:id', async (req) => {
-    const row = load(db, params(req).id);
-    tx(db, () => {
-      db.prepare('DELETE FROM websites WHERE id = ?').run(row.id);
-      removeRecordMeta(db, 'website', row.id);
-      log(db, req, { action: 'deleted', title: row.name, record: { type: 'website', id: row.id }, companyId: row.company_id });
-    });
+  app.delete('/api/websites/:id', async (req) => tx(db, async () => {
+    const row = await load(db, params(req).id);
+    await db.prepare('DELETE FROM websites WHERE id = ?').run(row.id);
+    await removeRecordMeta(db, 'website', row.id);
+    await log(db, req, { action: 'deleted', title: row.name, record: { type: 'website', id: row.id }, companyId: row.company_id });
     return { ok: true };
-  });
+  }));
 };
 
 export default websites;

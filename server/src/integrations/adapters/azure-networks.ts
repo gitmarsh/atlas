@@ -41,6 +41,6 @@ export async function syncAzureNetworks(db: DB, row: IntegrationRow) {
     }
   }
   found.sort((a, b) => a.id.localeCompare(b.id));
-  const res = syncNetworks(db, row, 'Azure', found, (l) => unread.has(l.source_id));
+  const res = await syncNetworks(db, row, 'Azure', found, (l) => unread.has(l.source_id));
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }

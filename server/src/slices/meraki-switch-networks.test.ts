@@ -17,7 +17,7 @@ const server = (vlan: number, subnet: string | null, more: Rec = {}) => ({ mac: 
 
 beforeEach(async () => {
   Object.assign(PACE, { perSecond: 1e6 });
-  t = await makeTestApp(); t.db.prepare('DELETE FROM networks').run();
+  t = await makeTestApp(); await t.db.prepare('DELETE FROM networks').run();
   routes = {
     '/api/v1/organizations': [{ id: 'o1', name: 'ExampleCo' }, { id: 'o2', name: 'Globex' }], '/api/v1/organizations/o2/networks': [], '/api/v1/organizations/o2/devices': [],
     [`${O}/networks`]: [{ id: 'N1', name: 'Plant', productTypes: ['appliance', 'switch'] }],
@@ -32,7 +32,7 @@ beforeEach(async () => {
   asked = []; id = (await call('POST', '/api/admin/integrations', { provider: 'meraki', credentials: { apiKey: 'k' }, schedule: 'manual' })).id;
 });
 afterEach(async () => { vi.unstubAllGlobals(); Object.assign(PACE, { perSecond: 5 }); await t.close(); });
-const start = async () => { await sync('assets'); await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: 'o1', companyId: 'exampleco' }] }); await sync('assets'); return sync(); };
+const start = async () => { await sync('assets'); await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: 'o1', companyId: 'exampleco' }] }); await sync('assets'); return await sync(); };
 
 it('takes them from what the switches route, the DHCP servers they saw, and the VPN', async () => {
   expect(await start()).toMatchObject({ status: 'ok', note: '3 added' });

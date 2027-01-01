@@ -2,6 +2,7 @@
    The answers have the shapes of the two OpenAPI files (api.datto.com/v1/api/spec/raw, api.slide.tech/openapi.json). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backupFacts } from '../integrations/adapters/assets.js';
+import { eachSeq, mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -27,16 +28,16 @@ async function connect(provider: 'datto-bcdr' | 'slide-bcdr') {
   const { items } = await call('GET', `/api/admin/integrations/${id}/sources`);
   await call('PUT', `/api/admin/integrations/${id}/sources`, { items: (items as Rec[]).map((s) => ({ kind: s.kind, id: s.id, ...(s.name === 'ExampleCo' ? { companyId: 'exampleco' } : { companyId: null, create: true }) })) });
   seen = [];
-  return sync();
+  return await sync();
 }
 /** The record the connection made for something, by its id there. */
-function record(external: string): Rec {
-  const a = t.db.prepare('SELECT a.id, a.name, c.name AS client FROM asset_links l JOIN assets a ON a.id = l.asset_id JOIN companies c ON c.id = a.company_id WHERE l.integration_id = ? AND l.external_id = ?').get(id, external) as Rec;
+async function record(external: string): Promise<Rec> {
+  const a = await t.db.prepare('SELECT a.id, a.name, c.name AS client FROM asset_links l JOIN assets a ON a.id = l.asset_id JOIN companies c ON c.id = a.company_id WHERE l.integration_id = ? AND l.external_id = ?').get(id, external) as Rec;
   if (!a) return {};
-  return { ...a, ...Object.fromEntries((t.db.prepare("SELECT label, value FROM asset_fields WHERE asset_id = ? AND label IS NOT NULL AND value <> ''").all(a.id) as Rec[]).map((f) => [f.label, f.value])) };
+  return { ...a, ...Object.fromEntries((await t.db.prepare("SELECT label, value FROM asset_fields WHERE asset_id = ? AND label IS NOT NULL AND value <> ''").all(a.id) as Rec[]).map((f) => [f.label, f.value])) };
 }
 const lines = (v: string | undefined) => (v ?? '').split('\n');
-const stored = () => JSON.stringify(['asset_fields', 'assets', 'asset_links', 'integration_objects', 'integration_runs'].map((x) => t.db.prepare(`SELECT * FROM ${x}`).all()));
+const stored = async () => JSON.stringify(await mapSeq(['asset_fields', 'assets', 'asset_links', 'integration_objects', 'integration_runs'], (x) => t.db.prepare(`SELECT * FROM ${x}`).all()));
 const page = (...data: Rec[]) => ({ data, pagination: {} });
 
 describe('Slide', () => {
@@ -63,27 +64,27 @@ describe('Slide', () => {
       '/v1/network': page({ network_id: 'n1', client_id: 'c2', name: 'Globex DR', router_prefix: '10.2.0.1/24', type: 'standard' }),
       '/v1/restore/virt': page({ virt_id: 'r', agent_id: 'a2', device_id: 'd1', state: 'running' }),
     });
-    const run = await connect('slide-bcdr'), home = record('d1'), other = record('d1:c2');
+    const run = await connect('slide-bcdr'), home = await record('d1'), other = await record('d1:c2');
     expect(home).toMatchObject({ client: 'ExampleCo', Hypervisors: 'Home cluster (Hyper-V), 4 protected', Alerts: `Device storage space low, low, since ${day(1)}`, 'Open alerts': '1', 'Offsite storage': '1 GB', 'Running restores': 'None' });
     expect(JSON.stringify(home)).not.toMatch(/globex|unknown|nobody/i);
     expect(home['Protected data']).toBeUndefined(); expect(home.VLANs).toBeUndefined();
     expect(other).toMatchObject({ client: 'Globex', Hypervisors: 'Globex cluster (Hyper-V), 1 protected, 1 not protected', 'Not protected': 'GLOBEX-VM: running, on Globex cluster', 'Open alerts': '2' });
     expect(JSON.stringify(other)).not.toMatch(/home|nobody|unknown/i);
-    expect(record('nets:c2')).toMatchObject({ client: 'Globex', name: 'Slide recovery networks' });
-    expect(lines(record('d1:none')['Protected systems'])[0]).toMatch(/^NOBODY/);
+    expect(await record('nets:c2')).toMatchObject({ client: 'Globex', name: 'Slide recovery networks' });
+    expect(lines((await record('d1:none'))['Protected systems'])[0]).toMatch(/^NOBODY/);
     expect(run.note).toContain('1 hypervisor left out');
   });
 
   it('what an earlier sync put on the wrong record goes away', async () => {
     routes['/v1/hypervisor'] = page(host('h1', 'a1', 'HV01')); routes['/v1/device/d1/vlan'] = { data: [{ vlan_tag: 30, name: 'Servers', network_mode: 'dhcp' }] };
-    await connect('slide-bcdr'); expect(record('d1')).toMatchObject({ Hypervisors: 'HV01 (Hyper-V), 1 protected', VLANs: '30 Servers, DHCP' });
+    await connect('slide-bcdr'); expect(await record('d1')).toMatchObject({ Hypervisors: 'HV01 (Hyper-V), 1 protected', VLANs: '30 Servers, DHCP' });
     routes['/v1/device'] = page(box({ multi_tenant: true })); routes['/v1/agent'] = page(agent('a1', 'c2', 'FS01'));
-    await sync(); expect(record('d1').Hypervisors).toBeUndefined(); expect(record('d1').VLANs).toBeUndefined(); expect(record('d1')['Protected systems']).toBeUndefined(); expect(record('d1')['Backup health']).toBe('Nothing protected');
+    await sync(); expect((await record('d1')).Hypervisors).toBeUndefined(); expect((await record('d1')).VLANs).toBeUndefined(); expect((await record('d1'))['Protected systems']).toBeUndefined(); expect((await record('d1'))['Backup health']).toBe('Nothing protected');
   });
 
   it('a host that several clients share names no unprotected machines', async () => {
     Object.assign(routes, { '/v1/agent': page(agent('a1', 'c1', 'HV-HOME'), agent('a2', 'c2', 'GUEST', { hypervisor: 'h1' })), '/v1/hypervisor': page(host('h1', 'a1', 'HV01', { unprotected_guest_count: 2 })), '/v1/hypervisor/h1/vm': page({ vm_id: 'x', display_name: 'GLOBEX-VM', protected: false }) });
-    await connect('slide-bcdr'); expect(record('d1')['Not protected']).toBe('2 virtual machines on HV01, which clients share'); expect(stored()).not.toContain('GLOBEX-VM');
+    await connect('slide-bcdr'); expect((await record('d1'))['Not protected']).toBe('2 virtual machines on HV01, which clients share'); expect(await stored()).not.toContain('GLOBEX-VM');
   });
 
   it('knows late backups by the schedule, the kind of machine and the alert', async () => {
@@ -91,8 +92,8 @@ describe('Slide', () => {
     routes['/v1/agent'] = page(agent('a1', 'c1', 'WEEKEND', { backup_schedule: weekdays, ...at(3) }), agent('a2', 'c1', 'LATE', { backup_schedule: weekdays, ...at(4) }), agent('a3', 'c1', 'DAILY', { backup_schedule: { ...weekdays, days: [0, 1, 2, 3, 4, 5, 6] }, ...at(2.5) }),
       agent('a4', 'c1', 'LAPTOP', { agent_mode: 'workstation', alert_not_backing_up_minutes: 0, ...at(6) }), agent('a5', 'c1', 'LAPTOP-OLD', { agent_mode: 'workstation', alert_not_backing_up_minutes: 4320, ...at(4) }), agent('a6', 'c1', 'ALERTED', { backup_schedule: weekdays, ...at(1) }));
     routes['/v1/alert'] = page({ alert_type: 'agent_not_backing_up', agent_id: 'a6', device_id: 'd1', created_at: ago(0) });
-    await connect('slide-bcdr'); const late = lines(record('d1')['Protected systems']).filter((l) => l.includes('no recent backup')).map((l) => l.split(',')[0]);
-    expect(late).toEqual(['ALERTED', 'DAILY', 'LAPTOP-OLD', 'LATE']); expect(record('d1')['Backup health']).toBe('4 of 6 need attention');
+    await connect('slide-bcdr'); const late = lines((await record('d1'))['Protected systems']).filter((l) => l.includes('no recent backup')).map((l) => l.split(',')[0]);
+    expect(late).toEqual(['ALERTED', 'DAILY', 'LAPTOP-OLD', 'LATE']); expect((await record('d1'))['Backup health']).toBe('4 of 6 need attention');
   });
 
   it('who holds the encryption key, recovery settings and muted alerts, without a passphrase', async () => {
@@ -100,24 +101,24 @@ describe('Slide', () => {
       agent('a1', 'c1', 'FS01', { passphrases: [{ agent_passphrase_id: 'p', name: 'Main key', passphrase: 'hunter2-hunter2' }], firmware_type: 'UEFI', default_restore_settings: { cpu_count: 4, memory_mb: 8192, disk_bus: 'virtio', network_model: 'hypervisor_default' },
         alert_configs: [{ alert_type: 'agent_not_backing_up', alert_paused_indefinite: true }, { alert_type: 'agent_backup_failed', paused_until: '2099-01-02T00:00:00Z' }, { alert_type: 'agent_boot_verification_failed', paused_until: ago(3) }] }),
       agent('a2', 'c1', 'SQL01', { passphrases: [{ name: 'it is topsecret99', passphrase: 'topsecret99' }] }), agent('a3', 'c1', 'DC01'));
-    await connect('slide-bcdr'); const r = record('d1');
+    await connect('slide-bcdr'); const r = await record('d1');
     expect(lines(r['Encryption key'])).toEqual(['Ours, and Slide cannot recover it: FS01 (Main key), SQL01', 'Managed by Slide: DC01']);
     expect(r['Recovery settings']).toBe('FS01: 4 CPUs, 8 GB memory, virtio disk, UEFI');
     expect(r['Muted alerts']).toBe('FS01: Agent not backing up (for good), Agent backup failed (until 2099-01-02)');
-    expect(stored()).not.toMatch(/hunter2|topsecret/);
+    expect(await stored()).not.toMatch(/hunter2|topsecret/);
     routes['/v1/agent'] = page(agent('a3', 'c1', 'DC01'));
-    await sync(); expect(record('d1')).toMatchObject({ 'Encryption key': 'Managed by Slide', 'Muted alerts': 'None' }); expect(record('d1')['Recovery settings']).toBeUndefined();
+    await sync(); expect(await record('d1')).toMatchObject({ 'Encryption key': 'Managed by Slide', 'Muted alerts': 'None' }); expect((await record('d1'))['Recovery settings']).toBeUndefined();
   });
 
   it('names the virtual machines without a backup', async () => {
     routes['/v1/hypervisor'] = page(host('h1', 'a1', 'HV01', { unprotected_guest_count: 1 }), host('h2', 'a1', 'HV02'));
     routes['/v1/hypervisor/h1/vm'] = page({ vm_id: '1', display_name: 'WEB02', protected: false, power_state: 'stopped', cpu_count: 2, memory_bytes: 2 ** 32, disks: [{ disk_size_bytes: 2 ** 36 }, { disk_size_bytes: 2 ** 36 }], guest_os_info: { os_name: 'Windows Server 2022' } }, { vm_id: '2', display_name: 'FS01', protected: true });
     await connect('slide-bcdr');
-    expect(record('d1')['Not protected']).toBe('WEB02: stopped, Windows Server 2022, 2 CPUs, 4 GB memory, 128 GB disk, on HV01');
+    expect((await record('d1'))['Not protected']).toBe('WEB02: stopped, Windows Server 2022, 2 CPUs, 4 GB memory, 128 GB disk, on HV01');
     expect(seen.some((u) => u.startsWith('/v1/hypervisor/h2/'))).toBe(false);
     // Another permission: without it the old list stays, and the run says so.
-    routes['/v1/hypervisor/h1/vm'] = refused(403); expect((await sync()).note).toContain('virtual machines without a backup unavailable'); expect(record('d1')['Not protected']).toMatch(/^WEB02/);
-    routes['/v1/hypervisor'] = page(host('h1', 'a1', 'HV01')); await sync(); expect(record('d1')['Not protected']).toBe('None');
+    routes['/v1/hypervisor/h1/vm'] = refused(403); expect((await sync()).note).toContain('virtual machines without a backup unavailable'); expect((await record('d1'))['Not protected']).toMatch(/^WEB02/);
+    routes['/v1/hypervisor'] = page(host('h1', 'a1', 'HV01')); await sync(); expect((await record('d1'))['Not protected']).toBe('None');
   });
 
   it('recovery networks once per client, also without a box, with what the firewall needs and no key', async () => {
@@ -125,24 +126,24 @@ describe('Slide', () => {
       ipsec_conns: [{ ipsec_id: 'i', name: 'HQ', psk: 'topsecret', local_addrs: ['198.51.100.4'], local_id: 'ipsec_1_slide', local_networks: ['10.9.0.0/24'], remote_addrs: ['203.0.113.9'], remote_id: 'ipsec_1_partner', remote_networks: ['10.0.0.0/24'] }], port_forwards: [{ proto: 'tcp', port: 25881, dest: '10.9.0.5:443', endpoint: 'gw.example:25881' }] };
     routes['/v1/device'] = page(box(), box({ device_id: 'd2', display_name: 'Box 2', serial_number: 'SL-2' }));
     routes['/v1/network'] = page(net, { network_id: 'n2', client_id: 'c1', name: 'Bridge', type: 'bridge-lan', bridge_device_id: 'd2', vlan_tag: 20 }, { network_id: 'n3', client_id: 'c2', name: 'Theirs', type: 'bridge-lan', bridge_device_id: 'd1' });
-    await connect('slide-bcdr'); const r = record('nets:c1');
+    await connect('slide-bcdr'); const r = await record('nets:c1');
     expect(r).toMatchObject({ client: 'ExampleCo', name: 'Slide recovery networks', 'Backup Technology': 'Slide BCDR' });
     expect(lines(r['Recovery networks'])).toEqual(['DR LAN: 10.9.0.1/24, DHCP 10.9.0.50 to 10.9.0.99, DNS 1.1.1.1 9.9.9.9, internet, WireGuard 192.168.178.1/24, tcp gw.example:25881 to 10.9.0.5:443', 'Bridge: bridged to Box 2, VLAN 20']);
     expect(r['Site-to-site VPN']).toBe('DR LAN, HQ: Slide 198.51.100.4 (ID ipsec_1_slide, networks 10.9.0.0/24) to 203.0.113.9 (ID ipsec_1_partner, networks 10.0.0.0/24)');
-    expect(record('nets:c2')).toMatchObject({ client: 'Globex', 'Recovery networks': 'Theirs: bridged to a shared box' });
-    expect(record('d1')['Recovery networks']).toBeUndefined(); expect(stored()).not.toContain('topsecret');
-    routes['/v1/network'] = refused(403); await sync(); expect(record('nets:c1')['Slide status']).toBe('Active');
-    routes['/v1/network'] = page(); await sync(); expect(record('nets:c1')['Slide status']).toBe('Removed from Slide');
+    expect(await record('nets:c2')).toMatchObject({ client: 'Globex', 'Recovery networks': 'Theirs: bridged to a shared box' });
+    expect((await record('d1'))['Recovery networks']).toBeUndefined(); expect(await stored()).not.toContain('topsecret');
+    routes['/v1/network'] = refused(403); await sync(); expect((await record('nets:c1'))['Slide status']).toBe('Active');
+    routes['/v1/network'] = page(); await sync(); expect((await record('nets:c1'))['Slide status']).toBe('Removed from Slide');
   });
 
   it('the subscription of the box, and when it ends', async () => {
     const plan = { subscription_id: 's', sku: 'sm_1', device_id: 'd1', status: 'active', billing_interval: 'month', activated_at: '2026-01-05T00:00:00Z', unit_amount: 5000, fto: { applied_months: 7, required_months: 36, status: 'active' } };
     routes['/v1/device'] = page(box({ service_status: 'pending_activation' }));
     routes['/v1/billing/subscription'] = page({ ...plan, subscription_id: 'old', status: 'canceled', cancel_at: '2025-01-01T00:00:00Z' }, { ...plan, cancel_at: '2027-03-31T00:00:00Z' });
-    await connect('slide-bcdr'); expect(record('d1')).toMatchObject({ Service: 'Pending activation', Subscription: 'Active, billed monthly, Free to Own 7 of 36 months', 'In service since': '2026-01-05', 'Service until': '2027-03-31' });
-    expect((await call('GET', '/api/workspace')).expirations).toContainEqual({ asset: record('d1').id, type: 'Service until', date: '2027-03-31' });
-    routes['/v1/billing/subscription'] = refused(403); expect((await sync()).note).toContain('subscriptions unavailable'); expect(record('d1')['Service until']).toBe('2027-03-31');
-    routes['/v1/billing/subscription'] = page(plan); await sync(); expect(record('d1')['Service until']).toBeUndefined(); expect(record('d1').Subscription).toContain('Active');
+    await connect('slide-bcdr'); expect(await record('d1')).toMatchObject({ Service: 'Pending activation', Subscription: 'Active, billed monthly, Free to Own 7 of 36 months', 'In service since': '2026-01-05', 'Service until': '2027-03-31' });
+    expect((await call('GET', '/api/workspace')).expirations).toContainEqual({ asset: (await record('d1')).id, type: 'Service until', date: '2027-03-31' });
+    routes['/v1/billing/subscription'] = refused(403); expect((await sync()).note).toContain('subscriptions unavailable'); expect((await record('d1'))['Service until']).toBe('2027-03-31');
+    routes['/v1/billing/subscription'] = page(plan); await sync(); expect((await record('d1'))['Service until']).toBeUndefined(); expect((await record('d1')).Subscription).toContain('Active');
   });
 
   it('Microsoft 365: set-up, protected people and alerts', async () => {
@@ -155,14 +156,14 @@ describe('Slide', () => {
       '/v1/saas/application': { applications: [app('r1', 'user', 'exchange'), app('r1', 'user', 'onedrive'), app('r2', 'user', 'exchange', 'paused'), app('r3', 'shared_mailbox', 'exchange'), app('r4', 'user', 'exchange', 'unprotected')] },
       '/v1/alert': page({ alert_type: 'saas_connection_failed', tenant_id: 't1', client_id: 'c1', priority: 'high', created_at: ago(1) }, { alert_type: 'saas_backup_failed', tenant_id: 't9', created_at: ago(1) }),
     });
-    await connect('slide-bcdr'); const r = record('saas:t1');
+    await connect('slide-bcdr'); const r = await record('saas:t1');
     expect(r).toMatchObject({ 'Tenant ID': '11111111-2222', 'Backup Window': 'Mon to Fri, 09:00 to 18:00', 'Backup Frequency': 'Every 3 hours', 'Time zone': 'America/Chicago', 'Paused until': '2099-05-01', 'Protected items': 'Shared mailbox: 1\nUser: 2', Alerts: `Saas connection failed, high, since ${day(1)}`, 'Open alerts': '1' });
     expect(r.Discovery).toBe(`Last ${day(1)}, then failed (consent of … is gone)`);
-    expect(stored()).not.toMatch(/dana/i);
+    expect(await stored()).not.toMatch(/dana/i);
     // Past midnight, and once a day.
-    routes['/v1/saas/tenant/t1'].backup_schedule = '0 22,0,2,4 * * *'; await sync(); expect(record('saas:t1')).toMatchObject({ 'Backup Window': 'Every day, 22:00 to 04:00', 'Backup Frequency': 'Every 2 hours' });
-    routes['/v1/saas/tenant/t1'].backup_schedule = '0 3 * * *'; await sync(); expect(record('saas:t1')).toMatchObject({ 'Backup Window': 'Every day, 03:00', 'Backup Frequency': 'Every 24 hours' });
-    routes['/v1/saas/tenant/t1'] = refused(403); await sync(); expect(record('saas:t1')).toMatchObject({ 'Tenant ID': '11111111-2222', Retention: '7 years' });
+    routes['/v1/saas/tenant/t1'].backup_schedule = '0 22,0,2,4 * * *'; await sync(); expect(await record('saas:t1')).toMatchObject({ 'Backup Window': 'Every day, 22:00 to 04:00', 'Backup Frequency': 'Every 2 hours' });
+    routes['/v1/saas/tenant/t1'].backup_schedule = '0 3 * * *'; await sync(); expect(await record('saas:t1')).toMatchObject({ 'Backup Window': 'Every day, 03:00', 'Backup Frequency': 'Every 24 hours' });
+    routes['/v1/saas/tenant/t1'] = refused(403); await sync(); expect(await record('saas:t1')).toMatchObject({ 'Tenant ID': '11111111-2222', Retention: '7 years' });
   });
 });
 
@@ -173,22 +174,22 @@ describe('Datto', () => {
 
   it('an older alert still counts when the last day was quiet', async () => {
     routes['/v1/bcdr/device/SN1/alert'] = items({ type: 'Device Not Seen Alert', threshold: 60, unit: 'Minutes', dateTriggered: ago(3) });
-    await connect('datto-bcdr'); expect(record('SN1')).toMatchObject({ Alerts: `Device Not Seen Alert, since ${day(3)}`, 'Alerts in the last 24 hours': '0' }); expect(record('SN1')['Open alerts']).toBeUndefined();
-    routes['/v1/bcdr/device/SN1/alert'] = refused(500); await sync(); expect(record('SN1').Alerts).toContain('Not Seen');
+    await connect('datto-bcdr'); expect(await record('SN1')).toMatchObject({ Alerts: `Device Not Seen Alert, since ${day(3)}`, 'Alerts in the last 24 hours': '0' }); expect((await record('SN1'))['Open alerts']).toBeUndefined();
+    routes['/v1/bcdr/device/SN1/alert'] = refused(500); await sync(); expect((await record('SN1')).Alerts).toContain('Not Seen');
   });
 
   it('gives a weekend and a laptop their time', async () => {
     routes['/v1/bcdr/device/SN1/asset'] = [sys('MONDAY', { lastSnapshot: sec(2.7) }), sys('LATE', { lastSnapshot: sec(4) }), sys('PC', { os: 'Windows 11 Pro', lastSnapshot: sec(6) }), sys('PC-OLD', { os: 'Windows 10', lastSnapshot: sec(8) })];
-    await connect('datto-bcdr'); expect(lines(record('SN1')['Protected systems']).filter((l) => l.includes('no recent')).map((l) => l.split(',')[0])).toEqual(['LATE', 'PC-OLD']);
+    await connect('datto-bcdr'); expect(lines((await record('SN1'))['Protected systems']).filter((l) => l.includes('no recent')).map((l) => l.split(',')[0])).toEqual(['LATE', 'PC-OLD']);
   });
 
   it('reads on after a full page, stops when the same one comes again, and takes a single system', async () => {
     const hundred = Array.from({ length: 100 }, (_, i) => sys(`S${i}`)), at = '/v1/bcdr/device/SN1/asset';
     routes[at] = (q: URLSearchParams) => (q.get('_page') === '1' ? hundred : [sys('LAST')]);
-    await connect('datto-bcdr'); expect(record('SN1')['Backup health']).toBe('All 101 good');
-    routes[at] = (q: URLSearchParams) => hundred.map((s) => ({ ...s, lastScreenshotUrl: `https://x/?cb=${q.get('_page')}` })); await sync(); expect(record('SN1')['Backup health']).toBe('All 100 good');
-    routes[at] = { pagination: { totalPages: 1 }, items: sys('ONLY') }; await sync(); expect(record('SN1')['Protected systems']).toMatch(/^ONLY/);
-    routes[at] = []; await sync(); expect(record('SN1')['Backup health']).toBe('Nothing protected'); expect(record('SN1')['Protected systems']).toBeUndefined();
+    await connect('datto-bcdr'); expect((await record('SN1'))['Backup health']).toBe('All 101 good');
+    routes[at] = (q: URLSearchParams) => hundred.map((s) => ({ ...s, lastScreenshotUrl: `https://x/?cb=${q.get('_page')}` })); await sync(); expect((await record('SN1'))['Backup health']).toBe('All 100 good');
+    routes[at] = { pagination: { totalPages: 1 }, items: sys('ONLY') }; await sync(); expect((await record('SN1'))['Protected systems']).toMatch(/^ONLY/);
+    routes[at] = []; await sync(); expect((await record('SN1'))['Backup health']).toBe('Nothing protected'); expect((await record('SN1'))['Protected systems']).toBeUndefined();
   });
 
   it('a customer with Microsoft and Google gets each on its own record, and says what is about the whole customer', async () => {
@@ -197,32 +198,32 @@ describe('Datto', () => {
     routes['/v1/saas/domains'] = [domain('GoogleApps'), domain('Office365')];
     routes['/v1/saas/5/seats'] = [{ mainId: 'jo@example.com', seatType: 'User', seatState: 'Active', billable: '1' }, { mainId: 'x', seatType: 'SharedMailbox', seatState: 'Active', billable: '0' }];
     routes['/v1/saas/5/applications'] = [{ pagination: { totalPages: 1 }, items: [{ customerId: 5, usedBytes: 2 ** 40, suites: [kind('Office365', 'Office365Exchange'), kind('GoogleApps', 'GoogleAppsGmail')] }] }];
-    await connect('datto-bcdr'); const ms = record('saas:5:example.com'), google = record('saas:5:example.com:google');
+    await connect('datto-bcdr'); const ms = await record('saas:5:example.com'), google = await record('saas:5:example.com:google');
     expect(ms).toMatchObject({ 'Backup Type': 'Microsoft 365', Workloads: 'Exchange: 4 of 4 backed up', 'Subscription ID': 'Classic:Office365:1', 'Billable seats': '1 (whole customer)', 'Cloud storage used': '1 TB (whole customer)', 'Protected items': 'Whole customer, 2 domains\nSharedMailbox: 1\nUser: 1' });
     expect(google).toMatchObject({ 'Backup Type': 'Google Workspace', Workloads: 'Gmail: 4 of 4 backed up', 'Subscription ID': 'Classic:GoogleApps:1' });
-    const count = () => (t.db.prepare("SELECT COUNT(*) AS n FROM assets WHERE name LIKE 'SaaS Protection%'").get() as Rec).n; await sync(); expect(count()).toBe(2);
-    routes['/v1/saas/domains'] = [domain('Office365')]; await sync(); expect(record('saas:5:example.com')).toMatchObject({ 'Billable seats': '1', 'Cloud storage used': '1 TB' }); expect(stored()).not.toContain('jo@');
+    const count = async () => (await t.db.prepare("SELECT COUNT(*) AS n FROM assets WHERE name LIKE 'SaaS Protection%'").get() as Rec).n; await sync(); expect(await count()).toBe(2);
+    routes['/v1/saas/domains'] = [domain('Office365')]; await sync(); expect(await record('saas:5:example.com')).toMatchObject({ 'Billable seats': '1', 'Cloud storage used': '1 TB' }); expect(await stored()).not.toContain('jo@');
   });
 
   it('direct-to-cloud systems by product, with status and size', async () => {
     const pc = (hostname: string, type: string, more: Rec = {}) => ({ assetUuid: hostname, hostname, name: hostname, type, status: 'active', organizationId: 7, organizationName: 'ExampleCo', lastBackup: sec(0), agentCode: 'PAIRING-CODE', ...more });
     routes['/v1/dtc/assets'] = items(pc('LT1', 'Endpoint Backup for PCs', { protectedVolume: 2 ** 38, lastBackup: sec(5) }), pc('AZ1', 'azure', { protectedVolume: 256, status: 'paused' }));
-    await connect('datto-bcdr'); const r = record('dtc:7');
+    await connect('datto-bcdr'); const r = await record('dtc:7');
     expect(r).toMatchObject({ name: 'Datto direct-to-cloud backup', 'Backup Technology': 'Datto Backup for Microsoft Azure / Datto Endpoint Backup for PCs', 'Backup health': '1 of 2 need attention' });
-    expect(lines(r['System details'])).toEqual(['AZ1: Datto Backup for Microsoft Azure, status paused', 'LT1: Datto Endpoint Backup for PCs, status active, 256 GB protected']); expect(stored()).not.toContain('PAIRING');
+    expect(lines(r['System details'])).toEqual(['AZ1: Datto Backup for Microsoft Azure, status paused', 'LT1: Datto Endpoint Backup for PCs, status active, 256 GB protected']); expect(await stored()).not.toContain('PAIRING');
   });
 });
 
 describe('relations to the protected systems', () => {
   const add = async (name: string, fields: Record<string, string> = {}, layoutId = 'computer-assets', companyId = 'exampleco') => {
-    const a = `t-${name}-${layoutId}-${companyId}`, now = ago(0); t.db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(a, companyId, layoutId, name, now, now);
-    Object.entries(fields).forEach(([l, v], i) => t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value) VALUES (?, ?, ?, ?, ?)').run(`${a}-${i}`, a, i, l, v)); return a;
+    const a = `t-${name}-${layoutId}-${companyId}`, now = ago(0); await t.db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(a, companyId, layoutId, name, now, now);
+    await eachSeq(Object.entries(fields), async ([l, v], i) => await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value) VALUES (?, ?, ?, ?, ?)').run(`${a}-${i}`, a, i, l, v)); return a;
   };
   const globex = async () => (await call('POST', '/api/companies', { name: 'Globex' })).id as string;
-  const related = async (external = 'SN1') => ((await call('GET', `/api/relations/asset/${record(external).id}`)).items as Rec[]).map((r) => r.name).sort();
+  const related = async (external = 'SN1') => ((await call('GET', `/api/relations/asset/${(await record(external)).id}`)).items as Rec[]).map((r) => r.name).sort();
   const sys = (name: string, mac: string | null = null, serial: string | null = null, more: Rec = {}) => ({ name, volume: name, type: 'agent', fqdn: `${name.toLowerCase()}.example.local`, lastSnapshot: sec(0), protectedMachine: { mac, serial }, ...more });
-  beforeEach(() => {
-    t.db.prepare("DELETE FROM assets WHERE company_id = 'exampleco'").run(); t.db.prepare('DELETE FROM relations').run();
+  beforeEach(async () => {
+    await t.db.prepare("DELETE FROM assets WHERE company_id = 'exampleco'").run(); await t.db.prepare('DELETE FROM relations').run();
     routes = { '/v1/bcdr/device': { items: [{ serialNumber: 'SN1', name: 'SIRIS', organizationId: 7, organizationName: 'ExampleCo' }] }, '/v1/bcdr/device/SN1/alert': { items: [] }, '/v1/bcdr/device/SN1/vm-restores': { items: [] }, '/v1/bcdr/device/SN1/asset': [] };
   });
 
@@ -230,7 +231,7 @@ describe('relations to the protected systems', () => {
     await add('Renamed', { 'Service tag': '9720-1807-8521' }); await add('Other name', { 'MAC address': '00:11:22:33:44:55, 00:11:22:33:44:56' }, 'virtual-machines'); await add('FS01.example.local'); await add('TWICE'); await add('TWICE', {}, 'virtual-machines');
     await add('Person', {}, 'people'); await add('Files'); await add('Gone'); await add('ELSEWHERE', { 'Serial Number': 'ZZ-12345' }, 'computer-assets', await globex());
     routes['/v1/bcdr/device/SN1/asset'] = [sys('SQL01', null, '9720 1807 8521'), sys('WEB01', '001122334456'), sys('FS01'), sys('TWICE'), sys('Person'), sys('Files', null, null, { type: 'share' }), sys('Gone', null, null, { isArchived: true }), sys('ELSEWHERE', null, 'ZZ-12345')];
-    const run = await connect('datto-bcdr'); expect(await related()).toEqual(['FS01.example.local', 'Other name', 'Renamed']); expect(record('SN1')['System details']).toContain('MAC 001122334456');
+    const run = await connect('datto-bcdr'); expect(await related()).toEqual(['FS01.example.local', 'Other name', 'Renamed']); expect((await record('SN1'))['System details']).toContain('MAC 001122334456');
     expect(run.note).toContain('3 related to their records'); expect((await sync()).note ?? '').not.toContain('related'); expect(await related()).toHaveLength(3);
   });
 
@@ -241,15 +242,15 @@ describe('relations to the protected systems', () => {
 
   it('takes back only its own, does not repeat what a person undid, and waits when there was no answer', async () => {
     const mine = await add('FS01'), theirs = await add('DC01'), undone = await add('SQL01');
-    await connect('datto-bcdr'); await call('POST', '/api/relations', { a: { type: 'asset', id: theirs }, b: { type: 'asset', id: record('SN1').id } });
-    routes['/v1/bcdr/device/SN1/asset'] = [sys('FS01'), sys('DC01'), sys('SQL01')]; await sync(); expect(await related()).toEqual(['DC01', 'FS01', 'SQL01']); expect(t.db.prepare('SELECT COUNT(*) AS n FROM relations').get()).toEqual({ n: 3 });
-    const rel = t.db.prepare('SELECT id FROM relations WHERE b_id = ?').get(undone) as Rec; await call('DELETE', `/api/relations/${rel.id}`);
+    await connect('datto-bcdr'); await call('POST', '/api/relations', { a: { type: 'asset', id: theirs }, b: { type: 'asset', id: (await record('SN1')).id } });
+    routes['/v1/bcdr/device/SN1/asset'] = [sys('FS01'), sys('DC01'), sys('SQL01')]; await sync(); expect(await related()).toEqual(['DC01', 'FS01', 'SQL01']); expect(await t.db.prepare('SELECT COUNT(*) AS n FROM relations').get()).toEqual({ n: 3 });
+    const rel = await t.db.prepare('SELECT id FROM relations WHERE b_id = ?').get(undone) as Rec; await call('DELETE', `/api/relations/${rel.id}`);
     await sync(); expect(await related()).toEqual(['DC01', 'FS01']);
     routes['/v1/bcdr/device/SN1/asset'] = refused(500); await sync(); expect(await related()).toEqual(['DC01', 'FS01']);
     routes['/v1/bcdr/device/SN1/asset'] = [sys('NEW')]; await sync(); expect(await related()).toEqual(['DC01']);
     routes['/v1/bcdr/device/SN1/asset'] = [sys('FS01')]; await sync(); expect(await related()).toEqual(['DC01', 'FS01']);
     // At another client it is not the same client's system any more.
-    t.db.prepare('UPDATE assets SET company_id = ? WHERE id = ?').run(await globex(), mine); await sync(); expect(await related()).toEqual(['DC01']);
+    await t.db.prepare('UPDATE assets SET company_id = ? WHERE id = ?').run(await globex(), mine); await sync(); expect(await related()).toEqual(['DC01']);
   });
 
   it('Slide: by any of its MAC addresses, at the client the system belongs to', async () => {

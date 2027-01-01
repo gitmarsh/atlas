@@ -89,7 +89,7 @@ function readSite(web: string): Site {
 
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
-  const db = openDb(dbPath);
+  const db = await openDb(dbPath);
   const ctx: RequestContext = { db, routes: [], publicPaths: new Set(['/api/health', '/api/auth/login']), setupCode: null };
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024, trustProxy: process.env.ATLAS_TRUST_PROXY || false });
@@ -132,7 +132,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
     if (opts.serveStatic !== false && (req.url.startsWith('/api/') || PAGES.has(req.url.split('?')[0]!))) reply.header('X-Atlas-Version', readSite(WEB).version);
     if (!PAGES.has(req.url.split('?')[0]!)) return;
-    const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
+    const frames = ((await getSettings<{ frames?: string[] }>(db, 'security'))?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);
   });
 
@@ -154,12 +154,12 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     req.user = null;
     const path = req.url.split('?')[0] ?? req.url;
     if (!path.startsWith('/api/')) return;
-    requireAllowedIp(db, req, path);
+    await requireAllowedIp(db, req, path);
     const token =
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
-    if (token) req.user = userForToken(db, token, getSettings<{ idleMinutes?: number }>(db, 'security')?.idleMinutes ?? WEEK_MINUTES);
-    if (token && req.user && !path.startsWith('/api/auth/') && !ctx.publicPaths.has(path) && mustSetUp(db, tokenHash(token))) {
+    if (token) req.user = await userForToken(db, token, (await getSettings<{ idleMinutes?: number }>(db, 'security'))?.idleMinutes ?? WEEK_MINUTES);
+    if (token && req.user && !path.startsWith('/api/auth/') && !ctx.publicPaths.has(path) && await mustSetUp(db, tokenHash(token))) {
       throw new ApiError(403, 'two_factor_required', 'Your administrator requires two-factor sign-in. Sign in again to set it up');
     }
     if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);

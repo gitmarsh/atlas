@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 import { resetSecretKey } from './crypto.js';
 import { EMPTY, merge, webUrl, type Fields } from '../integrations/password-merge.js';
@@ -63,7 +64,7 @@ describe('bitwarden password sync', () => {
     await map([]); await sync(); await map([{ kind: 'collection', id: 'c1', companyId: 'exampleco' }]); await sync();
     expect(vault().log.join('\n')).not.toMatch(/master|api-secret|session|fw-pass/);
     expect((await t.asAdmin({ method: 'GET', url: '/api/workspace' })).body).not.toMatch(/fw-pass|api-secret(?!s)/);
-    const dump = ['passwords', 'integrations', 'integration_objects', 'integration_runs', 'password_links'].map((x) => JSON.stringify(t.db.prepare(`SELECT * FROM ${x}`).all())).join();
+    const dump = (await mapSeq(['passwords', 'integrations', 'integration_objects', 'integration_runs', 'password_links'], async (x) => JSON.stringify(await t.db.prepare(`SELECT * FROM ${x}`).all()))).join();
     expect(dump).not.toMatch(/fw-pass|api-secret|"master"/);
     expect(vault().log.filter((l: string) => l.includes('login'))).toHaveLength(1); // one device, not one per run
   });
@@ -257,7 +258,7 @@ describe('bitwarden password sync', () => {
   });
 
   it('creates in Bitwarden what only Atlas has, except what is meant to stay', async () => {
-    t.db.prepare('DELETE FROM passwords').run();
+    await t.db.prepare('DELETE FROM passwords').run();
     await twoWay({ sendNew: true });
     const make = async (o: object) => (await call('POST', '/api/companies/exampleco/passwords', o)).body.id;
     const own = await make({ name: 'NAS', username: 'admin', password: 'nas-1', url: 'https://nas.example.com', otp: OTP, notes: 'rack' });
@@ -316,7 +317,7 @@ describe('bitwarden password sync', () => {
     setVault((v) => { v.offline = false; }); await flush(t.db, id);
     expect(item().login.password).toBe('both-clients');
     theirs({ password: 'clash-secret' }); await edit(a.id, { password: 'mine' });
-    expect(JSON.stringify(t.db.prepare('SELECT * FROM password_links').all())).not.toMatch(/both-clients|clash-secret|fw-pass/);
+    expect(JSON.stringify(await t.db.prepare('SELECT * FROM password_links').all())).not.toMatch(/both-clients|clash-secret|fw-pass/);
     expect((await call('GET', `/api/admin/integrations/${id}`)).body.passwordSync.clashes).toHaveLength(1);
     await call('POST', `/api/passwords/${b.id}/clash`, { keep: 'bitwarden' });
     expect([await reveal(a.id), await reveal(b.id)]).toEqual(['clash-secret', 'clash-secret']);
@@ -324,8 +325,8 @@ describe('bitwarden password sync', () => {
 
   it('reads links from before both ways existed', async () => {
     const fw = await twoWay();
-    t.db.prepare("UPDATE password_links SET base = ''").run();
-    t.db.prepare('UPDATE passwords SET otp = ? WHERE id = ?').run((await import('./crypto.js')).encryptSecret(OTP), fw.id);
+    await t.db.prepare("UPDATE password_links SET base = ''").run();
+    await t.db.prepare('UPDATE passwords SET otp = ? WHERE id = ?').run((await import('./crypto.js')).encryptSecret(OTP), fw.id);
     theirs({ password: 'newer' }); await sync();
     expect(await reveal(fw.id)).toBe('newer');
     expect(item().login).toMatchObject({ password: 'newer', totp: OTP });
@@ -380,8 +381,8 @@ describe('bitwarden password sync', () => {
     expect(await runDue(t.db, Date.now() + 3601e3)).toBe(1);
     await call('PUT', `/api/admin/integrations/${id}`, { status: 'paused' });
     expect(await runDue(t.db, Date.now() + 9e6)).toBe(0);
-    t.db.prepare("UPDATE integration_runs SET status = 'running'").run();
-    clearInterval(startScheduler(t.db));
+    await t.db.prepare("UPDATE integration_runs SET status = 'running'").run();
+    clearInterval(await startScheduler(t.db));
     expect((await call('GET', `/api/admin/integrations/${id}/runs`)).body.items[0]).toMatchObject({ status: 'error', error: 'Interrupted by a server restart' });
   });
 

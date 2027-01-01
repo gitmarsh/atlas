@@ -9,6 +9,6 @@ it('lets others have their turn while it stores a long list, and drops what is g
   expect(await storeObjects(t.db, id, 'software', list)).toBe(5000); on = false;
   expect(turns).toBeGreaterThan(3);
   await storeObjects(t.db, id, 'software', list.slice(4000));
-  expect(count()).toEqual({ n: 1000, first: 'App 4000' });
+  expect(await count()).toEqual({ n: 1000, first: 'App 4000' });
   await t.close();
 });

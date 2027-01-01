@@ -16,7 +16,7 @@ const login = (payload: object = {}, remoteAddress = '10.0.0.1') => t.app.inject
 const post = (url: string, payload: object = {}) => t.asAdmin({ method: 'POST', url, payload });
 const put = (url: string, payload: object) => t.asAdmin({ method: 'PUT', url, payload });
 const error = (r: { json: () => any }) => r.json().error;
-const adminId = () => (t.db.prepare('SELECT id FROM users WHERE email = ?').get(EMAIL) as { id: string }).id;
+const adminId = async () => (await t.db.prepare('SELECT id FROM users WHERE email = ?').get(EMAIL) as { id: string }).id;
 /** A code for `steps` half minutes from now. */
 const code = (secret: string, steps = 0) => otpCode(parseOtp(secret)!, Date.now() + steps * 30_000).code;
 async function turnOn(): Promise<{ secret: string; recoveryCodes: string[] }> {
@@ -29,7 +29,7 @@ describe('two-factor sign-in', () => {
     expect(error(await post('/api/auth/2fa/setup', { password: 'nope' })).details.password).toBe('Wrong current password');
     const s = (await post('/api/auth/2fa/setup', { password: PASSWORD })).json();
     expect(s.uri).toBe(`otpauth://totp/Atlas%3Aadmin%40ariat.local?secret=${s.secret}&issuer=Atlas`);
-    expect((t.db.prepare('SELECT totp_secret FROM users WHERE id = ?').get(adminId()) as { totp_secret: string }).totp_secret).not.toContain(s.secret);
+    expect((await t.db.prepare('SELECT totp_secret FROM users WHERE id = ?').get(await adminId()) as { totp_secret: string }).totp_secret).not.toContain(s.secret);
     expect((await post('/api/auth/2fa/enable', { code: '000000' })).statusCode).toBe(400);
     expect((await login()).statusCode).toBe(200); // not on yet
     const on = (await post('/api/auth/2fa/enable', { code: code(s.secret) })).json();
@@ -43,7 +43,7 @@ describe('two-factor sign-in', () => {
     const c = code(secret);
     expect((await login({ code: ` ${c.slice(0, 3)} ${c.slice(3)}` })).statusCode).toBe(200);
     expect(error(await login({ code: c })).code).toBe('otp_wrong');
-    expect(twoFactor.verify(t.db, adminId(), code(secret, 5))).toBeNull();
+    expect(await twoFactor.verify(t.db, await adminId(), code(secret, 5))).toBeNull();
   });
 
   it('lets a recovery code in once', async () => {
@@ -81,7 +81,7 @@ describe('two-factor sign-in', () => {
     expect((await t.as(dana.token, { url: '/api/workspace' })).statusCode).toBe(200);
     expect((await as('/api/auth/2fa/disable', { password: 'dana-password' })).statusCode).toBe(403);
     // Lost the phone: an administrator resets it, which signs Dana out.
-    const id = (t.db.prepare("SELECT id FROM users WHERE email = 'dana@ariat.local'").get() as { id: string }).id;
+    const id = (await t.db.prepare("SELECT id FROM users WHERE email = 'dana@ariat.local'").get() as { id: string }).id;
     expect((await t.as(dana.token, { method: 'DELETE', url: `/api/admin/users/${id}/2fa` })).statusCode).toBe(403);
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/admin/users/${id}/2fa` })).statusCode).toBe(200);
     expect((await t.as(dana.token, { url: '/api/auth/me' })).statusCode).toBe(401);
@@ -185,11 +185,11 @@ describe('single sign-on', () => {
     expect(error(await configure({ issuer: 'https://wrong.example' })).details.issuer).toContain('404');
     const ok = await configure();
     expect(ok.json()).toMatchObject({ enabled: true, hasSecret: true, callback: 'https://atlas.example/api/auth/sso/callback' });
-    expect(ok.body + (await t.asAdmin({ url: '/api/workspace' })).body + JSON.stringify(t.db.prepare('SELECT value FROM settings').all())).not.toContain('s3cret');
+    expect(ok.body + (await t.asAdmin({ url: '/api/workspace' })).body + JSON.stringify(await t.db.prepare('SELECT value FROM settings').all())).not.toContain('s3cret');
     expect((await t.anon({ url: '/api/meta' })).json().sso).toBe('Authentik');
     // Pointing it at another provider does not hand that one the old secret.
     expect((await put('/api/admin/sso', { enabled: false, issuer: 'https://evil.example' })).json().hasSecret).toBe(false);
-    expect((await t.as(t.addUser('u@ariat.local'), { url: '/api/admin/sso' })).statusCode).toBe(403);
+    expect((await t.as(await t.addUser('u@ariat.local'), { url: '/api/admin/sso' })).statusCode).toBe(403);
   });
 
   it('signs in the person with the same verified address and remembers the link', async () => {
@@ -215,7 +215,7 @@ describe('single sign-on', () => {
     expect((await signIn()).headers.location).toBe('/#/login?sso=unknown_user');
     await configure({ autoCreate: true });
     expect((await signIn()).headers.location).toBe('/#/login?sso=ok');
-    expect(t.db.prepare("SELECT role, password_hash FROM users WHERE email = 'lee@ariat.local'").get()).toEqual({ role: 'user', password_hash: '!' });
+    expect(await t.db.prepare("SELECT role, password_hash FROM users WHERE email = 'lee@ariat.local'").get()).toEqual({ role: 'user', password_hash: '!' });
     expect((await signIn('another-browser')).headers.location).toBe('/#/login?sso=expired');
     const s = await start(), again = () => t.app.inject({ url: `/api/auth/sso/callback?code=abc&state=${s.state}`, cookies: { atlas_sso: s.cookie.value } });
     expect([(await again()).headers.location, (await again()).headers.location]).toEqual(['/#/login?sso=ok', '/#/login?sso=expired']);

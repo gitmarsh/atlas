@@ -40,26 +40,26 @@ export const slugOf = (s: string) => s.replace(/ß/g, 'ss').normalize('NFKD').re
 export const PARTS: Partial<Record<Kind, (Kind | 'script')[]>> = { agent: ['prompt', 'skill', 'plugin', 'config', 'connection', 'script'], plugin: ['prompt', 'skill', 'agent', 'connection'] };
 
 /** Says what is wrong with what somebody entered, or null. */
-export function wrong(db: DB, kind: Kind, d: Data, companyId: string | null): string | null {
+export async function wrong(db: DB, kind: Kind, d: Data, companyId: string | null): Promise<string | null> {
   for (const s of [...(d.env ?? []), ...(d.headers ?? [])]) if (typedSecret(s)) return `“${s.name}” looks like a secret. Keep it under Passwords, and choose it here`;
   for (const t of [...(d.args ?? []), d.args?.join(' ') ?? '', d.command ?? '', d.url ?? '']) if (findSecrets(t).length || secretInUrl(t)) return 'There is a password or key in the command or address. Keep it under Passwords, and hand it over as a variable';
   if (d.key?.from === 'text') return 'Keep the key under Passwords, and choose it here';
   if ((d.files ?? []).reduce((n, f) => n + f.text.length, 0) > 3_000_000) return 'The files are too large together. Up to 3 MB are possible';
   if (new Set((d.files ?? []).map((f) => f.path.toLowerCase())).size !== (d.files ?? []).length) return 'Two files have the same name';
   for (const id of d.uses ?? []) {
-    const p = part(db, id);
+    const p = await part(db, id);
     if (!p || (p.company_id && p.company_id !== companyId)) return 'Something chosen here is gone, or belongs to another client';
     if (!PARTS[kind]!.includes(p.kind)) return `“${p.name}” cannot be a part of this`;
   }
-  if (d.model && kind === 'agent') { const m = part(db, d.model); if (m?.kind !== 'model' || (m.company_id && m.company_id !== companyId)) return 'The model chosen here is gone'; }
+  if (d.model && kind === 'agent') { const m = await part(db, d.model); if (m?.kind !== 'model' || (m.company_id && m.company_id !== companyId)) return 'The model chosen here is gone'; }
   return null;
 }
 export const secretInUrl = (t: string) => /[?&](?:api[_-]?key|token|access_token|key|secret|password|sig)=(?!\$\{)[^&\s]{6,}/i.test(t);
 
 export interface Part { id: string; name: string; company_id: string | null; kind: Kind | 'script'; description: string }
-export const part = (db: DB, id: string): Part | null => one<Part>(db, 'SELECT id, name, company_id, kind, description FROM ai_assets WHERE id = ? AND archived_at IS NULL', id) ?? one<Part>(db, "SELECT id, name, company_id, 'script' AS kind, description FROM scripts WHERE id = ? AND archived_at IS NULL", id);
+export const part = async (db: DB, id: string): Promise<Part | null> => await one<Part>(db, 'SELECT id, name, company_id, kind, description FROM ai_assets WHERE id = ? AND archived_at IS NULL', id) ?? await one<Part>(db, "SELECT id, name, company_id, 'script' AS kind, description FROM scripts WHERE id = ? AND archived_at IS NULL", id);
 /** Who uses it, for the page and before it is deleted. */
-export const usedBy = (db: DB, id: string) => all<AiRow>(db, "SELECT * FROM ai_assets WHERE kind IN ('agent', 'plugin') AND archived_at IS NULL AND instr(data, ?) > 0", `"${id}"`).map((r) => r.id);
+export const usedBy = async (db: DB, id: string) => (await all<AiRow>(db, "SELECT * FROM ai_assets WHERE kind IN ('agent', 'plugin') AND archived_at IS NULL AND instr(data, ?) > 0", `"${id}"`)).map((r) => r.id);
 
 export const aiParams = (r: AiRow): Param[] => paramsOf(r.params);
-export const aiFind = (db: DB, user: SessionUser, s: Source, companyId: string | null): Found => find(db, user, s, companyId);
+export const aiFind = async (db: DB, user: SessionUser, s: Source, companyId: string | null): Promise<Found> => await find(db, user, s, companyId);

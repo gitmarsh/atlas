@@ -49,7 +49,7 @@ describe('email', () => {
     expect(problem(await put(t, '/api/admin/mail', { kind: 'smtp', from: 'nope' }))).toBe('Enter the address mails come from');
     const s = (await mail()).json();
     expect(s).toMatchObject({ hasPassword: true, publicUrl: 'https://atlas.example' });
-    expect(JSON.stringify([s, (await get(t, '/api/workspace')).json(), t.db.prepare('SELECT * FROM settings').all()])).not.toContain('p@ss');
+    expect(JSON.stringify([s, (await get(t, '/api/workspace')).json(), await t.db.prepare('SELECT * FROM settings').all()])).not.toContain('p@ss');
     expect((await post(t, '/api/admin/mail/test', { to: 'me@example.com' })).statusCode).toBe(200);
     expect(got[0]).toMatchObject({ from: 'MAIL FROM:<atlas@example.com>', to: ['me@example.com'], auth: '\0u\0p@ss' });
     expect(text(got[0]!)).toContain('Atlas can send email');
@@ -65,16 +65,16 @@ describe('email', () => {
   });
   it('tries again when the server is away and gives up in the end', async () => {
     await mail({ port: 1 });
-    queueMail(t.db, { to: ['x@example.com'], subject: 'Later', text: 'Hi' });
+    await queueMail(t.db, { to: ['x@example.com'], subject: 'Later', text: 'Hi' });
     const again = () => t.db.prepare("UPDATE mail_queue SET next_at = '2020-01-01' WHERE next_at IS NOT NULL").run();
     expect(await flushMail(t.db)).toBe(0);
     expect((await get(t, '/api/admin/mail')).json()).toMatchObject({ waiting: 1, problems: [{ subject: 'Later', error: expect.stringContaining('ECONNREFUSED') }] });
-    await mail(); again();
+    await mail(); await again();
     await flushMail(t.db);
     expect([got.length, (await get(t, '/api/admin/mail')).json().waiting]).toEqual([1, 0]);
     await mail({ port: 1 });
-    queueMail(t.db, { to: ['x@example.com'], subject: 'Never', text: 'Hi' });
-    for (let i = 0; i < 6; i++) { again(); await flushMail(t.db); }
+    await queueMail(t.db, { to: ['x@example.com'], subject: 'Never', text: 'Hi' });
+    for (let i = 0; i < 6; i++) { await again(); await flushMail(t.db); }
     expect((await get(t, '/api/admin/mail')).json()).toMatchObject({ waiting: 0, problems: [{ subject: 'Never', next: null }] });
   });
   it('sends through Microsoft Graph', async () => {
@@ -120,7 +120,7 @@ describe('invitations and forgotten passwords', () => {
   });
   it('leaves the logo of Atlas out for those who use their own', async () => {
     await mail();
-    t.db.prepare("INSERT INTO branding (key, type, data, updated_at) VALUES ('signin', 'image/png', x'00', '2026-01-01T00:00:00.000Z')").run();
+    await t.db.prepare("INSERT INTO branding (key, type, data, updated_at) VALUES ('signin', 'image/png', x'00', '2026-01-01T00:00:00.000Z')").run();
     await post(t, '/api/admin/users', { name: 'Dana', email: 'dana@example.com' });
     await until(() => got.length === 1);
     expect(got[0]!.data).not.toContain('Content-ID: <logo');
@@ -183,8 +183,8 @@ describe('alerts and workflows', () => {
   it('announces a date at the nearest mark only, and again at the next one', async () => {
     await mail();
     const date = (d: number) => new Date(Date.now() + d * 86400e3).toISOString().slice(0, 10);
-    t.db.exec("UPDATE asset_fields SET expiry_date = NULL; UPDATE websites SET ssl_expires = NULL, domain_expires = NULL");
-    t.db.prepare("UPDATE websites SET ssl_expires = ? WHERE id = 'web-1'").run(date(5));
+    await t.db.exec("UPDATE asset_fields SET expiry_date = NULL; UPDATE websites SET ssl_expires = NULL, domain_expires = NULL");
+    await t.db.prepare("UPDATE websites SET ssl_expires = ? WHERE id = 'web-1'").run(date(5));
     await rule('alert', { event: 'expiration', days: [30, 7, 1] }, [email]);
     const round = async (daysLater: number) => { await runRules(t.db, Date.now() + daysLater * 86400e3); await flushMail(t.db); return got.length; };
     expect([await round(0), await round(0), await round(2), await round(4), await round(5), await round(6)]).toEqual([1, 1, 1, 2, 2, 2]);
@@ -217,7 +217,7 @@ describe('alerts and workflows', () => {
     status = 500;
     expect(problem(await post(t, `/api/admin/rules/${r.id}/test`, {}))).toBe('The webhook answered 500; The webhook answered 500');
     expect((await get(t, '/api/admin/rules')).json().items[0].runs).toHaveLength(2);
-    expect((await t.as(t.addUser('u@ariat.local'), { url: '/api/admin/rules' })).statusCode).toBe(403);
+    expect((await t.as(await t.addUser('u@ariat.local'), { url: '/api/admin/rules' })).statusCode).toBe(403);
   });
 });
 
@@ -234,7 +234,7 @@ describe('website monitoring', () => {
     let up = true; const p = probes(() => up);
     expect(await checkDueSites(t.db, p)).toBe(0); // nothing is watched until somebody asks for it
     await put(t, '/api/websites/web-1', { monitor: true });
-    t.db.prepare('UPDATE websites SET monitored_at = NULL').run();
+    await t.db.prepare('UPDATE websites SET monitored_at = NULL').run();
     expect([await checkDueSites(t.db, p), await checkDueSites(t.db, p)]).toEqual([1, 0]);
     expect([await checkDueDomains(t.db, p), await checkDueDomains(t.db, p)]).toEqual([1, 0]);
     const site = async () => (await get(t, '/api/workspace')).json().websites[0];
@@ -249,7 +249,7 @@ describe('website monitoring', () => {
     up = true;
     expect(await round()).toBe('up');
     expect(sent).toEqual(['Sites\n• https://www.example.com (ExampleCo): went down', 'Sites\n• https://www.example.com (ExampleCo): came back']);
-    expect(uptime(t.db, 'web-1').day).toEqual({ uptime: 40, ms: 50 });
+    expect((await uptime(t.db, 'web-1')).day).toEqual({ uptime: 40, ms: 50 });
     expect((await get(t, '/api/websites/web-1/uptime')).json().slots).toHaveLength(48);
   });
   it('asks the registry apart from the checks, and again in an hour when it does not answer', async () => {
@@ -297,13 +297,13 @@ describe('secure notes', () => {
   const open = (path: string, token: string) => t.anon({ method: 'POST', url: `/api/public/note${path}`, payload: { token } });
   it('can be read once and leaves nothing behind', async () => {
     const n = (await post(t, '/api/notes', { title: 'Wi-Fi', text: 'pass <b>open-sesame</b>', hours: 24 })).json(), token = n.path.split('#')[1];
-    expect(JSON.stringify(t.db.prepare('SELECT * FROM secure_notes').all())).not.toContain('sesame');
+    expect(JSON.stringify(await t.db.prepare('SELECT * FROM secure_notes').all())).not.toContain('sesame');
     expect([(await open('', token)).json().once, (await open('', token)).statusCode]).toEqual([true, 200]);
     expect((await open('/open', token)).json()).toEqual({ text: 'pass <b>open-sesame</b>' }); // its name is only for the sender
     expect((await open('/open', token)).statusCode).toBe(404);
-    expect(t.db.prepare('SELECT body FROM secure_notes').get()).toEqual({ body: '' });
+    expect(await t.db.prepare('SELECT body FROM secure_notes').get()).toEqual({ body: '' });
     expect((await get(t, '/api/notes')).json().items[0]).toMatchObject({ title: 'Wi-Fi', readable: false, opened: expect.any(String) });
-    const other = t.addUser('n@ariat.local');
+    const other = await t.addUser('n@ariat.local');
     expect((await t.as(other, { url: '/api/notes' })).json().items).toEqual([]);
     expect((await t.as(other, { method: 'DELETE', url: `/api/notes/${n.id}` })).statusCode).toBe(404);
     expect((await del(t, `/api/notes/${n.id}`)).statusCode).toBe(200);

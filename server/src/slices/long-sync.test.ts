@@ -33,6 +33,6 @@ it('still waits for programs that expect the result', async () => {
 });
 
 it('says so when Atlas was restarted in the middle', async () => {
-  t.db.prepare("INSERT INTO integration_runs (id, integration_id, started_at, status, sync, error) VALUES ('r1', ?, '2026-01-01T00:00:00Z', 'error', 'scripts', 'Interrupted by a server restart')").run(id);
+  await t.db.prepare("INSERT INTO integration_runs (id, integration_id, started_at, status, sync, error) VALUES ('r1', ?, '2026-01-01T00:00:00Z', 'error', 'scripts', 'Interrupted by a server restart')").run(id);
   expect(await call('GET', `/${id}/sync`)).toMatchObject({ running: false, runs: [], error: expect.stringContaining('restarted') });
 });

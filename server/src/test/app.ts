@@ -5,6 +5,7 @@ import { buildApp } from '../app.js';
 import { createSession, SESSION_COOKIE } from '../auth.js';
 import { newId, nowIso } from '../db.js';
 import type { DB } from '../db.js';
+import { type MaybePromise } from '../lib/seq.js';
 
 export interface TestApp {
   app: FastifyInstance;
@@ -18,7 +19,7 @@ export interface TestApp {
   /** Sends a request with no credentials. */
   anon: (opts: InjectOptions) => Promise<InjectResponse>;
   /** Creates another user and returns their session token. */
-  addUser: (email: string, role?: string) => string;
+  addUser: (email: string, role?: string) => MaybePromise<string>;
   close: () => Promise<void>;
 }
 
@@ -27,8 +28,8 @@ type InjectResponse = LightMyRequestResponse;
 export async function makeTestApp(seed = true): Promise<TestApp> {
   const app = await buildApp({ dbPath: ':memory:', seed, serveStatic: false });
   const db = app.ctx.db;
-  const admin = db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string };
-  const token = createSession(db, admin.id);
+  const admin = await db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string };
+  const token = await createSession(db, admin.id);
   const cookie = (tok: string) => ({ [SESSION_COOKIE]: tok });
   return {
     app,
@@ -37,12 +38,12 @@ export async function makeTestApp(seed = true): Promise<TestApp> {
     asAdmin: (opts) => app.inject({ ...opts, cookies: cookie(token) } as InjectOptions),
     as: (tok, opts) => app.inject({ ...opts, cookies: cookie(tok) } as InjectOptions),
     anon: (opts) => app.inject(opts),
-    addUser: (email, role = 'user') => {
+    addUser: async (email, role = 'user') => {
       const id = newId('usr');
       const now = nowIso();
-      db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      await db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, email, email.split('@')[0] ?? email, role, '!', now, now);
-      return createSession(db, id);
+      return await createSession(db, id);
     },
     close: () => app.close(),
   };

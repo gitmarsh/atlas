@@ -8,16 +8,16 @@ export interface ArticleText { id: string; name: string; html: string; rev: numb
 const PAUSE = 10 * 60_000, LONG = 30 * 60_000, KEEP = 100;
 
 /** Returns whether this began a new sitting (true for every change that is not an automatic save). */
-export function changeText(db: DB, row: ArticleText, next: { name: string; html: string }, by: string, auto = false): boolean {
+export async function changeText(db: DB, row: ArticleText, next: { name: string; html: string }, by: string, auto = false): Promise<boolean> {
   if (next.name === row.name && next.html === row.html) return false;
   const now = nowIso(), ago = (at: string) => Date.parse(now) - (Date.parse(at) || 0);
   const goesOn = auto && row.text_by === by && ago(row.text_at) < PAUSE && ago(row.run_at) < LONG;
   if (!goesOn && row.html.trim()) {
-    run(db, 'INSERT INTO article_versions (id, article_id, name, html, saved_at, saved_by) VALUES (?, ?, ?, ?, ?, ?)', newId('av'), row.id, row.name, row.html, row.text_at || row.updated_at, row.text_by);
-    run(db, 'DELETE FROM article_versions WHERE article_id = ? AND id NOT IN (SELECT id FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
+    await run(db, 'INSERT INTO article_versions (id, article_id, name, html, saved_at, saved_by) VALUES (?, ?, ?, ?, ?, ?)', newId('av'), row.id, row.name, row.html, row.text_at || row.updated_at, row.text_by);
+    await run(db, 'DELETE FROM article_versions WHERE article_id = ? AND id NOT IN (SELECT id FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
   }
   row.rev += 1; row.text_at = now; row.text_by = by; if (!goesOn) row.run_at = now;
-  run(db, 'UPDATE articles SET rev = ?, text_at = ?, text_by = ?, run_at = ? WHERE id = ?', row.rev, row.text_at, row.text_by, row.run_at, row.id);
+  await run(db, 'UPDATE articles SET rev = ?, text_at = ?, text_by = ?, run_at = ? WHERE id = ?', row.rev, row.text_at, row.text_by, row.run_at, row.id);
   return !goesOn;
 }
 

@@ -182,9 +182,9 @@ async function recent(ctx: ConnectContext): Promise<{ events: Row[]; cut: boolea
 
 async function sync(db: DB, row: IntegrationRow) {
   const ctx = contextFor(row), list = await sensors(ctx), notes: string[] = [], extra = optional(notes);
-  const clients = new Map(sources(db, row.id).map((s) => [s.external_id, s.client_id])), mine = list.filter((x) => clients.get(text(x.sensor_id)) ?? row.company_id);
+  const clients = new Map((await sources(db, row.id)).map((s) => [s.external_id, s.client_id])), mine = list.filter((x) => clients.get(text(x.sensor_id)) ?? row.company_id);
   const user = mine.length ? ((await extra('account settings', () => get(ctx, '/user'), null)) as Row | null) : null, unit = text(user?.temp_pref).toUpperCase();
-  const style: Style = { unit: unit === 'F' || unit === 'C' ? unit : null, zone: zoneOr(getSettings<{ timeZone?: string }>(db, 'general')?.timeZone, user?.timezone) };
+  const style: Style = { unit: unit === 'F' || unit === 'C' ? unit : null, zone: zoneOr((await getSettings<{ timeZone?: string }>(db, 'general'))?.timeZone, user?.timezone) };
   const rules = mine.length ? await extra('alert rules', async () => rowsIn(await get(ctx, '/alerts/all')) as Row[] | null, null) : null;
   const week = mine.length ? await extra('recent alerts', async () => (await recent(ctx)) as Awaited<ReturnType<typeof recent>> | null, null) : null;
   // Rules that name nobody at all may just not tell; that is no reason to say "Nobody".
@@ -200,12 +200,12 @@ async function sync(db: DB, row: IntegrationRow) {
   if (silent) notes.push(`readings of ${silent} ${silent === 1 ? 'sensor' : 'sensors'} unavailable`);
   // Sensors are often called the same ("Server room"); the network they are on tells whose they are.
   const label = (x: Row) => `${nameOf(x)} (${[text(x.sensor_name) && text(x.sensor_id), wifi(x) && `Wi-Fi ${wifi(x)}`].filter(Boolean).join(', ')})`;
-  return finish(db, row, TS, list.map((x) => source(text(x.sensor_id), label(x))), list.map((x) => toDevice(x, style, { rules, events: week?.events ?? null, cut: week?.cut, contacts, day: days.get(text(x.sensor_id)) ?? null })), notes);
+  return await finish(db, row, TS, list.map((x) => source(text(x.sensor_id), label(x))), list.map((x) => toDevice(x, style, { rules, events: week?.events ?? null, cut: week?.cut, contacts, day: days.get(text(x.sensor_id)) ?? null })), notes);
 }
 
 const tempstick: Adapter = {
   async test(ctx) { await sensors(ctx); },
-  sync: async (db, row, key) => (key === 'assets' ? sync(db, row) : null),
+  sync: async (db, row, key) => (key === 'assets' ? await sync(db, row) : null),
   pull: async () => [],
 };
 export default tempstick;

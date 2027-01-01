@@ -12,10 +12,10 @@ export interface FileRow { id: string; kind: FileKind; record_type: string; reco
 export const MAX_BYTES = (Number(process.env.ATLAS_MAX_FILE_MB) || 100) * 1024 * 1024;
 
 const dirs = new WeakMap<DB, string>();
-export function filesDir(db: DB): string {
+export async function filesDir(db: DB): Promise<string> {
   let dir = dirs.get(db);
   if (!dir) {
-    const file = (db.prepare('PRAGMA database_list').all() as { name: string; file: string }[]).find((d) => d.name === 'main')?.file;
+    const file = (await db.prepare('PRAGMA database_list').all() as { name: string; file: string }[]).find((d) => d.name === 'main')?.file;
     dir = process.env.ATLAS_FILES_DIR || (file ? join(dirname(resolve(file)), 'files') : '');
     if (!dir) { // a database in memory: its files go with the process
       const temp = (dir = mkdtempSync(join(tmpdir(), 'atlas-files-')));
@@ -26,7 +26,7 @@ export function filesDir(db: DB): string {
   }
   return dir;
 }
-const pathOf = (db: DB, id: string) => join(filesDir(db), id.replace(/[^\w-]/g, ''));
+const pathOf = async (db: DB, id: string) => join(await filesDir(db), id.replace(/[^\w-]/g, ''));
 
 /** What the first bytes are. Only these types are ever shown in the page; everything else is a download. */
 export function sniff(b: Buffer): string {
@@ -42,14 +42,14 @@ export const isImage = (type: string) => type.startsWith('image/');
 export const cleanName = (name: string) => name.replace(/[\x00-\x1f\x7f/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'file';
 
 type Meta = Pick<FileRow, 'kind' | 'record_type' | 'record_id' | 'name' | 'created_by'> & { folder_id?: string | null };
-function insert(db: DB, id: string, m: Meta, type: string, size: number): FileRow {
-  run(db, 'INSERT INTO files (id, kind, record_type, record_id, folder_id, name, type, size, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, m.kind, m.record_type, m.record_id, m.folder_id ?? null, cleanName(m.name), type, size, nowIso(), m.created_by);
-  return one<FileRow>(db, 'SELECT * FROM files WHERE id = ?', id)!;
+async function insert(db: DB, id: string, m: Meta, type: string, size: number): Promise<FileRow> {
+  await run(db, 'INSERT INTO files (id, kind, record_type, record_id, folder_id, name, type, size, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, m.kind, m.record_type, m.record_id, m.folder_id ?? null, cleanName(m.name), type, size, nowIso(), m.created_by);
+  return (await one<FileRow>(db, 'SELECT * FROM files WHERE id = ?', id))!;
 }
 
 /** Writes an upload to disk as it arrives; nothing is kept when it is too large, empty or cut off. */
 export async function storeUpload(db: DB, body: Readable, m: Meta, imagesOnly = false): Promise<FileRow> {
-  const id = newId('file'), path = pathOf(db, id);
+  const id = newId('file'), path = await pathOf(db, id);
   let size = 0, head = Buffer.alloc(0);
   const count = new Transform({
     transform(chunk: Buffer, _enc, done) {
@@ -63,30 +63,30 @@ export async function storeUpload(db: DB, body: Readable, m: Meta, imagesOnly = 
     if (!size) throw ApiError.badRequest('The file is empty');
     const type = sniff(head);
     if (imagesOnly && !isImage(type)) throw ApiError.badRequest('Use a PNG, JPEG, WebP or GIF picture');
-    return insert(db, id, m, type, size);
+    return await insert(db, id, m, type, size);
   } catch (e) {
     rmSync(path, { force: true });
     throw e;
   }
 }
-export function storeBytes(db: DB, bytes: Buffer, m: Meta): FileRow {
+export async function storeBytes(db: DB, bytes: Buffer, m: Meta): Promise<FileRow> {
   const id = newId('file');
-  writeFileSync(pathOf(db, id), bytes, { mode: 0o600 });
-  return insert(db, id, m, sniff(bytes), bytes.length);
+  writeFileSync(await pathOf(db, id), bytes, { mode: 0o600 });
+  return await insert(db, id, m, sniff(bytes), bytes.length);
 }
 
-export function openFile(db: DB, f: FileRow): ReadStream {
-  const path = pathOf(db, f.id);
+export async function openFile(db: DB, f: FileRow): Promise<ReadStream> {
+  const path = await pathOf(db, f.id);
   if (!existsSync(path)) throw new ApiError(410, 'gone', 'The file is missing on the server');
   return createReadStream(path);
 }
-export const readFile = (db: DB, id: string) => readFileSync(pathOf(db, id));
-export function deleteFile(db: DB, id: string): void {
-  run(db, 'DELETE FROM files WHERE id = ?', id);
-  rmSync(pathOf(db, id), { force: true });
+export const readFile = async (db: DB, id: string) => readFileSync(await pathOf(db, id));
+export async function deleteFile(db: DB, id: string): Promise<void> {
+  await run(db, 'DELETE FROM files WHERE id = ?', id);
+  rmSync(await pathOf(db, id), { force: true });
 }
-export function deleteFilesOf(db: DB, type: string, id: string): void {
-  for (const f of all<{ id: string }>(db, 'SELECT id FROM files WHERE record_type = ? AND record_id = ?', type, id)) deleteFile(db, f.id);
+export async function deleteFilesOf(db: DB, type: string, id: string): Promise<void> {
+  for (const f of await all<{ id: string }>(db, 'SELECT id FROM files WHERE record_type = ? AND record_id = ?', type, id)) await deleteFile(db, f.id);
 }
 /** Headers that keep an uploaded file from acting as a page of Atlas. */
 export function fileHeaders(f: FileRow, download = false): Record<string, string> {
@@ -101,16 +101,16 @@ export function fileHeaders(f: FileRow, download = false): Record<string, string
 const FILE_URL = /\/api\/files\/(file_[\w-]+)/g;
 /** Pictures pasted into a text arrive as data: addresses. They become files of the record, and files the text no
     longer shows are deleted. Returns the text to store. */
-export function keepInlineImages(db: DB, html: string, type: string, id: string, by: string | null): string {
+export async function keepInlineImages(db: DB, html: string, type: string, id: string, by: string | null): Promise<string> {
   let out = '', from = 0;
   for (const m of html.matchAll(/(<img\b[^>]*?\bsrc=")data:image\/[\w.+-]+;base64,([A-Za-z0-9+/=\s]+)"/gi)) {
-    const bytes = Buffer.from(m[2]!, 'base64'), kept = isImage(sniff(bytes)) ? storeBytes(db, bytes, { kind: 'inline', record_type: type, record_id: id, name: 'picture', created_by: by }) : null;
+    const bytes = Buffer.from(m[2]!, 'base64'), kept = isImage(sniff(bytes)) ? await storeBytes(db, bytes, { kind: 'inline', record_type: type, record_id: id, name: 'picture', created_by: by }) : null;
     out += `${html.slice(from, m.index)}${m[1]}${kept ? `/api/files/${kept.id}` : ''}"`;
     from = m.index + m[0].length;
   }
   out += html.slice(from);
   const used = new Set([...out.matchAll(FILE_URL)].map((m) => m[1]));
-  const others = type === 'company' ? one<{ notes: string; portal_notes: string; logo: string | null }>(db, 'SELECT notes, portal_notes, logo FROM companies WHERE id = ?', id) : undefined;
+  const others = type === 'company' ? await one<{ notes: string; portal_notes: string; logo: string | null }>(db, 'SELECT notes, portal_notes, logo FROM companies WHERE id = ?', id) : undefined;
   // A client has two texts; a picture in the one not being saved stays.
   if (others?.logo) used.add(others.logo);
   if (others) for (const m of `${others.notes}${others.portal_notes}`.matchAll(FILE_URL)) used.add(m[1]);
@@ -118,9 +118,9 @@ export function keepInlineImages(db: DB, html: string, type: string, id: string,
   let since = '9';
   if (type === 'article') {
     since = new Date(Date.now() - 86_400_000).toISOString();
-    for (const v of all<{ html: string }>(db, 'SELECT html FROM article_versions WHERE article_id = ?', id)) for (const m of v.html.matchAll(FILE_URL)) used.add(m[1]);
+    for (const v of await all<{ html: string }>(db, 'SELECT html FROM article_versions WHERE article_id = ?', id)) for (const m of v.html.matchAll(FILE_URL)) used.add(m[1]);
   }
-  for (const f of all<{ id: string }>(db, "SELECT id FROM files WHERE record_type = ? AND record_id = ? AND kind = 'inline' AND created_at < ?", type, id, since)) if (!used.has(f.id)) deleteFile(db, f.id);
+  for (const f of await all<{ id: string }>(db, "SELECT id FROM files WHERE record_type = ? AND record_id = ? AND kind = 'inline' AND created_at < ?", type, id, since)) if (!used.has(f.id)) await deleteFile(db, f.id);
   return out;
 }
 export const fileJson = (f: FileRow) => ({ id: f.id, kind: f.kind, type: f.record_type, record: f.record_id, folder: f.folder_id, name: f.name, mime: f.type, size: f.size, created: f.created_at, by: f.created_by ?? '', url: `/api/files/${f.id}` });

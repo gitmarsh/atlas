@@ -9,7 +9,7 @@ beforeEach(async () => {
   t = await makeTestApp(); ids = [];
   for (const [layoutId, name] of [['computer-assets', 'W-1'], ['computer-assets', 'W-2'], ['switches', 'W-3']] as const) ids.push((await post(t, `/api/companies/${C}/assets`, { layoutId, name, fields: [] })).json().id);
 });
-afterEach(() => t.close());
+afterEach(async () => await t.close());
 const set = async (o: object, token?: string) => { const r = await post(t, '/api/warranties', { ids, end: '2028-05-31', ...o }, token); return { status: r.statusCode, body: r.json() as Rec }; };
 const cells = async (id: string) => Object.fromEntries(((await get(t, `/api/assets/${id}`)).json().fields as Rec[]).filter((f) => f.l).map((f) => [f.l, f.v]));
 const layout = async (id: string) => ((await get(t, '/api/asset-layouts')).json().items as Rec[]).find((l) => l.id === id)!;
@@ -24,7 +24,7 @@ it('sets several at once, and gives a kind of asset the field it lacks once', as
 });
 
 it('keeps every other field, formatted text and secrets included', async () => {
-  const l = await layout('computer-assets'); t.db.prepare('UPDATE asset_layouts SET fields = ? WHERE id = ?').run(JSON.stringify([...l.fields, { id: 'sec', label: 'BIOS password', section: null, type: 'secret', wide: false, expiry: false }, { id: 'txt', label: 'Story', section: null, type: 'rich', wide: true, expiry: false }]), 'computer-assets');
+  const l = await layout('computer-assets'); await t.db.prepare('UPDATE asset_layouts SET fields = ? WHERE id = ?').run(JSON.stringify([...l.fields, { id: 'sec', label: 'BIOS password', section: null, type: 'secret', wide: false, expiry: false }, { id: 'txt', label: 'Story', section: null, type: 'rich', wide: true, expiry: false }]), 'computer-assets');
   const id = (await post(t, `/api/companies/${C}/assets`, { layoutId: 'computer-assets', name: 'W-4', fields: [{ fieldId: 'sec', value: 'b10s' }, { fieldId: 'txt', value: '<p>a <b>b</b></p>' }] })).json().id as string;
   await set({ ids: [id] }); const a = (await get(t, `/api/assets/${id}`)).json() as Rec;
   expect((await get(t, `/api/assets/${id}/fields/sec/reveal`)).json().value).toBe('b10s'); expect(a.fields.find((f: Rec) => f.l === 'Story').html).toBe('<p>a <b>b</b></p>');
@@ -33,7 +33,7 @@ it('keeps every other field, formatted text and secrets included', async () => {
 it('refuses what makes no sense, and leaves new fields to administrators', async () => {
   for (const o of [{ end: '2028-02-30' }, { end: 'soon' }, { start: '2029-01-01' }, { ids: [] }]) expect((await set(o)).status, JSON.stringify(o)).toBe(400);
   expect((await set({ ids: ['nope'] })).status).toBe(404);
-  const tech = t.addUser('tech@example.com'); expect((await set({}, tech)).status).toBe(403); expect((await cells(ids[0]!))['Warranty End']).toBeUndefined();
+  const tech = await t.addUser('tech@example.com'); expect((await set({}, tech)).status).toBe(403); expect((await cells(ids[0]!))['Warranty End']).toBeUndefined();
   await set({}); expect((await set({ end: '2030-01-01' }, tech)).status).toBe(200);
 });
 
@@ -52,7 +52,7 @@ it('writes only into a date, never into something else that sounds like it', asy
 
 it('uses the field that is there, and makes its dates count as expirations', async () => {
   await more([{ id: 'until', label: 'Warranty Expiration Date', type: 'date' }]); const id = await make([{ fieldId: 'until', value: '2027-01-01' }]), other = await make([{ fieldId: 'until', value: '2027-02-02' }], 'W-6'); expect(await expires(id)).toEqual([]);
-  const tech = t.addUser('tech@example.com'); expect((await set({ ids: [id], start: '2024-01-01' }, tech)).status).toBe(200); // what an administrator set up once is completed for everybody
+  const tech = await t.addUser('tech@example.com'); expect((await set({ ids: [id], start: '2024-01-01' }, tech)).status).toBe(200); // what an administrator set up once is completed for everybody
   expect([await cells(id), await expires(id), await expires(other)]).toMatchObject([{ 'Warranty Expiration Date': '2028-05-31', 'Warranty Start': '2024-01-01' }, ['2028-05-31'], ['2027-02-02']]); expect((await cells(id))['Warranty End']).toBeUndefined();
 });
 
@@ -65,7 +65,7 @@ it('compares the end with the beginning that is there', async () => {
 it('leaves a read-only copy of a provider alone, like the form of the asset does', async () => {
   await more([{ id: 'end', label: 'Warranty End', type: 'date', expiry: true }]); const id = await make([{ fieldId: 'end', value: '2027-01-01' }]);
   const i = (await post(t, '/api/admin/integrations', { provider: 'ninjaone', name: 'Ninja', credentials: { clientId: 'c', clientSecret: 's' }, schedule: 'manual', config: { docs: 'in' } })).json().id as string;
-  t.db.prepare("INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields) VALUES (?, '7', 'computer-assets', ?)").run(i, JSON.stringify({ 'f:ends': 'end' }));
-  t.db.prepare("INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, checked_at, template_id) VALUES (?, 'document', '50', '10', ?, 'asset', ?, '2026-01-01', '7')").run(i, C, id);
+  await t.db.prepare("INSERT INTO doc_layouts (integration_id, template_id, layout_id, fields) VALUES (?, '7', 'computer-assets', ?)").run(i, JSON.stringify({ 'f:ends': 'end' }));
+  await t.db.prepare("INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, checked_at, template_id) VALUES (?, 'document', '50', '10', ?, 'asset', ?, '2026-01-01', '7')").run(i, C, id);
   const r = await set({ ids: [ids[1], id] }); expect([r.status, JSON.stringify(r.body)]).toEqual([409, expect.stringContaining('W-5')]); expect((await cells(id))['Warranty End']).toBe('2027-01-01');
 });

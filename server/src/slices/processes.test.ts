@@ -72,7 +72,7 @@ describe('processes', () => {
     expect((await del(t, `/api/processes/${c.json().id}/runs/${run2.id}`)).statusCode).toBe(200);
     expect((await get(t, `/api/processes/${c.json().id}/runs`)).json().items).toHaveLength(1);
     expect((await del(t, `/api/processes/${c.json().id}`)).statusCode).toBe(200);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM process_runs WHERE process_id = ?').get(c.json().id)).toEqual({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM process_runs WHERE process_id = ?').get(c.json().id)).toEqual({ n: 0 });
     expect((await get(t, `/api/processes/${c.json().id}`)).statusCode).toBe(404);
   });
 

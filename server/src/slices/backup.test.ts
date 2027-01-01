@@ -41,7 +41,7 @@ it('signs like the example in the AWS documentation', () => {
 it('stores a database that opens, each file once, and only as many copies as wanted', async () => {
   const s = (await configure()).json();
   expect(s).toMatchObject({ hasSecret: true, schedule: 'daily' });
-  expect(JSON.stringify([s, t.db.prepare('SELECT * FROM settings').all()])).not.toContain('topsecret');
+  expect(JSON.stringify([s, await t.db.prepare('SELECT * FROM settings').all()])).not.toContain('topsecret');
   expect((await post(t, '/api/admin/backup/test', {})).statusCode).toBe(200);
   expect([...store.keys()]).toEqual([]);
   const f = (await t.asAdmin({ method: 'POST', url: '/api/records/company/exampleco/files?name=a.txt', payload: Buffer.from('hello'), headers: { 'content-type': 'application/octet-stream' } })).json();
@@ -66,7 +66,7 @@ it('does not call a backup good when a file is missing, and keeps the older ones
   const up = async (name: string) => (await t.asAdmin({ method: 'POST', url: `/api/records/company/exampleco/files?name=${name}`, payload: Buffer.from(name), headers: { 'content-type': 'application/octet-stream' } })).json().id as string;
   await up('here.txt'); const lost = await up('lost.txt');
   store.set('my/atlas/atlas-2026-01-01T00-00-00.db.gz', Buffer.alloc(1));
-  rmSync(join(filesDir(t.db), lost));
+  rmSync(join(await filesDir(t.db), lost));
   const r = await runBackup(t.db);
   expect(r.status).toBe('error'); expect(r.error).toMatch(/1 file is missing.*lost\.txt.*Older backups are kept/);
   expect([...store.keys()].filter((k) => k.endsWith('.db.gz'))).toHaveLength(2);

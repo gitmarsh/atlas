@@ -10,7 +10,7 @@ import type { Lookup } from './tools.js';
 export interface AiSettings { provider: 'off' | 'anthropic' | 'openai'; baseUrl: string; model: string; key: string }
 export const AI_DEFAULTS: AiSettings = { provider: 'off', baseUrl: '', model: '', key: '' };
 export const DEFAULT_MODEL = 'claude-opus-5-6';
-export const aiSettings = (db: DB): AiSettings => ({ ...AI_DEFAULTS, ...getSettings<Partial<AiSettings>>(db, 'ai') });
+export const aiSettings = async (db: DB): Promise<AiSettings> => ({ ...AI_DEFAULTS, ...await getSettings<Partial<AiSettings>>(db, 'ai') });
 
 export interface Turn { role: 'user' | 'assistant'; text: string }
 const ROUNDS = 10, TIMEOUT = 180_000;
@@ -60,6 +60,6 @@ async function openai(s: AiSettings, prompt: string, turns: Turn[], lookup: Look
 
 /** `own` replaces the instructions, for another job than answering questions; `model` the one set for Atlas. */
 export async function answer(db: DB, person: string, turns: Turn[], lookup: Lookup, own?: string, model?: string): Promise<string> {
-  const set = aiSettings(db), s = model ? { ...set, model } : set, prompt = own ?? system(getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person, new Date().toISOString().slice(0, 10));
-  return s.provider === 'anthropic' ? anthropic(s, prompt, turns, lookup) : openai(s, prompt, turns, lookup);
+  const set = await aiSettings(db), s = model ? { ...set, model } : set, prompt = own ?? system((await getSettings<{ instance?: string }>(db, 'general'))?.instance ?? 'Atlas', person, new Date().toISOString().slice(0, 10));
+  return s.provider === 'anthropic' ? await anthropic(s, prompt, turns, lookup) : await openai(s, prompt, turns, lookup);
 }

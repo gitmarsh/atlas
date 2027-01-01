@@ -45,7 +45,7 @@ describe('websites', () => {
 
   it('keeps what a person knows about a site, and shows what Atlas found where nobody typed anything', async () => {
     const details = { dns: { a: [], aaaa: [], mx: [{ priority: 0, exchange: 'example-com.mail.protection.outlook.com' }], ns: ['ns51.domaincontrol.com', 'ns52.domaincontrol.com'], spf: '', dmarc: '', dkim: [] }, domain: { registrar: 'GoDaddy.com, LLC', registered: '2001-02-03', locked: true, dnssec: false }, owner: 'Example Hosting LLC', page: { title: 'Example', platform: 'Wix', server: 'nginx', url: 'https://shop.example.net/start' } };
-    t.db.prepare("UPDATE websites SET details = ? WHERE id = 'web-1'").run(JSON.stringify(details));
+    await t.db.prepare("UPDATE websites SET details = ? WHERE id = 'web-1'").run(JSON.stringify(details));
     const r = await put(t, '/api/websites/web-1', { info: { purpose: 'Main website', managedBy: 'Agency Ltd', hosting: 'Our own server', adminUrl: 'https://www.example.com/wp-admin', autoRenew: 'Yes' } });
     expect(r.json().info).toEqual({ purpose: 'Main website', managedBy: 'Agency Ltd', hosting: 'Our own server', adminUrl: 'https://www.example.com/wp-admin', autoRenew: 'Yes' });
     expect(r.json().found).toEqual({ registrar: 'GoDaddy.com, LLC', registered: '2001-02-03', transferLock: 'Yes', dnssec: 'No', dnsProvider: 'GoDaddy', emailProvider: 'Microsoft 365', hosting: 'Example Hosting LLC', platform: 'Wix', title: 'Example', server: 'nginx', redirectsTo: 'https://shop.example.net/start' });

@@ -18,7 +18,7 @@ const notOn = (what = 'VLANs are not enabled for this network') => refused(400, 
 
 beforeEach(async () => {
   Object.assign(PACE, { perSecond: 1e6 });
-  t = await makeTestApp(); t.db.prepare('DELETE FROM networks').run();
+  t = await makeTestApp(); await t.db.prepare('DELETE FROM networks').run();
   routes = {
     [O]: [{ id: 'o1', name: 'ExampleCo' }, { id: 'o2', name: 'Globex' }],
     [`${O}/o1/networks`]: [{ id: 'N1', name: 'HQ', url: 'https://n1.meraki.com/x', productTypes: ['appliance', 'switch'] }, { id: 'N9', name: 'Only switches', productTypes: ['switch'] }],
@@ -35,7 +35,7 @@ beforeEach(async () => {
   id = (await call('POST', '/api/admin/integrations', { provider: 'meraki', name: 'Meraki', credentials: { apiKey: 'k' }, schedule: 'manual' })).id;
 });
 afterEach(async () => { vi.unstubAllGlobals(); Object.assign(PACE, { perSecond: 5 }); await t.close(); });
-const start = async () => { await sync(); await map('exampleco'); return sync(); };
+const start = async () => { await sync(); await map('exampleco'); return await sync(); };
 
 it('fills networks and VLANs of mapped clients, and only those', async () => {
   expect(await sync()).toMatchObject({ status: 'ok', note: '4 not mapped to a client' }); expect(await nets()).toEqual([]);
@@ -63,7 +63,7 @@ it('takes the single LAN of a site without VLANs, and nothing from one in passth
 
 it('lists the gateway, the devices and the reserved addresses, with their assets', async () => {
   const pc = (await call('POST', '/api/companies/exampleco/assets', { layoutId: 'computer-assets', name: 'PRN', fields: [] })).id;
-  t.db.prepare("INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES ('m1', ?, 99, 'MAC address', '00-11-22-33-44-55', 0)").run(pc);
+  await t.db.prepare("INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES ('m1', ?, 99, 'MAC address', '00-11-22-33-44-55', 0)").run(pc);
   await start();
   const rows = async () => { const w = await db(), a = (x: string) => (w.assets as Rec[]).find((y) => y.id === x)?.name; return ((await net('10.0.10.0/24')).addresses as Rec[]).map((x) => [x.address, x.name, x.status, a(x.asset)]); };
   expect(await rows()).toEqual([['10.0.10.1', 'Gateway', 'Active', 'FW-HQ'], ['10.0.10.2', 'SW-1', 'Active', 'SW-1'], ['10.0.10.50', 'Printer', 'Reserved', 'PRN']]);

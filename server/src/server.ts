@@ -13,7 +13,7 @@ const port = Number(process.env.PORT ?? 4000);
 /** Only this machine unless told otherwise. Set 0.0.0.0, or one address, to let others reach it. */
 const host = process.env.ATLAS_HOST ?? '127.0.0.1';
 const app = await buildApp({ seed: demo ? true : 'base' });
-startScheduler(app.ctx.db);
+await startScheduler(app.ctx.db);
 startAutomation(app.ctx.db);
 await app.listen({ port, host });
 console.log(`atlas-server listening on http://${host}:${port}`);

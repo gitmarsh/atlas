@@ -11,6 +11,7 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import type { SessionUser } from '../auth.js';
 import { ApiError } from '../http.js';
 import { passwordAccess } from '../identity/access.js';
+import { flatMapSeq } from '../lib/seq.js';
 import { logActivity, removeRecordMeta } from '../records.js';
 import { decryptSecret, encryptSecret, usesDevSecret } from '../slices/crypto.js';
 import { rememberPassword } from '../slices/password-history.js';
@@ -94,7 +95,7 @@ async function editItem(bw: Bw, item: Item, out: Partial<Fields>): Promise<Item>
     const version = await bw<string>(['--version']);
     if (!older(version, '2026.4.0') && older(version, '2026.8.0')) throw new Refused(`This account cannot read the password of “${item.name}”, and version ${version} of the Bitwarden CLI would empty it. Update the CLI on the Atlas server`);
   }
-  return change<Item>(bw, ['edit', 'item', item.id], writeItem(item, out));
+  return await change<Item>(bw, ['edit', 'item', item.id], writeItem(item, out));
 }
 const newItem = (f: Fields, t: { kind: string; id: string; organizationId: string | null }) => ({
   type: LOGIN, name: f.name, notes: f.notes || null, favorite: false, fields: [], reprompt: 0,
@@ -104,34 +105,34 @@ const newItem = (f: Fields, t: { kind: string; id: string; organizationId: strin
 
 /* ---------- writing records and links ---------- */
 
-function writeCopy(db: DB, id: string, before: string, f: Fields, at: string, by: string): void {
-  if (before !== f.password) rememberPassword(db, id, before, by);
-  run(db, 'UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, otp = ?, updated_at = ?, password_changed_at = CASE WHEN ? THEN ? ELSE password_changed_at END WHERE id = ?',
+async function writeCopy(db: DB, id: string, before: string, f: Fields, at: string, by: string): Promise<void> {
+  if (before !== f.password) await rememberPassword(db, id, before, by);
+  await run(db, 'UPDATE passwords SET name = ?, username = ?, secret = ?, url = ?, notes = ?, otp = ?, updated_at = ?, password_changed_at = CASE WHEN ? THEN ? ELSE password_changed_at END WHERE id = ?',
     f.name, f.username, encryptSecret(f.password), f.url, f.notes, encryptSecret(f.otp), at, before !== f.password ? 1 : 0, at, id);
 }
 /** Gives every copy of an item the merged values and remembers where both sides stand. Returns how many copies changed. */
-function keep(db: DB, rows: LinkRow[], m: Merged, theirs: Fields, revision: string, at: string, by: string): number {
+async function keep(db: DB, rows: LinkRow[], m: Merged, theirs: Fields, revision: string, at: string, by: string): Promise<number> {
   const clash = m.clash.length ? pack({ keys: m.clash, theirs: Object.fromEntries(m.clash.map((k) => [k, theirs[k]])) } satisfies Clash) : '';
   let changed = 0;
   for (const r of rows) {
     const now = local(r);
-    if (KEYS.some((k) => now[k] !== m.fields[k])) { writeCopy(db, r.password_id, now.password, m.fields, at, by); changed++; }
-    run(db, "UPDATE password_links SET base = ?, clash = ?, waiting = ?, problem = '', revision = ? WHERE password_id = ?", pack(m.base), clash, Object.keys(m.out).length ? 1 : 0, revision, r.password_id);
+    if (KEYS.some((k) => now[k] !== m.fields[k])) { await writeCopy(db, r.password_id, now.password, m.fields, at, by); changed++; }
+    await run(db, "UPDATE password_links SET base = ?, clash = ?, waiting = ?, problem = '', revision = ? WHERE password_id = ?", pack(m.base), clash, Object.keys(m.out).length ? 1 : 0, revision, r.password_id);
   }
   return changed;
 }
 /** The copy that has something to say: all copies of one login are changed together, so one of them speaks for all. */
 const speaker = (rows: LinkRow[]) => rows.find((r) => { const m = local(r), b = baseOf(r); return KEYS.some((k) => !same(k, m[k], b[k])); }) ?? rows[0]!;
 
-function markGone(db: DB, rows: LinkRow[]): void {
-  for (const r of rows) run(db, "UPDATE password_links SET clash = ?, waiting = 0, problem = '' WHERE password_id = ?", pack({ keys: [], theirs: {}, gone: true } satisfies Clash), r.password_id);
+async function markGone(db: DB, rows: LinkRow[]): Promise<void> {
+  for (const r of rows) await run(db, "UPDATE password_links SET clash = ?, waiting = 0, problem = '' WHERE password_id = ?", pack({ keys: [], theirs: {}, gone: true } satisfies Clash), r.password_id);
 }
-function removeCopy(db: DB, passwordId: string): void {
-  run(db, 'DELETE FROM passwords WHERE id = ?', passwordId);
-  removeRecordMeta(db, 'password', passwordId);
+async function removeCopy(db: DB, passwordId: string): Promise<void> {
+  await run(db, 'DELETE FROM passwords WHERE id = ?', passwordId);
+  await removeRecordMeta(db, 'password', passwordId);
 }
-function link(db: DB, passwordId: string, integrationId: string, itemId: string, revision: string, base: Fields): void {
-  run(db, 'INSERT INTO password_links (password_id, integration_id, item_id, revision, base) VALUES (?, ?, ?, ?, ?)', passwordId, integrationId, itemId, revision, pack(base));
+async function link(db: DB, passwordId: string, integrationId: string, itemId: string, revision: string, base: Fields): Promise<void> {
+  await run(db, 'INSERT INTO password_links (password_id, integration_id, item_id, revision, base) VALUES (?, ?, ?, ?, ?)', passwordId, integrationId, itemId, revision, pack(base));
 }
 
 /* ---------- telling Bitwarden ---------- */
@@ -141,28 +142,28 @@ async function sendChange(db: DB, bw: Bw, integration: IntegrationRow, item: Ite
   let saved: Item;
   try { saved = await editItem(bw, item, out); } catch (e) {
     if (!(e instanceof Refused)) throw e;
-    run(db, 'UPDATE password_links SET waiting = 2, problem = ? WHERE integration_id = ? AND item_id = ?', e.message, integration.id, item.id);
+    await run(db, 'UPDATE password_links SET waiting = 2, problem = ? WHERE integration_id = ? AND item_id = ?', e.message, integration.id, item.id);
     return false;
   }
-  tx(db, () => agree(db, integration.id, saved, out));
+  await tx(db, () => agree(db, integration.id, saved, out));
   return true;
 }
 /** After a write: what Bitwarden holds now is what both sides agree on, except where a decision is still open. */
-function agree(db: DB, integrationId: string, saved: Item, sent: Partial<Fields>): void {
+async function agree(db: DB, integrationId: string, saved: Item, sent: Partial<Fields>): Promise<void> {
   const theirs = heard(saved, sent), skip = [...foreign(saved), ...unread(saved).filter((k) => sent[k] === undefined)];
-  for (const r of linksOf(db, integrationId, saved.id)) {
+  for (const r of await linksOf(db, integrationId, saved.id)) {
     const now = local(r), open = clashOf(r)?.keys ?? [], base = baseOf(r);
     for (const k of KEYS) if (!open.includes(k) && !skip.includes(k)) base[k] = theirs[k];
     // Somebody may have edited the record while the command ran; that change is still to be sent.
     const left = KEYS.some((k) => !open.includes(k) && !skip.includes(k) && !same(k, now[k], base[k]));
-    run(db, "UPDATE password_links SET base = ?, waiting = ?, problem = '', revision = ? WHERE password_id = ?", pack(base), left ? 1 : 0, saved.revisionDate, r.password_id);
+    await run(db, "UPDATE password_links SET base = ?, waiting = ?, problem = '', revision = ? WHERE password_id = ?", pack(base), left ? 1 : 0, saved.revisionDate, r.password_id);
   }
 }
 /** Deletes an item that was deleted in Atlas. */
 async function sendDelete(db: DB, bw: Bw, integrationId: string, d: DeleteRow): Promise<boolean> {
   let done = true;
   try { await change(bw, ['delete', 'item', d.item_id]); } catch (e) { if (!(e instanceof Refused)) throw e; done = /not found/i.test(e.message); }
-  run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', integrationId, d.item_id);
+  await run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', integrationId, d.item_id);
   return done;
 }
 
@@ -202,7 +203,7 @@ async function readVault(db: DB, integrationId: string, bw: Bw) {
   const listed = new Map([...(await list<Item>(bw, 'items')), ...(await list<Item>(bw, 'items', '--archived').catch(orElse<Item[]>([])))].filter((i) => !i.deletedDate).map((i) => [i.id, i]));
   const items = [...listed.values()].filter((i) => i.type === LOGIN), unsure = new Set<string>();
   // A login that a list leaves out is not always gone, so each is asked for before its copy is removed.
-  const missing = items.length ? all<{ item_id: string }>(db, 'SELECT DISTINCT item_id FROM password_links WHERE integration_id = ? AND held = 0', integrationId).map((l) => l.item_id).filter((id) => !listed.has(id)) : [];
+  const missing = items.length ? (await all<{ item_id: string }>(db, 'SELECT DISTINCT item_id FROM password_links WHERE integration_id = ? AND held = 0', integrationId)).map((l) => l.item_id).filter((id) => !listed.has(id)) : [];
   for (const [n, id] of missing.entries()) {
     const item = n < ASK_AT_ONCE ? await fetchItem(bw, id).catch(orElse(undefined)) : undefined;
     if (item === undefined) unsure.add(id); else if (item?.type === LOGIN) items.push(item);
@@ -215,8 +216,8 @@ async function readVault(db: DB, integrationId: string, bw: Bw) {
 export async function syncPasswords(db: DB, integration: IntegrationRow): Promise<{ fetched: number; upserted: number; note: string | null }> {
   requireOwnSecret();
   moreToSend.delete(integration.id);
-  return withVault(contextFor(integration), async (bw) => {
-    const vault = await readVault(db, integration.id, bw), { report: r, ...todo } = tx(db, () => apply(db, integration, vault));
+  return await withVault(contextFor(integration), async (bw) => {
+    const vault = await readVault(db, integration.id, bw), { report: r, ...todo } = await tx(db, () => apply(db, integration, vault));
     let refused = 0, sent = 0;
     for (const d of todo.deletes) if (!(await sendDelete(db, bw, integration.id, d))) refused++;
     for (const c of todo.changes) if (!(await sendChange(db, bw, integration, c.item, c.out))) refused++;
@@ -243,10 +244,10 @@ function someNames(list: Entry[], most = 5): string {
 /** What a sync would do with these settings. It is worked out for real and then taken back; nothing is sent. */
 export async function previewPasswords(db: DB, integration: IntegrationRow): Promise<Report> {
   requireOwnSecret();
-  return withVault(contextFor(integration), async (bw) => {
+  return await withVault(contextFor(integration), async (bw) => {
     const vault = await readVault(db, integration.id, bw), undo = new Error('preview');
     let report: Report | null = null;
-    try { tx(db, () => { report = apply(db, integration, vault).report; throw undo; }); } catch (e) { if (e !== undo) throw e; }
+    try { await tx(db, async () => { report = (await apply(db, integration, vault)).report; throw undo; }); } catch (e) { if (e !== undo) throw e; }
     return report!;
   });
 }
@@ -261,33 +262,33 @@ function lossOf(links: LinkRow[], there: Map<string, Item>) {
   return { links: new Set(links.filter((l) => !there.has(l.item_id) && (l.held || placesIn(l).some(closed)))), placeOf: (l: LinkRow) => placesIn(l).find(closed) ?? placesIn(l)[0]!, size: (p: string) => `${count(lost, p)} of ${count(had, p)}` };
 }
 
-function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, collections, folders }: Awaited<ReturnType<typeof readVault>>): Plan {
+async function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, collections, folders }: Awaited<ReturnType<typeof readVault>>): Promise<Plan> {
   const id = integration.id, twoWay = both(integration), at = nowIso();
-  const links = all<LinkRow>(db, `${LINKS} WHERE l.integration_id = ?`, id);
+  const links = await all<LinkRow>(db, `${LINKS} WHERE l.integration_id = ?`, id);
   // An account that lost access answers with an empty vault, not an error. That must not wipe the copies.
   if (!items.length && links.length) throw new ConnectError(`Bitwarden returned no logins, so the ${links.length} copies in Atlas were left alone. Check what this account can see`);
 
-  const there = new Map(items.map((i) => [i.id, i])), before = sources(db, id), loss = lossOf(links, there);
+  const there = new Map(items.map((i) => [i.id, i])), before = await sources(db, id), loss = lossOf(links, there);
   // A collection the account no longer sees stays in the list of places, so that somebody can take its client away.
   const shown = new Set([...collections.map((c) => `collection:${c.id}`), ...folders.map((f) => `folder:${f.id}`)]), missed = new Set([...loss.links].flatMap(placesIn));
 
-  const clientOf = refreshSources(db, id, [
+  const clientOf = await refreshSources(db, id, [
     ...before.filter((s) => !shown.has(`${s.kind}:${s.external_id}`) && missed.has(`${s.kind}:${s.external_id}`)).map((s) => ({ kind: s.kind, id: s.external_id, name: s.name, organizationId: s.organization_id, items: 0 })),
     ...collections.map((c) => ({ kind: 'collection' as const, id: c.id!, name: c.name, organizationId: c.organizationId, items: items.filter((i) => i.collectionIds?.includes(c.id!)).length })),
     ...folders.map((f) => ({ kind: 'folder' as const, id: f.id!, name: f.name, items: items.filter((i) => i.folderId === f.id).length })),
   ]);
-  const clientNames = new Map(all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => [c.id, c.name]));
+  const clientNames = new Map((await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies')).map((c) => [c.id, c.name]));
   const entry = (name: string, company: string): Entry => ({ name, client: clientNames.get(company) ?? '' });
   const report: Report = { here: { added: [], changed: [], removed: [] }, there: { added: [], changed: [], removed: [] }, clashes: [], noPlace: [], unmapped: 0, reprompt: 0, back: 0, kept: [], unread: [], extras: { fields: 0, sshKeys: 0 }, warnings: [] };
   const plan: Plan = { report, deletes: [], changes: [], creates: [] };
 
   /* deleted in Atlas */
   const dropped = new Set<string>();
-  for (const d of all<DeleteRow>(db, 'SELECT * FROM password_deletes WHERE integration_id = ?', id)) {
+  for (const d of await all<DeleteRow>(db, 'SELECT * FROM password_deletes WHERE integration_id = ?', id)) {
     const item = there.get(d.item_id);
     if (item && twoWay && item.revisionDate === d.revision) { plan.deletes.push(d); dropped.add(item.id); report.there.removed.push(entry(d.name, d.company_id)); continue; }
     if (item) report.back++;
-    run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', id, d.item_id);
+    await run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', id, d.item_id);
   }
 
   /* what Bitwarden has */
@@ -311,19 +312,19 @@ function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, co
     if (item.fields?.length) report.extras.fields++;
     for (const client of clients) {
       if (left.delete(`${item.id}|${client}`)) continue;
-      const twin = findTwin(db, client, theirs, twoWay && names.get(nameKey(item.name)) === 1), pid = twin?.id ?? newId('pw');
-      if (!twin) run(db, "INSERT INTO passwords (id, company_id, name, secret, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)", pid, client, theirs.name, at, item.revisionDate);
+      const twin = await findTwin(db, client, theirs, twoWay && names.get(nameKey(item.name)) === 1), pid = twin?.id ?? newId('pw');
+      if (!twin) await run(db, "INSERT INTO passwords (id, company_id, name, secret, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)", pid, client, theirs.name, at, item.revisionDate);
       // Two records that meet for the first time agree on nothing yet: what only one of them has goes to the other. What is
       // hidden there may well exist, so it is not replaced unasked.
-      link(db, pid, id, item.id, item.revisionDate, twin ? { ...EMPTY, name: twin.name, ...Object.fromEntries(hidden.map((k) => [k, local(twin)[k]])) } : theirs);
-      if (!twin) writeCopy(db, pid, '', theirs, item.revisionDate, 'Bitwarden');
+      await link(db, pid, id, item.id, item.revisionDate, twin ? { ...EMPTY, name: twin.name, ...Object.fromEntries(hidden.map((k) => [k, local(twin)[k]])) } : theirs);
+      if (!twin) await writeCopy(db, pid, '', theirs, item.revisionDate, 'Bitwarden');
       fresh.add(pid);
       report.here.added.push(entry(theirs.name, client));
     }
-    run(db, 'UPDATE password_links SET places = ?, held = 0 WHERE integration_id = ? AND item_id = ?', places.join(' '), id, item.id);
-    const rows = linksOf(db, id, item.id).filter((r) => clients.has(r.company_id)), one = speaker(rows);
+    await run(db, 'UPDATE password_links SET places = ?, held = 0 WHERE integration_id = ? AND item_id = ?', places.join(' '), id, item.id);
+    const rows = (await linksOf(db, id, item.id)).filter((r) => clients.has(r.company_id)), one = speaker(rows);
     const m = merge(baseOf(one), local(one), theirs, twoWay, foreign(item), hidden);
-    for (const r of rows) if (keep(db, [r], m, theirs, item.revisionDate, item.revisionDate, 'Bitwarden') && !fresh.has(r.password_id)) report.here.changed.push(entry(m.fields.name, r.company_id));
+    for (const r of rows) if (await keep(db, [r], m, theirs, item.revisionDate, item.revisionDate, 'Bitwarden') && !fresh.has(r.password_id)) report.here.changed.push(entry(m.fields.name, r.company_id));
     if (Object.keys(m.out).length) { plan.changes.push({ item, out: m.out }); report.there.changed.push(entry(m.fields.name, one.company_id)); }
     if (m.clash.length) report.clashes.push(entry(m.fields.name, one.company_id));
   }
@@ -336,12 +337,12 @@ function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, co
     const together = loss.links.has(gone);
     if ((together || unsure.has(gone.item_id)) && wanted(gone)) {
       report.kept.push(entry(gone.name, gone.company_id));
-      if (together) { run(db, 'UPDATE password_links SET held = 1 WHERE password_id = ?', gone.password_id); torn.add(loss.placeOf(gone)); } else unclearYet++;
+      if (together) { await run(db, 'UPDATE password_links SET held = 1 WHERE password_id = ?', gone.password_id); torn.add(loss.placeOf(gone)); } else unclearYet++;
       continue;
     }
-    if (twoWay && !there.has(gone.item_id) && (gone.waiting || gone.clash)) { markGone(db, [gone]); report.clashes.push(entry(gone.name, gone.company_id)); continue; }
-    removeCopy(db, gone.password_id);
-    logActivity(db, { actorName: integration.name, action: 'removed (no longer synced from Bitwarden)', title: gone.name, record: { type: 'password', id: gone.password_id }, companyId: gone.company_id });
+    if (twoWay && !there.has(gone.item_id) && (gone.waiting || gone.clash)) { await markGone(db, [gone]); report.clashes.push(entry(gone.name, gone.company_id)); continue; }
+    await removeCopy(db, gone.password_id);
+    await logActivity(db, { actorName: integration.name, action: 'removed (no longer synced from Bitwarden)', title: gone.name, record: { type: 'password', id: gone.password_id }, companyId: gone.company_id });
     report.here.removed.push(entry(gone.name, gone.company_id));
   }
 
@@ -353,8 +354,8 @@ function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, co
 
   /* what only Atlas has */
   if (sendsNew(integration)) {
-    const { homes, unclear } = places(db, integration);
-    for (const row of all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p JOIN companies c ON c.id = p.company_id LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.archived_at IS NULL AND c.archived = 0 ORDER BY p.created_at`)) {
+    const { homes, unclear } = await places(db, integration);
+    for (const row of await all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p JOIN companies c ON c.id = p.company_id LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.archived_at IS NULL AND c.archived = 0 ORDER BY p.created_at`)) {
       if (kept.has(`${row.company_id}|${nameKey(row.name)}`)) continue;
       const place = homes.get(row.company_id);
       if (place) { plan.creates.push({ row, place }); report.there.added.push(entry(row.name, row.company_id)); } else if (unclear.has(row.company_id)) report.noPlace.push(entry(row.name, row.company_id));
@@ -365,8 +366,8 @@ function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKeys, co
 
 /** An unlinked record that is this login is linked instead of duplicated. By default only when no value would be lost;
     `meet`: also when values differ, which then waits for a decision. */
-function findTwin(db: DB, companyId: string, f: Fields, meet: boolean): PasswordRow | undefined {
-  const rows = all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.company_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?))`, companyId, f.name);
+async function findTwin(db: DB, companyId: string, f: Fields, meet: boolean): Promise<PasswordRow | undefined> {
+  const rows = await all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.company_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?))`, companyId, f.name);
   const fits = (k: Key, mine: string) => mine === '' || same(k, mine, f[k]);
   const exact = rows.find((r) => { const m = local(r); return KEYS.every((k) => k === 'name' || (k === 'otp' && !f.otp) || fits(k, m[k])); });
   if (exact || !meet) return exact;
@@ -377,14 +378,14 @@ function findTwin(db: DB, companyId: string, f: Fields, meet: boolean): Password
 /** Creates a login in Bitwarden for a record of Atlas and links the two. */
 async function sendNew(db: DB, bw: Bw, integration: IntegrationRow, row: PasswordRow, place: Place): Promise<boolean> {
   // The record may have been changed, linked or deleted since the plan was made.
-  const now = one<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE p.id = ? AND l.password_id IS NULL`, row.id);
+  const now = await one<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE p.id = ? AND l.password_id IS NULL`, row.id);
   if (!now) return true;
   const sent = local(now); let saved: Item;
   try { saved = await change<Item>(bw, ['create', 'item'], newItem(sent, place)); } catch (e) { if (e instanceof Refused) return false; throw e; }
-  tx(db, () => {
-    if (!one(db, 'SELECT id FROM passwords WHERE id = ?', row.id)) { run(db, 'INSERT INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?)', integration.id, saved.id, saved.revisionDate, row.name, row.company_id); return; }
-    link(db, row.id, integration.id, saved.id, saved.revisionDate, heard(saved, sent));
-    agree(db, integration.id, saved, sent);
+  await tx(db, async () => {
+    if (!await one(db, 'SELECT id FROM passwords WHERE id = ?', row.id)) { await run(db, 'INSERT INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?)', integration.id, saved.id, saved.revisionDate, row.name, row.company_id); return; }
+    await link(db, row.id, integration.id, saved.id, saved.revisionDate, heard(saved, sent));
+    await agree(db, integration.id, saved, sent);
   });
   return true;
 }
@@ -395,9 +396,9 @@ export interface Place { integrationId: string; kind: string; id: string; organi
 
 const sendsNew = (i: IntegrationRow) => both(i) && configOf(i).sendNew === true;
 
-function places(db: DB, integration: IntegrationRow) {
+async function places(db: DB, integration: IntegrationRow) {
   const byClient = new Map<string, SourceRow[]>(), homes = new Map<string, Place>(), unclear = new Set<string>();
-  for (const s of sources(db, integration.id)) { const c = s.client_id ?? integration.company_id; if (c) byClient.set(c, [...(byClient.get(c) ?? []), s]); }
+  for (const s of await sources(db, integration.id)) { const c = s.client_id ?? integration.company_id; if (c) byClient.set(c, [...(byClient.get(c) ?? []), s]); }
   const all_: Place[] = [];
   for (const [company, list] of byClient) {
     const home = list.length === 1 ? list[0] : list.find((s) => s.is_home);
@@ -412,12 +413,12 @@ function places(db: DB, integration: IntegrationRow) {
 const connections = (db: DB) => all<IntegrationRow>(db, "SELECT * FROM integrations WHERE provider = 'bitwarden' ORDER BY name");
 
 /** Where a new password can be created, for connections that go both ways. */
-export const passwordTargets = (db: DB): Place[] => connections(db).filter(both).flatMap((i) => places(db, i).all).sort((a, b) => Number(b.home) - Number(a.home));
+export const passwordTargets = async (db: DB): Promise<Place[]> => (await flatMapSeq((await connections(db)).filter(both), async (i) => (await places(db, i)).all)).sort((a, b) => Number(b.home) - Number(a.home));
 
 /** For clients whose passwords go to Bitwarden by themselves: the connection they go to. */
-export function sendingClients(db: DB): Map<string, string> {
+export async function sendingClients(db: DB): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const i of connections(db).filter(sendsNew)) for (const c of places(db, i).homes.keys()) if (!out.has(c)) out.set(c, i.name);
+  for (const i of (await connections(db)).filter(sendsNew)) for (const c of (await places(db, i)).homes.keys()) if (!out.has(c)) out.set(c, i.name);
   return out;
 }
 
@@ -425,51 +426,51 @@ export function sendingClients(db: DB): Map<string, string> {
 
 export interface PasswordLink { integration: IntegrationRow; itemId: string; writable: boolean }
 
-export function linkOf(db: DB, passwordId: string): PasswordLink | null {
-  const l = one<{ integration_id: string; item_id: string }>(db, 'SELECT integration_id, item_id FROM password_links WHERE password_id = ?', passwordId);
+export async function linkOf(db: DB, passwordId: string): Promise<PasswordLink | null> {
+  const l = await one<{ integration_id: string; item_id: string }>(db, 'SELECT integration_id, item_id FROM password_links WHERE password_id = ?', passwordId);
   if (!l) return null;
-  const integration = one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id)!;
+  const integration = (await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id))!;
   return { integration, itemId: l.item_id, writable: both(integration) };
 }
 /** The clients that hold a copy of the same login. */
-const clientsOf = (db: DB, link: PasswordLink): string[] => [...new Set(linksOf(db, link.integration.id, link.itemId).map((r) => r.company_id))];
+const clientsOf = async (db: DB, link: PasswordLink): Promise<string[]> => [...new Set((await linksOf(db, link.integration.id, link.itemId)).map((r) => r.company_id))];
 
 /** `clients` is how many of them a change reaches; `clash` names the fields somebody has to decide on, `gone` says that
     Bitwarden no longer has the login; `waiting` that a change made here is not there yet, and `problem` why. */
-export function linkJson(db: DB, passwordId: string) {
-  const l = linkOf(db, passwordId);
+export async function linkJson(db: DB, passwordId: string) {
+  const l = await linkOf(db, passwordId);
   if (!l) return null;
-  const r = one<LinkRow>(db, 'SELECT * FROM password_links WHERE password_id = ?', passwordId)!, clash = clashOf(r);
-  return { name: l.integration.name, writable: l.writable, clients: clientsOf(db, l).length, waiting: r.waiting > 0, problem: r.problem, clash: clash?.keys ?? [], gone: !!clash?.gone };
+  const r = (await one<LinkRow>(db, 'SELECT * FROM password_links WHERE password_id = ?', passwordId))!, clash = clashOf(r);
+  return { name: l.integration.name, writable: l.writable, clients: (await clientsOf(db, l)).length, waiting: r.waiting > 0, problem: r.problem, clash: clash?.keys ?? [], gone: !!clash?.gone };
 }
 /** For the list of connections: how many changes wait, and which records need a decision. */
-export function syncState(db: DB, integrationId: string) {
-  const n = (sql: string) => one<{ n: number }>(db, `SELECT COUNT(DISTINCT item_id) n FROM ${sql}`, integrationId)!.n;
+export async function syncState(db: DB, integrationId: string) {
+  const n = async (sql: string) => (await one<{ n: number }>(db, `SELECT COUNT(DISTINCT item_id) n FROM ${sql}`, integrationId))!.n;
   return {
-    waiting: n('password_links WHERE integration_id = ? AND waiting = 1') + n('password_deletes WHERE integration_id = ?'),
-    refused: n('password_links WHERE integration_id = ? AND waiting = 2'),
-    clashes: all<{ id: string; name: string; client: string }>(db, "SELECT p.id, p.name, c.name AS client FROM password_links l JOIN passwords p ON p.id = l.password_id JOIN companies c ON c.id = p.company_id WHERE l.integration_id = ? AND (l.clash <> '' OR l.waiting = 2) GROUP BY l.item_id ORDER BY p.name COLLATE NOCASE LIMIT 200", integrationId),
+    waiting: await n('password_links WHERE integration_id = ? AND waiting = 1') + await n('password_deletes WHERE integration_id = ?'),
+    refused: await n('password_links WHERE integration_id = ? AND waiting = 2'),
+    clashes: await all<{ id: string; name: string; client: string }>(db, "SELECT p.id, p.name, c.name AS client FROM password_links l JOIN passwords p ON p.id = l.password_id JOIN companies c ON c.id = p.company_id WHERE l.integration_id = ? AND (l.clash <> '' OR l.waiting = 2) GROUP BY l.item_id ORDER BY p.name COLLATE NOCASE LIMIT 200", integrationId),
   };
 }
 
 /* ---------- a change made in Atlas ---------- */
 
 /** A login in several collections is one login: changing or deleting it does so for every client that has it. */
-export function requireAllCopies(db: DB, user: SessionUser, link: PasswordLink): void {
-  const access = passwordAccess(db, user);
-  if (!clientsOf(db, link).every((c) => access.has(c))) throw new ApiError(403, 'shared_login', 'Other clients share this login in Bitwarden, and you do not have access to all of them. Ask an administrator to change it');
+export async function requireAllCopies(db: DB, user: SessionUser, link: PasswordLink): Promise<void> {
+  const access = await passwordAccess(db, user);
+  if (!(await clientsOf(db, link)).every((c) => access.has(c))) throw new ApiError(403, 'shared_login', 'Other clients share this login in Bitwarden, and you do not have access to all of them. Ask an administrator to change it');
 }
 function requireWritable(link: PasswordLink): void {
   if (!link.writable) throw new ApiError(409, 'managed_elsewhere', `“${link.integration.name}” manages this password. Change it in Bitwarden, or let the connection work both ways`);
   try { requireOwnSecret(); } catch (e) { throw new ApiError(502, 'bitwarden', (e as Error).message); }
 }
 /** Keeps a change in Atlas that Bitwarden has not heard of yet. */
-function saveHere(db: DB, link: PasswordLink, edit: Partial<Fields>, by: string, problem: string): void {
-  tx(db, () => {
-    for (const r of linksOf(db, link.integration.id, link.itemId)) {
+async function saveHere(db: DB, link: PasswordLink, edit: Partial<Fields>, by: string, problem: string): Promise<void> {
+  await tx(db, async () => {
+    for (const r of await linksOf(db, link.integration.id, link.itemId)) {
       const now = local(r);
-      writeCopy(db, r.password_id, now.password, { ...now, ...edit }, nowIso(), by);
-      run(db, 'UPDATE password_links SET base = ?, waiting = 1, problem = ? WHERE password_id = ?', pack(baseOf(r)), problem, r.password_id);
+      await writeCopy(db, r.password_id, now.password, { ...now, ...edit }, nowIso(), by);
+      await run(db, 'UPDATE password_links SET base = ?, waiting = 1, problem = ? WHERE password_id = ?', pack(baseOf(r)), problem, r.password_id);
     }
   });
 }
@@ -479,23 +480,23 @@ export async function pushEdit(db: DB, passwordId: string, link: PasswordLink, e
   requireWritable(link);
   const { integration, itemId } = link;
   // A long sync has the vault. Waiting for it would block the person; the change is picked up right after it.
-  if (vaultBusy(integration.id)) { saveHere(db, link, edit, by, ''); soon(db, integration.id); return; }
+  if (vaultBusy(integration.id)) { await saveHere(db, link, edit, by, ''); soon(db, integration.id); return; }
   try {
     await withVault(contextFor(integration), async (bw) => {
-      const item = await fetchItem(bw, itemId), rows = linksOf(db, integration.id, itemId), row = rows.find((r) => r.password_id === passwordId);
+      const item = await fetchItem(bw, itemId), rows = await linksOf(db, integration.id, itemId), row = rows.find((r) => r.password_id === passwordId);
       if (!row) throw ApiError.notFound('Password');
-      if (!item) { saveHere(db, link, edit, by, ''); markGone(db, rows); return; }
+      if (!item) { await saveHere(db, link, edit, by, ''); await markGone(db, rows); return; }
       const m = merge(baseOf(row), { ...local(row), ...edit }, fieldsOf(item), true, foreign(item), unread(item));
       const saved = Object.keys(m.out).length ? await editItem(bw, item, m.out) : null;
-      tx(db, () => {
-        keep(db, linksOf(db, integration.id, itemId), m, fieldsOf(item), item.revisionDate, nowIso(), by);
-        if (saved) agree(db, integration.id, saved, m.out);
+      await tx(db, async () => {
+        await keep(db, await linksOf(db, integration.id, itemId), m, fieldsOf(item), item.revisionDate, nowIso(), by);
+        if (saved) await agree(db, integration.id, saved, m.out);
       });
     }, PATIENCE_MS);
   } catch (e) {
     if (e instanceof Refused) throw new ApiError(502, 'bitwarden', e.message);
     if (!(e instanceof ConnectError)) throw e;
-    saveHere(db, link, edit, by, e.message);
+    await saveHere(db, link, edit, by, e.message);
   }
 }
 
@@ -503,29 +504,29 @@ export async function pushEdit(db: DB, passwordId: string, link: PasswordLink, e
 export async function pushDelete(db: DB, link: PasswordLink): Promise<void> {
   requireWritable(link);
   const { integration, itemId } = link;
-  const removeHere = (tellLater: boolean) => tx(db, () => {
-    const rows = linksOf(db, integration.id, itemId);
-    if (tellLater && rows[0]) run(db, 'INSERT OR REPLACE INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?)', integration.id, itemId, rows[0].revision, rows[0].name, rows[0].company_id);
-    for (const r of rows) removeCopy(db, r.password_id);
+  const removeHere = (tellLater: boolean) => tx(db, async () => {
+    const rows = await linksOf(db, integration.id, itemId);
+    if (tellLater && rows[0]) await run(db, 'INSERT OR REPLACE INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?)', integration.id, itemId, rows[0].revision, rows[0].name, rows[0].company_id);
+    for (const r of rows) await removeCopy(db, r.password_id);
   });
-  if (vaultBusy(integration.id)) { removeHere(true); soon(db, integration.id); return; }
+  if (vaultBusy(integration.id)) { await removeHere(true); soon(db, integration.id); return; }
   try {
     await withVault(contextFor(integration), async (bw) => {
       if (await fetchItem(bw, itemId)) await change(bw, ['delete', 'item', itemId]);
-      removeHere(false);
+      await removeHere(false);
     }, PATIENCE_MS);
   } catch (e) {
     if (e instanceof Refused) throw new ApiError(502, 'bitwarden', e.message);
     if (!(e instanceof ConnectError)) throw e;
-    removeHere(true);
+    await removeHere(true);
   }
 }
 
 /** Creates the login in a collection or folder that belongs to `companyId`; returns the new record's id. */
 export async function pushCreate(db: DB, companyId: string, target: { integrationId: string; kind: string; id: string }, f: Fields): Promise<string | null> {
-  const t = passwordTargets(db).find((x) => x.integrationId === target.integrationId && x.kind === target.kind && x.id === target.id && x.company === companyId);
+  const t = (await passwordTargets(db)).find((x) => x.integrationId === target.integrationId && x.kind === target.kind && x.id === target.id && x.company === companyId);
   if (!t) throw ApiError.badRequest('Validation failed', { target: 'This client has no such place in Bitwarden' });
-  const integration = one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', t.integrationId)!;
+  const integration = (await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', t.integrationId))!;
   requireWritable({ integration, itemId: '', writable: true });
   // Passwords of this client go there by themselves, so it can also be made here first.
   const follows = t.home && sendsNew(integration);
@@ -533,10 +534,10 @@ export async function pushCreate(db: DB, companyId: string, target: { integratio
   try {
     return await withVault(contextFor(integration), async (bw) => {
       const saved = await change<Item>(bw, ['create', 'item'], newItem(f, t)), id = newId('pw'), theirs = heard(saved, f);
-      tx(db, () => {
-        run(db, "INSERT INTO passwords (id, company_id, name, secret, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)", id, companyId, f.name, nowIso(), saved.revisionDate);
-        writeCopy(db, id, '', { ...theirs, url: theirs.url || f.url }, saved.revisionDate, 'Bitwarden');
-        link(db, id, integration.id, saved.id, saved.revisionDate, theirs);
+      await tx(db, async () => {
+        await run(db, "INSERT INTO passwords (id, company_id, name, secret, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)", id, companyId, f.name, nowIso(), saved.revisionDate);
+        await writeCopy(db, id, '', { ...theirs, url: theirs.url || f.url }, saved.revisionDate, 'Bitwarden');
+        await link(db, id, integration.id, saved.id, saved.revisionDate, theirs);
       });
       return id;
     }, PATIENCE_MS);
@@ -550,8 +551,8 @@ export async function pushCreate(db: DB, companyId: string, target: { integratio
 /* ---------- decisions ---------- */
 
 /** Both values of every field that was changed on both sides. Secrets only when asked for. */
-export function clashJson(db: DB, passwordId: string, secrets: boolean) {
-  const r = one<LinkRow>(db, `${LINKS} WHERE l.password_id = ?`, passwordId), clash = r && clashOf(r);
+export async function clashJson(db: DB, passwordId: string, secrets: boolean) {
+  const r = await one<LinkRow>(db, `${LINKS} WHERE l.password_id = ?`, passwordId), clash = r && clashOf(r);
   if (!r || !clash) return null;
   const mine = local(r), secret = (k: Key) => k === 'password' || k === 'otp';
   return { gone: !!clash.gone, fields: clash.keys.map((k) => ({ field: k, secret: secret(k), ...(secret(k) && !secrets ? {} : { atlas: mine[k], bitwarden: clash.theirs[k] ?? '' }) })) };
@@ -559,19 +560,19 @@ export function clashJson(db: DB, passwordId: string, secrets: boolean) {
 /** Settles it for every copy of the login. Returns false when the record itself is gone afterwards. */
 export async function decide(db: DB, passwordId: string, link: PasswordLink, side: 'atlas' | 'bitwarden', by: string): Promise<boolean> {
   requireWritable(link);
-  const { integration, itemId } = link, rows = linksOf(db, integration.id, itemId), clash = rows[0] && clashOf(rows[0]);
+  const { integration, itemId } = link, rows = await linksOf(db, integration.id, itemId), clash = rows[0] && clashOf(rows[0]);
   if (!clash) throw new ApiError(409, 'conflict', 'There is nothing to decide any more');
   if (clash.gone) {
-    tx(db, () => { for (const r of rows) if (side === 'bitwarden') removeCopy(db, r.password_id); else run(db, 'DELETE FROM password_links WHERE password_id = ?', r.password_id); });
+    await tx(db, async () => { for (const r of rows) if (side === 'bitwarden') await removeCopy(db, r.password_id); else await run(db, 'DELETE FROM password_links WHERE password_id = ?', r.password_id); });
     if (side === 'atlas' && sendsNew(integration)) moreToSend.add(integration.id);
     return side === 'atlas';
   }
-  tx(db, () => {
+  await tx(db, async () => {
     for (const r of rows) {
       const base = { ...baseOf(r), ...clash.theirs }, mine = local(r);
-      if (side === 'atlas' && clash.theirs.password) rememberPassword(db, r.password_id, clash.theirs.password, 'Bitwarden');
-      if (side === 'bitwarden') writeCopy(db, r.password_id, mine.password, { ...mine, ...clash.theirs }, nowIso(), by);
-      run(db, "UPDATE password_links SET base = ?, clash = '', waiting = ? WHERE password_id = ?", pack(base), side === 'atlas' ? 1 : r.waiting, r.password_id);
+      if (side === 'atlas' && clash.theirs.password) await rememberPassword(db, r.password_id, clash.theirs.password, 'Bitwarden');
+      if (side === 'bitwarden') await writeCopy(db, r.password_id, mine.password, { ...mine, ...clash.theirs }, nowIso(), by);
+      await run(db, "UPDATE password_links SET base = ?, clash = '', waiting = ? WHERE password_id = ?", pack(base), side === 'atlas' ? 1 : r.waiting, r.password_id);
     }
   });
   if (side === 'atlas') { if (vaultBusy(integration.id)) soon(db, integration.id); else await flush(db, integration.id).catch((e: Error) => { if (!(e instanceof ConnectError)) throw e; }); }
@@ -585,34 +586,34 @@ const triedAt = new Map<string, number>();
 /** Sends the edits and deletes that wait, without a full sync. */
 export async function flush(db: DB, integrationId: string): Promise<void> {
   triedAt.set(integrationId, Date.now());
-  const integration = one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', integrationId);
+  const integration = await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', integrationId);
   if (!integration || !both(integration)) return;
   requireOwnSecret();
   try {
     await withVault(contextFor(integration), async (bw) => {
-      for (const d of all<DeleteRow>(db, 'SELECT * FROM password_deletes WHERE integration_id = ?', integrationId)) {
+      for (const d of await all<DeleteRow>(db, 'SELECT * FROM password_deletes WHERE integration_id = ?', integrationId)) {
         const item = await fetchItem(bw, d.item_id);
         if (item && item.revisionDate === d.revision) await sendDelete(db, bw, integrationId, d);
-        else run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', integrationId, d.item_id);
+        else await run(db, 'DELETE FROM password_deletes WHERE integration_id = ? AND item_id = ?', integrationId, d.item_id);
       }
-      for (const { item_id } of all<{ item_id: string }>(db, 'SELECT DISTINCT item_id FROM password_links WHERE integration_id = ? AND waiting = 1', integrationId)) {
-        const item = await fetchItem(bw, item_id), rows = linksOf(db, integrationId, item_id);
+      for (const { item_id } of await all<{ item_id: string }>(db, 'SELECT DISTINCT item_id FROM password_links WHERE integration_id = ? AND waiting = 1', integrationId)) {
+        const item = await fetchItem(bw, item_id), rows = await linksOf(db, integrationId, item_id);
         if (!rows.length) continue;
-        if (!item) { markGone(db, rows); continue; }
+        if (!item) { await markGone(db, rows); continue; }
         const mine = speaker(rows), theirs = fieldsOf(item), m = merge(baseOf(mine), local(mine), theirs, true, foreign(item), unread(item));
-        tx(db, () => keep(db, rows, m, theirs, item.revisionDate, item.revisionDate, 'Bitwarden'));
+        await tx(db, () => keep(db, rows, m, theirs, item.revisionDate, item.revisionDate, 'Bitwarden'));
         if (Object.keys(m.out).length) await sendChange(db, bw, integration, item, m.out);
       }
     });
   } catch (e) {
-    if (e instanceof ConnectError) run(db, 'UPDATE password_links SET problem = ? WHERE integration_id = ? AND waiting = 1', e.message, integrationId);
+    if (e instanceof ConnectError) await run(db, 'UPDATE password_links SET problem = ? WHERE integration_id = ? AND waiting = 1', e.message, integrationId);
     throw e;
   }
 }
 /** The same on request, for one record, also when Bitwarden refused it before. */
 export async function sendWaiting(db: DB, passwordId: string, link: PasswordLink): Promise<void> {
   requireWritable(link);
-  run(db, 'UPDATE password_links SET waiting = 1 WHERE integration_id = ? AND item_id = (SELECT item_id FROM password_links WHERE password_id = ?) AND waiting = 2', link.integration.id, passwordId);
+  await run(db, 'UPDATE password_links SET waiting = 1 WHERE integration_id = ? AND item_id = (SELECT item_id FROM password_links WHERE password_id = ?) AND waiting = 2', link.integration.id, passwordId);
   await flush(db, link.integration.id).catch((e: Error) => { if (!(e instanceof ConnectError)) throw e; });
 }
 /** Right after whatever has the vault now. The scheduler tries again when it does not work out. */
@@ -621,8 +622,8 @@ function soon(db: DB, integrationId: string): void { void flush(db, integrationI
 /** For the scheduler: sends what waits every few minutes, whatever the schedule of the connection. */
 export async function retryWaiting(db: DB, now = Date.now()): Promise<number> {
   let n = 0;
-  for (const i of connections(db).filter(both)) {
-    if (now - (triedAt.get(i.id) ?? 0) < RETRY_MS || vaultBusy(i.id) || !syncState(db, i.id).waiting) continue;
+  for (const i of (await connections(db)).filter(both)) {
+    if (now - (triedAt.get(i.id) ?? 0) < RETRY_MS || vaultBusy(i.id) || !(await syncState(db, i.id)).waiting) continue;
     n++;
     await flush(db, i.id).catch(() => {});
   }

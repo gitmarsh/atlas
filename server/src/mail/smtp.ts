@@ -69,7 +69,7 @@ export async function sendSmtp(o: SmtpOptions, m: Message): Promise<void> {
     s.setTimeout(timeoutMs, () => { fail(new Error(`${o.host} did not answer on port ${o.port}`)); s.destroy(); });
     s.once('error', fail); s.once(event, () => { s.removeListener('error', fail); s.setTimeout(0); done(s); });
   });
-  let line = new Line(await (o.security === 'tls' ? ready(tlsConnect({ ...secure, port: o.port }), 'secureConnect') : ready(netConnect(o.port, o.host), 'connect')), timeoutMs);
+  let line = new Line(await (o.security === 'tls' ? await ready(tlsConnect({ ...secure, port: o.port }), 'secureConnect') : await ready(netConnect(o.port, o.host), 'connect')), timeoutMs);
   try {
     const hello = async () => line.say(`EHLO ${hostname().replace(/[^\w.-]/g, '') || 'atlas'}`, [250]);
     const greeting = await line.read();

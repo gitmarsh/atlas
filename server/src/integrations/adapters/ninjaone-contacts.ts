@@ -30,9 +30,9 @@ export async function syncContacts(db: DB, row: IntegrationRow) {
   const notes: string[] = [], list = await optional(notes)<Row[] | null>('contacts', async () => rows(await get(contextFor(row), '/v2/contacts')), null);
   if (!list) return { fetched: 0, upserted: 0, note: notes.join(', ') };
   const people = toPeople(list);
-  if (!people.length && one(db, 'SELECT 1 AS x FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL AND external_id LIKE ?', row.id, `${CONTACT_ID}%`)) throw new ConnectError('NinjaOne returned no contacts, so the people from there were left alone. Check what this API app can see');
+  if (!people.length && await one(db, 'SELECT 1 AS x FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL AND external_id LIKE ?', row.id, `${CONTACT_ID}%`)) throw new ConnectError('NinjaOne returned no contacts, so the people from there were left alone. Check what this API app can see');
   // The organizations and how many devices each has are up to the device sync; here they stay as they are.
-  const orgs = sources(db, row.id).map((s) => ({ kind: s.kind, id: s.external_id, name: s.name, items: s.items }));
-  const res = syncAssets(db, row, 'NinjaOne', orgs, people, STATUS, (id) => !id.startsWith(CONTACT_ID));
+  const orgs = (await sources(db, row.id)).map((s) => ({ kind: s.kind, id: s.external_id, name: s.name, items: s.items }));
+  const res = await syncAssets(db, row, 'NinjaOne', orgs, people, STATUS, (id) => !id.startsWith(CONTACT_ID));
   return { fetched: list.length, upserted: res.upserted, note: res.notes.join(', ') || null };
 }

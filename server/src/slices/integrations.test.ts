@@ -20,7 +20,7 @@ describe('integrations', () => {
     expect((await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'nope' } })).statusCode).toBe(400);
     expect((await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', schedule: 'weekly' } })).statusCode).toBe(400);
     expect((await t.asAdmin({ method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki', companyId: 'nope' } })).statusCode).toBe(404);
-    expect((await t.as(t.addUser('u1@x.io'), { method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki' } })).statusCode).toBe(403);
+    expect((await t.as(await t.addUser('u1@x.io'), { method: 'POST', url: '/api/admin/integrations', payload: { provider: 'meraki' } })).statusCode).toBe(403);
   });
 
   it('stores credentials encrypted and never returns them', async () => {
@@ -29,7 +29,7 @@ describe('integrations', () => {
     const item = created.json();
     expect(item).toMatchObject({ name: 'Lab Meraki', provider: 'meraki', schedule: 'manual', hasCredentials: true, missingCredentials: [], status: 'active' });
     expect(JSON.stringify(item)).not.toContain('topsecret123');
-    const stored = (t.db.prepare('SELECT credentials FROM integrations WHERE id = ?').get(item.id) as { credentials: string }).credentials;
+    const stored = (await t.db.prepare('SELECT credentials FROM integrations WHERE id = ?').get(item.id) as { credentials: string }).credentials;
     expect(stored).not.toContain('topsecret123');
     expect(stored.startsWith('v1:')).toBe(true);
     expect((await t.asAdmin({ method: 'GET', url: '/api/admin/integrations' })).json().items.find((i: { id: string }) => i.id === item.id)).toBeTruthy();
@@ -62,7 +62,7 @@ describe('integrations', () => {
       const synced = await t.asAdmin({ method: 'POST', url: `/api/admin/integrations/${item.id}/sync`, payload: { sync: 'software' } });
       expect(synced.json().runs[0]).toMatchObject({ sync: 'software', status: 'ok', fetched: 2, upserted: 2 });
     }
-    expect((t.db.prepare('SELECT COUNT(*) n FROM integration_objects WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(2);
+    expect((await t.db.prepare('SELECT COUNT(*) n FROM integration_objects WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(2);
     expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/objects?kind=software` })).json().items.map((o: { name: string }) => o.name)).toEqual(['Acrobat', 'Zoom']);
     expect((await t.asAdmin({ method: 'GET', url: `/api/admin/integrations/${item.id}/runs` })).json().items.length).toBe(4);
     expect((await t.asAdmin({ method: 'GET', url: '/api/activity?action=ran%20integration' })).json().items[0].title).toBe('NinjaOne');
@@ -91,6 +91,6 @@ describe('integrations', () => {
     const cleared = await t.asAdmin({ method: 'PUT', url: `/api/admin/integrations/${item.id}`, payload: { clearCredentials: true, status: 'active' } });
     expect(cleared.json()).toMatchObject({ hasCredentials: false, missingCredentials: ['apiKey'], status: 'active' });
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/admin/integrations/${item.id}` })).statusCode).toBe(200);
-    expect((t.db.prepare('SELECT COUNT(*) n FROM integration_runs WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(0);
+    expect((await t.db.prepare('SELECT COUNT(*) n FROM integration_runs WHERE integration_id = ?').get(item.id) as { n: number }).n).toBe(0);
   });
 });

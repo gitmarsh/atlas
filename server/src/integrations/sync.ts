@@ -48,9 +48,9 @@ export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string 
     // One failed sync marks the connection, even when a later sync of the same run worked.
     const failure = results.find((r) => r.status === 'error');
     // Someone may have paused or edited the connection meanwhile, so only the outcome is written.
-    run(db, "UPDATE integrations SET last_run_at = ?, last_error = ?, status = CASE status WHEN 'paused' THEN 'paused' ELSE ? END WHERE id = ?", nowIso(), failure ? String(failure.error) : null, failure ? 'error' : 'active', row.id);
-    run(db, 'DELETE FROM integration_runs WHERE integration_id = ? AND id NOT IN (SELECT id FROM integration_runs WHERE integration_id = ? ORDER BY started_at DESC LIMIT ?)', row.id, row.id, KEEP_RUNS);
-    if (actorUserId) logActivity(db, { actorUserId, action: 'ran integration', title: row.name });
+    await run(db, "UPDATE integrations SET last_run_at = ?, last_error = ?, status = CASE status WHEN 'paused' THEN 'paused' ELSE ? END WHERE id = ?", nowIso(), failure ? String(failure.error) : null, failure ? 'error' : 'active', row.id);
+    await run(db, 'DELETE FROM integration_runs WHERE integration_id = ? AND id NOT IN (SELECT id FROM integration_runs WHERE integration_id = ? ORDER BY started_at DESC LIMIT ?)', row.id, row.id, KEEP_RUNS);
+    if (actorUserId) await logActivity(db, { actorUserId, action: 'ran integration', title: row.name });
     return results;
   } finally {
     running.delete(row.id);
@@ -59,7 +59,7 @@ export async function runSyncs(db: DB, row: IntegrationRow, actorUserId: string 
 
 async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<string, unknown>> {
   const id = newId('run'), started = nowIso();
-  run(db, 'INSERT INTO integration_runs (id, integration_id, started_at, status, sync) VALUES (?, ?, ?, ?, ?)', id, row.id, started, 'running', key);
+  await run(db, 'INSERT INTO integration_runs (id, integration_id, started_at, status, sync) VALUES (?, ?, ?, ?, ?)', id, row.id, started, 'running', key);
   const adapter = adapterFor(row.provider);
   let status = 'ok', error: string | null = null, note: string | null = null, fetched = 0, upserted = 0;
   try {
@@ -75,14 +75,14 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
     error = e instanceof Error ? e.message : String(e);
   }
   const finished = nowIso();
-  run(db, 'UPDATE integration_runs SET finished_at = ?, status = ?, fetched = ?, upserted = ?, error = ?, note = ? WHERE id = ?', finished, status, fetched, upserted, error, note, id);
+  await run(db, 'UPDATE integration_runs SET finished_at = ?, status = ?, fetched = ?, upserted = ?, error = ?, note = ? WHERE id = ?', finished, status, fetched, upserted, error, note, id);
   return runJson({ id, sync: key, status, started_at: started, finished_at: finished, fetched, upserted, error, note });
 }
 
 /** Runs every connection whose next run has come. One at a time: they share one database and one process. */
 export async function runDue(db: DB, now = Date.now()): Promise<number> {
   let n = 0;
-  for (const row of all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at')) {
+  for (const row of await all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at')) {
     const at = nextRun(row);
     // A connection that never ran is due at once; comparing two readings of the clock could say "not yet".
     if (!at || (row.last_run_at && Date.parse(at) > now && !wantsRun(row.id)) || running.has(row.id)) continue;
@@ -92,13 +92,13 @@ export async function runDue(db: DB, now = Date.now()): Promise<number> {
   return n;
 }
 
-export function startScheduler(db: DB, everyMs = 60_000): NodeJS.Timeout {
+export async function startScheduler(db: DB, everyMs = 60_000): Promise<NodeJS.Timeout> {
   // Runs that were cut off by a restart would otherwise say "running" forever.
-  run(db, "UPDATE integration_runs SET status = 'error', finished_at = ?, error = 'Interrupted by a server restart' WHERE status = 'running'", nowIso());
+  await run(db, "UPDATE integration_runs SET status = 'error', finished_at = ?, error = 'Interrupted by a server restart' WHERE status = 'running'", nowIso());
   let busy = false;
   return setInterval(() => {
     if (busy) return;
     busy = true;
-    void runDue(db).then(() => retryWaiting(db)).then(() => sendPasswordFields(db, running)).then(() => sendEdited(db, docsProvider, running)).then(() => checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
+    void runDue(db).then(async () => await retryWaiting(db)).then(async () => await sendPasswordFields(db, running)).then(async () => await sendEdited(db, docsProvider, running)).then(async () => await checkSomePasswords(db)).catch((e) => console.error('Scheduler:', e instanceof Error ? e.message : e)).finally(() => { busy = false; });
   }, everyMs).unref();
 }

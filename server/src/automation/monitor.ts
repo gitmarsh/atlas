@@ -146,7 +146,7 @@ export interface Details { http?: HttpResult & { error: string }; tls?: TlsResul
 /** Checks one site. `everything` also renews certificate and DNS details that are not due yet, and asks the registry;
     an answer that takes longer than `patience` still arrives, but nobody waits for it. */
 export async function checkSite(db: DB, id: string, probes: Probes = realProbes, everything = false, patience = 6000): Promise<void> {
-  const site = one<Site>(db, 'SELECT id, company_id, name, state, fails, details, details_at, monitored_at FROM websites WHERE id = ?', id);
+  const site = await one<Site>(db, 'SELECT id, company_id, name, state, fails, details, details_at, monitored_at FROM websites WHERE id = ?', id);
   if (!site) return;
   const url = new URL(site.name), host = url.hostname.replace(/^\[|\]$/g, ''), domain = registeredDomain(host), due = (at: string | null, hours: number) => everything || !at || Date.now() - Date.parse(at) > hours * 3600e3;
   const more = due(site.details_at, DETAILS_HOURS), now = nowIso();
@@ -158,54 +158,54 @@ export async function checkSite(db: DB, id: string, probes: Probes = realProbes,
   ]);
   // One miss can be chance: a site counts as down at the second, five minutes later or on a check by hand.
   const fails = http.ok ? 0 : site.fails + 1, state = http.ok ? 'up' : fails >= 2 || site.state === 'down' ? 'down' : site.state;
-  const details = JSON.parse(one<{ d: string }>(db, 'SELECT details AS d FROM websites WHERE id = ?', id)?.d ?? site.details) as Details;
+  const details = JSON.parse((await one<{ d: string }>(db, 'SELECT details AS d FROM websites WHERE id = ?', id))?.d ?? site.details) as Details;
   Object.assign(details, { http, ...(tls ? { tls } : {}), ...(dns ? { dns } : {}), ...(page ? { page } : {}) });
   if (state === 'down') details.downSince ??= now; else delete details.downSince;
-  tx(db, () => {
+  await tx(db, async () => {
     const status = http.ok ? `Up, ${http.code}, ${http.ms} ms` : state === 'down' ? `Down: ${http.error}` : `Checking again: ${http.error}`;
-    run(db, `UPDATE websites SET state = ?, fails = ?, status = ?, details = ?, monitored_at = ?, checked_at = ?, details_at = COALESCE(?, details_at), ssl_expires = COALESCE(?, ssl_expires) WHERE id = ?`,
+    await run(db, `UPDATE websites SET state = ?, fails = ?, status = ?, details = ?, monitored_at = ?, checked_at = ?, details_at = COALESCE(?, details_at), ssl_expires = COALESCE(?, ssl_expires) WHERE id = ?`,
       state, fails, status, JSON.stringify(details), now, now, more ? now : null, tls?.expires ?? null, id);
-    run(db, 'INSERT INTO website_checks (website_id, at, ok, ms) VALUES (?, ?, ?, ?)', id, now, http.ok ? 1 : 0, http.ms);
-    if (state !== site.state && (state === 'down' || site.state === 'down')) logActivity(db, { actorName: MONITOR, action: state === 'down' ? 'went down' : 'came back', title: site.name, record: { type: 'website', id }, companyId: site.company_id });
+    await run(db, 'INSERT INTO website_checks (website_id, at, ok, ms) VALUES (?, ?, ?, ?)', id, now, http.ok ? 1 : 0, http.ms);
+    if (state !== site.state && (state === 'down' || site.state === 'down')) await logActivity(db, { actorName: MONITOR, action: state === 'down' ? 'went down' : 'came back', title: site.name, record: { type: 'website', id }, companyId: site.company_id });
   });
   if (everything) { let timer: NodeJS.Timeout | undefined; await Promise.race([askRegistry(db, id, probes).catch(() => {}), new Promise((r) => { timer = setTimeout(r, patience); })]); clearTimeout(timer); }
 }
 
 /** Who sold the domain and until when, and whose network the site is in. What gets no answer is asked again in an hour. */
 async function askRegistry(db: DB, id: string, probes: Probes): Promise<void> {
-  const site = one<Site>(db, 'SELECT id, name, details FROM websites WHERE id = ?', id); if (!site) return;
+  const site = await one<Site>(db, 'SELECT id, name, details FROM websites WHERE id = ?', id); if (!site) return;
   const domain = registeredDomain(new URL(site.name).hostname.replace(/^\[|\]$/g, '')), ip = (JSON.parse(site.details) as Details).dns?.a[0]?.address;
   const about = domain ? await probes.domain(domain).catch(() => undefined) : null;
   const owner = ip ? await probes.owner(ip).catch(() => undefined) : '';
-  tx(db, () => {
-    const now = one<Site>(db, 'SELECT name, details FROM websites WHERE id = ?', id); if (!now || now.name !== site.name) return;
+  await tx(db, async () => {
+    const now = await one<Site>(db, 'SELECT name, details FROM websites WHERE id = ?', id); if (!now || now.name !== site.name) return;
     const { expires, ...more } = about ?? { expires: null }, details = { ...(JSON.parse(now.details) as Details), ...(about ? { domain: more } : {}), ...(owner ? { owner } : {}) };
-    run(db, 'UPDATE websites SET details = ?, domain_expires = COALESCE(?, domain_expires), domain_at = ? WHERE id = ?', JSON.stringify(details), expires, new Date(Date.now() - (about === undefined || owner === undefined ? (DOMAIN_HOURS - 1) * 3600e3 : 0)).toISOString(), id);
+    await run(db, 'UPDATE websites SET details = ?, domain_expires = COALESCE(?, domain_expires), domain_at = ? WHERE id = ?', JSON.stringify(details), expires, new Date(Date.now() - (about === undefined || owner === undefined ? (DOMAIN_HOURS - 1) * 3600e3 : 0)).toISOString(), id);
   });
 }
 /** Asks the registry about sites that were checked before, one after the other. Returns how many. */
 export async function checkDueDomains(db: DB, probes: Probes = realProbes, now = Date.now()): Promise<number> {
-  const due = all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND details_at IS NOT NULL AND (domain_at IS NULL OR domain_at < ?) ORDER BY domain_at, created_at LIMIT 20', new Date(now - DOMAIN_HOURS * 3600e3).toISOString());
+  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND details_at IS NOT NULL AND (domain_at IS NULL OR domain_at < ?) ORDER BY domain_at, created_at LIMIT 20', new Date(now - DOMAIN_HOURS * 3600e3).toISOString());
   for (const s of due) await askRegistry(db, s.id, probes);
   return due.length;
 }
 
 /** Checks the sites whose turn has come, a few at a time. */
 export async function checkDueSites(db: DB, probes: Probes = realProbes, now = Date.now()): Promise<number> {
-  const due = all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
+  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
   for (let i = 0; i < due.length; i += AT_ONCE) await Promise.all(due.slice(i, i + AT_ONCE).map((s) => checkSite(db, s.id, probes).catch((e) => console.error('Monitoring:', (e as Error).message))));
-  if (due.length) run(db, 'DELETE FROM website_checks WHERE at < ?', new Date(now - KEEP_DAYS * 86400e3).toISOString());
+  if (due.length) await run(db, 'DELETE FROM website_checks WHERE at < ?', new Date(now - KEEP_DAYS * 86400e3).toISOString());
   return due.length;
 }
 
 /** Share of good checks over 1, 7 and 30 days, and the last day in half hours for the bar on the page. */
-export function uptime(db: DB, id: string, now = Date.now()) {
+export async function uptime(db: DB, id: string, now = Date.now()) {
   const since = (days: number) => new Date(now - days * 86400e3).toISOString();
-  const share = (days: number) => { const r = one<{ n: number; ok: number | null; ms: number | null }>(db, 'SELECT COUNT(*) n, SUM(ok) ok, AVG(CASE WHEN ok = 1 THEN ms END) ms FROM website_checks WHERE website_id = ? AND at >= ?', id, since(days))!; return { uptime: r.n ? Math.round(((r.ok ?? 0) / r.n) * 10000) / 100 : null, ms: r.ms === null ? null : Math.round(r.ms) }; };
+  const share = async (days: number) => { const r = (await one<{ n: number; ok: number | null; ms: number | null }>(db, 'SELECT COUNT(*) n, SUM(ok) ok, AVG(CASE WHEN ok = 1 THEN ms END) ms FROM website_checks WHERE website_id = ? AND at >= ?', id, since(days)))!; return { uptime: r.n ? Math.round(((r.ok ?? 0) / r.n) * 10000) / 100 : null, ms: r.ms === null ? null : Math.round(r.ms) }; };
   const slots = Array.from({ length: 48 }, (_, i) => ({ at: new Date(now - (48 - i) * 1800e3).toISOString(), n: 0, ok: 0, ms: 0 }));
-  for (const c of all<{ at: string; ok: number; ms: number }>(db, 'SELECT at, ok, ms FROM website_checks WHERE website_id = ? AND at >= ?', id, since(1))) {
+  for (const c of await all<{ at: string; ok: number; ms: number }>(db, 'SELECT at, ok, ms FROM website_checks WHERE website_id = ? AND at >= ?', id, since(1))) {
     const s = slots[Math.min(47, Math.max(0, Math.floor((Date.parse(c.at) - (now - 86400e3)) / 1800e3)))]!;
     s.n++; s.ok += c.ok; if (c.ok) s.ms += c.ms;
   }
-  return { day: share(1), week: share(7), month: share(30), slots: slots.map((s) => ({ at: s.at, checks: s.n, ok: s.ok, ms: s.ok ? Math.round(s.ms / s.ok) : null })) };
+  return { day: await share(1), week: await share(7), month: await share(30), slots: slots.map((s) => ({ at: s.at, checks: s.n, ok: s.ok, ms: s.ok ? Math.round(s.ms / s.ok) : null })) };
 }

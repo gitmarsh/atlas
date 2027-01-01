@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { customValue } from '../integrations/adapters/ninjaone.js';
 import { report } from '../integrations/adapters/ninjaone-api.js';
 import { serverFacts } from '../integrations/adapters/ninjaone-servers.js';
+import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -13,9 +14,9 @@ const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payl
 const sync = async (key = 'devices') => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: key })).body.runs?.[0] as Rec;
 const map = (org = '10', companyId: string | null = 'exampleco') => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: org, companyId }] });
 const set = (config: Rec) => call('PUT', `/api/admin/integrations/${id}`, { config });
-const named = (name: string) => t.db.prepare('SELECT a.id, a.layout_id AS layout FROM assets a WHERE a.name = ?').all(name) as { id: string; layout: string }[];
-const fieldsOf = (assetId: string) => Object.fromEntries((t.db.prepare('SELECT label, value FROM asset_fields WHERE asset_id = ? AND label IS NOT NULL').all(assetId) as { label: string; value: string }[]).map((f) => [f.label, f.value]));
-const values = (name: string) => fieldsOf(named(name)[0]!.id);
+const named = async (name: string) => await t.db.prepare('SELECT a.id, a.layout_id AS layout FROM assets a WHERE a.name = ?').all(name) as { id: string; layout: string }[];
+const fieldsOf = async (assetId: string) => Object.fromEntries((await t.db.prepare('SELECT label, value FROM asset_fields WHERE asset_id = ? AND label IS NOT NULL').all(assetId) as { label: string; value: string }[]).map((f) => [f.label, f.value]));
+const values = async (name: string) => fieldsOf((await named(name))[0]!.id);
 const asked = (path: string) => calls.filter((u) => u.pathname === path);
 const pc = (n: number, more: Rec = {}) => ({ id: n, organizationId: 10, nodeClass: 'WINDOWS_WORKSTATION', deviceType: 'AgentDevice', approvalStatus: 'APPROVED', displayName: `PC-${n}`, ...more });
 const srv = (n: number, more: Rec = {}) => pc(n, { nodeClass: 'WINDOWS_SERVER', displayName: `SRV-${n}`, ...more });
@@ -64,12 +65,12 @@ it('names owner, role and policy by their ids, and takes them away when there ar
   api.devices = [pc(1, { assignedOwnerUid: 'u-1', nodeRoleId: 31, rolePolicyId: 41 }), pc(2, { assignedOwnerUid: 'u-2', nodeRoleId: 31, rolePolicyId: 41, policyId: 42 })];
   api.roles = [{ id: 31, name: 'Laptop' }]; api.policies = [{ id: 41, name: 'Everybody' }, { id: 42, name: 'Special' }]; api.users = [{ id: 1, uid: 'u-1', firstName: 'Ann', lastName: 'Lee' }, { id: 2, uid: 'u-2', email: 'bo@example.com' }];
   await sync();
-  expect(values('PC-1')).toMatchObject({ 'Assigned to': 'Ann Lee', 'NinjaOne role': 'Laptop', 'NinjaOne policy': 'Everybody' });
-  expect(values('PC-2')).toMatchObject({ 'Assigned to': 'bo@example.com', 'NinjaOne policy': 'Special' });
+  expect(await values('PC-1')).toMatchObject({ 'Assigned to': 'Ann Lee', 'NinjaOne role': 'Laptop', 'NinjaOne policy': 'Everybody' });
+  expect(await values('PC-2')).toMatchObject({ 'Assigned to': 'bo@example.com', 'NinjaOne policy': 'Special' });
   api.no = ['/v2/users', '/v2/policies'];
-  expect((await sync()).note).toMatch(/policies unavailable .*device owners unavailable/); expect(values('PC-1')).toMatchObject({ 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Everybody' });
+  expect((await sync()).note).toMatch(/policies unavailable .*device owners unavailable/); expect(await values('PC-1')).toMatchObject({ 'Assigned to': 'Ann Lee', 'NinjaOne policy': 'Everybody' });
   api.no = []; api.devices[0] = pc(1, { nodeRoleId: 31 }); await sync();
-  expect(values('PC-1')).toMatchObject({ 'Assigned to': '', 'NinjaOne role': 'Laptop', 'NinjaOne policy': '' });
+  expect(await values('PC-1')).toMatchObject({ 'Assigned to': '', 'NinjaOne role': 'Laptop', 'NinjaOne policy': '' });
 });
 
 it('does not ask who the users are when no device has an owner', async () => {
@@ -82,25 +83,25 @@ it('reads virtual hosts and machines, which describe themselves in their own wor
     { id: 2, organizationId: 10, parentDeviceId: 1, nodeClass: 'VMWARE_VM_GUEST', deviceType: 'VMGuest', displayName: 'vm-web', guestOSFullName: 'Ubuntu Linux (64-bit)', cpuCores: 4, coresPerSocket: 2, memorySize: 5 * GB, toolStatus: 'toolsNotInstalled', toolsVersion: '12352', snapshotCount: 0, powerState: 'poweredOn' },
   ];
   await sync();
-  expect(named('ESX-1')[0]!.layout).toBe('hyper-visor');
-  expect(values('ESX-1')).toMatchObject({ Model: 'Dell Inc. PowerEdge R750', 'Service tag': 'HOST123', Processor: '2 × Intel(R) Xeon(R) Gold (48 cores, 96 threads in all)', Memory: '512 GB', 'Operating system': 'VMware ESXi', 'OS version': '8.0.2, build 22380479', 'Last boot': '2026-12-23' });
-  expect(values('vm-web')).toMatchObject({ 'Host Server': 'ESX-1', 'Operating System': 'Ubuntu Linux (64-bit)', vCPUs: '4', 'Guest tools': 'Not installed, version 12352', Snapshots: '0' });
-  expect(Object.entries(values('vm-web')).find(([k]) => /memory|ram/i.test(k))![1]).toBe('5 GB');
+  expect((await named('ESX-1'))[0]!.layout).toBe('hyper-visor');
+  expect(await values('ESX-1')).toMatchObject({ Model: 'Dell Inc. PowerEdge R750', 'Service tag': 'HOST123', Processor: '2 × Intel(R) Xeon(R) Gold (48 cores, 96 threads in all)', Memory: '512 GB', 'Operating system': 'VMware ESXi', 'OS version': '8.0.2, build 22380479', 'Last boot': '2026-12-23' });
+  expect(await values('vm-web')).toMatchObject({ 'Host Server': 'ESX-1', 'Operating System': 'Ubuntu Linux (64-bit)', vCPUs: '4', 'Guest tools': 'Not installed, version 12352', Snapshots: '0' });
+  expect(Object.entries(await values('vm-web')).find(([k]) => /memory|ram/i.test(k))![1]).toBe('5 GB');
 });
 
 it('says that BitLocker is off only when it is', async () => {
   const volume = (driveLetter: string, bitLockerStatus?: Rec) => ({ driveLetter, capacity: 100 * GB, deviceType: 'Local Disk', bitLockerStatus });
   api.devices = [pc(1, { volumes: [volume('C:', { protectionStatus: 'PROTECTED', encryptionMethod: 'XTS_AES_256' }), volume('D:', { protectionStatus: 'UNPROTECTED', encryptionMethod: 'NONE' }), volume('E:', { protectionStatus: 'UNKNOWN' }), volume('F:', { protectionStatus: 'PENDING' }), volume('G:')] })];
   await sync();
-  expect(values('PC-1').Disks).toBe('C:: 100 GB, BitLocker on (XTS-AES 256)\nD:: 100 GB, BitLocker off\nE:: 100 GB\nF:: 100 GB\nG:: 100 GB');
+  expect((await values('PC-1')).Disks).toBe('C:: 100 GB, BitLocker on (XTS-AES 256)\nD:: 100 GB, BitLocker off\nE:: 100 GB\nF:: 100 GB\nG:: 100 GB');
 });
 
 it('puts equipment written down by hand where its role says, else with the special devices', async () => {
   api.roles = [{ id: 1, name: 'Label printer' }, { id: 2, name: 'Tablet' }, { id: 3, name: 'UPS' }, { id: 4, name: 'Laptop' }];
   api.devices = [1, 2, 3, 4].map((n) => ({ id: n, organizationId: 10, nodeClass: n === 4 ? 'MANAGED_DEVICE' : 'UNMANAGED_DEVICE', deviceType: 'UnmanagedDevice', nodeRoleId: n, displayName: `Thing ${n}` }));
   await sync();
-  expect([1, 2, 3, 4].map((n) => named(`Thing ${n}`)[0]!.layout)).toEqual(['printing', 'mobile-devices', 'special-role-devices', 'computer-assets']);
-  expect(values('Thing 3')['Device type']).toBe('UPS'); expect(values('Thing 2')['MDM Enrolled'] ?? '').toBe('');
+  expect(await mapSeq([1, 2, 3, 4], async (n) => (await named(`Thing ${n}`))[0]!.layout)).toEqual(['printing', 'mobile-devices', 'special-role-devices', 'computer-assets']);
+  expect((await values('Thing 3'))['Device type']).toBe('UPS'); expect((await values('Thing 2'))['MDM Enrolled'] ?? '').toBe('');
 });
 
 it('keeps the other facts of the device answer', async () => {
@@ -108,8 +109,8 @@ it('keeps the other facts of the device answer', async () => {
     { id: 3, organizationId: 10, nodeClass: 'APPLE_IOS', deviceType: 'MDMDevice', displayName: 'Phone', network: [{ imei: '356', meid: 'A100', iccId: '8901', eid: '8904', phoneNumber: '+15551234' }] }];
   await sync();
   expect(asked('/v2/devices-detailed').at(-1)!.searchParams.get('expand')).toBe('warranty');
-  expect(values('PC-1')).toMatchObject({ 'Domain role': 'Member Workstation', Shipped: '2024-12-25', 'Warranty Start': '2025-01-01' });
-  expect(values('Phone')).toMatchObject({ MEID: 'A100', 'SIM number (ICCID)': '8901', 'eSIM number (EID)': '8904' });
+  expect(await values('PC-1')).toMatchObject({ 'Domain role': 'Member Workstation', Shipped: '2024-12-25', 'Warranty Start': '2025-01-01' });
+  expect(await values('Phone')).toMatchObject({ MEID: 'A100', 'SIM number (ICCID)': '8901', 'eSIM number (EID)': '8904' });
 });
 
 it('gives a date-and-time field its time', () => {
@@ -131,7 +132,7 @@ it('stops when a report has no further cursor', async () => {
 it('lists the locations once for all the passwords of a run', async () => {
   api.places = [5, 6, 7].map((n) => ({ id: n, organizationId: 10, name: `Office ${n}` }));
   const p = (await call('POST', '/api/companies/exampleco/passwords', { name: 'Wi-Fi', password: 'x' })).body.id;
-  for (const n of [5, 6, 7]) t.db.prepare("INSERT INTO password_fields (id, integration_id, password_id, entity, source_id, place, field, base, clash, problem, checked_at) VALUES (?, ?, ?, ?, '10', ?, 'wifi', '', 0, '', '')").run(`pf${n}`, id, p, `location:${n}`, `Office ${n}`);
+  for (const n of [5, 6, 7]) await t.db.prepare("INSERT INTO password_fields (id, integration_id, password_id, entity, source_id, place, field, base, clash, problem, checked_at) VALUES (?, ?, ?, ?, '10', ?, 'wifi', '', 0, '', '')").run(`pf${n}`, id, p, `location:${n}`, `Office ${n}`);
   await set({ passwordFields: true }); calls = [];
   expect(await sync('passwords')).toMatchObject({ status: 'ok', fetched: 3, note: expect.stringContaining('3 refused') });
   expect(asked('/v2/locations')).toHaveLength(2); // the page with all of them, and the empty one after it
@@ -146,13 +147,13 @@ it('tells the roles of a server and the accounts of its services, and asks only 
     service(2, 'W32Time', 'Windows Time', 'NT AUTHORITY\\LocalService'), service(3, 'DNS', 'DNS Server')];
   await sync();
   expect(asked('/v2/queries/windows-services').at(-1)!.searchParams.get('df')).toBe('class = WINDOWS_SERVER AND organization in (10)');
-  expect(values('SRV-1')).toMatchObject({ 'Server roles': 'DNS server, Domain controller, SQL Server (APP)', 'Service accounts': 'EXAMPLE\\svc-sql: SQL Server (APP), SQL Server Agent (APP)' });
-  expect(values('SRV-2')).toMatchObject({ 'Server roles': '', 'Service accounts': 'None' });
-  expect(values('SRV-4')).toMatchObject({ 'Server roles': '', 'Service accounts': '' }); // it sent no list
+  expect(await values('SRV-1')).toMatchObject({ 'Server roles': 'DNS server, Domain controller, SQL Server (APP)', 'Service accounts': 'EXAMPLE\\svc-sql: SQL Server (APP), SQL Server Agent (APP)' });
+  expect(await values('SRV-2')).toMatchObject({ 'Server roles': '', 'Service accounts': 'None' });
+  expect(await values('SRV-4')).toMatchObject({ 'Server roles': '', 'Service accounts': '' }); // it sent no list
   // A role that was taken off, a report that is refused.
-  api.services = api.services.filter((s) => s.name !== 'NTDS'); await sync(); expect(values('SRV-1')['Server roles']).toBe('DNS server, SQL Server (APP)');
-  api.services = [service(1, 'W32Time', 'Windows Time')]; await sync(); expect(values('SRV-1')).toMatchObject({ 'Server roles': '', 'Service accounts': 'None' });
-  api.no = ['/v2/queries/windows-services']; api.services = []; expect((await sync()).note).toContain('server roles unavailable'); expect(values('SRV-1')['Service accounts']).toBe('None');
+  api.services = api.services.filter((s) => s.name !== 'NTDS'); await sync(); expect((await values('SRV-1'))['Server roles']).toBe('DNS server, SQL Server (APP)');
+  api.services = [service(1, 'W32Time', 'Windows Time')]; await sync(); expect(await values('SRV-1')).toMatchObject({ 'Server roles': '', 'Service accounts': 'None' });
+  api.no = ['/v2/queries/windows-services']; api.services = []; expect((await sync()).note).toContain('server roles unavailable'); expect((await values('SRV-1'))['Service accounts']).toBe('None');
 });
 
 it('knows the accounts Windows brings itself', () => {
@@ -168,7 +169,7 @@ it('asks for the software of the clients only, keeps two programs of one name ap
   api.software = [app(1, { productCode: '{A}' }), app(1, { productCode: '{B}' }), app(1, { name: 'Hidden', isSystemComponent: true }), app(2)];
   expect(await sync('software')).toMatchObject({ status: 'ok', fetched: 2, upserted: 2 });
   expect(asked('/v2/queries/software').every((u) => u.searchParams.get('df') === 'organization in (10)')).toBe(true);
-  const kept = t.db.prepare('SELECT external_id AS id, data FROM integration_objects ORDER BY external_id').all() as { id: string; data: string }[];
+  const kept = await t.db.prepare('SELECT external_id AS id, data FROM integration_objects ORDER BY external_id').all() as { id: string; data: string }[];
   expect(kept.map((k) => k.id)).toEqual(['1:Runtime:1:{A}', '1:Runtime:1:{B}']); expect(JSON.parse(kept[0]!.data)).toEqual({ deviceId: 1, name: 'Runtime', version: '1', publisher: 'Example', installDate: '2026-01-01' });
 });
 
@@ -181,7 +182,7 @@ it('brings contacts only when somebody turned them on', async () => {
   api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com')];
   expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)).toEqual(['devices', 'software']); expect(asked('/v2/contacts')).toEqual([]);
   await set({ contacts: true }); expect((await call('POST', `/api/admin/integrations/${id}/sync`, {})).body.runs.map((r: Rec) => r.sync)).toEqual(['devices', 'software', 'contacts']);
-  expect(named('Ann Lee')).toHaveLength(1);
+  expect(await named('Ann Lee')).toHaveLength(1);
 });
 
 it('makes contacts people of their client: the email address decides, the name alone never', async () => {
@@ -189,21 +190,21 @@ it('makes contacts people of their client: the email address decides, the name a
   const ann = await person('Ann L.', 'ANN@example.com'), bo = await person('Bo Ray');
   api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com'), contact(2, 'Bo', 'Ray', null), contact(3, 'Cy', 'Poe', 'cy@globex.example', { organizationId: 20 }), contact(4, 'Di', 'Fox', 'office@example.com'), contact(5, 'Ed', 'Moss', 'office@example.com'), contact(6, 'di', 'fox', 'Office@example.com'), contact(7, '', '', '')];
   expect(await sync('contacts')).toMatchObject({ status: 'ok', fetched: 7, note: '3 added, 1 matched to existing assets, 1 not mapped to a client' });
-  expect(fieldsOf(ann)).toMatchObject({ Title: 'Clerk', 'Email Address': 'ANN@example.com', 'Office Phone number (DID)': '+15550100', 'NinjaOne status': 'Active' }); expect(named('Ann Lee')).toEqual([]);
-  expect(named('Bo Ray')).toHaveLength(2); expect(fieldsOf(bo).Title ?? '').toBe('');
-  expect([named('Di Fox').length, named('di fox').length, named('Ed Moss').length, named('Cy Poe').length]).toEqual([1, 0, 1, 0]);
+  expect(await fieldsOf(ann)).toMatchObject({ Title: 'Clerk', 'Email Address': 'ANN@example.com', 'Office Phone number (DID)': '+15550100', 'NinjaOne status': 'Active' }); expect(await named('Ann Lee')).toEqual([]);
+  expect(await named('Bo Ray')).toHaveLength(2); expect((await fieldsOf(bo)).Title ?? '').toBe('');
+  expect([(await named('Di Fox')).length, (await named('di fox')).length, (await named('Ed Moss')).length, (await named('Cy Poe')).length]).toEqual([1, 0, 1, 0]);
   expect(await sync('contacts')).toMatchObject({ upserted: 0 });
   // An empty field there goes away here; what somebody typed stays.
-  t.db.prepare("UPDATE asset_fields SET value = 'Boss' WHERE asset_id = ? AND label = 'Title'").run(ann); Object.assign(api.contacts[0]!, { jobTitle: '', phone: '' }); await sync('contacts');
-  expect(fieldsOf(ann)).toMatchObject({ Title: 'Boss', 'Office Phone number (DID)': '' });
+  await t.db.prepare("UPDATE asset_fields SET value = 'Boss' WHERE asset_id = ? AND label = 'Title'").run(ann); Object.assign(api.contacts[0]!, { jobTitle: '', phone: '' }); await sync('contacts');
+  expect(await fieldsOf(ann)).toMatchObject({ Title: 'Boss', 'Office Phone number (DID)': '' });
 });
 
 it('keeps contacts and devices out of each other’s way', async () => {
   await set({ contacts: true }); await sync(); api.contacts = [contact(1, 'Ann', 'Lee', 'ann@example.com'), contact(2, 'Bo', 'Ray', 'bo@example.com')]; await sync('contacts');
-  expect((await sync()).upserted).toBe(0); expect(values('Ann Lee')['NinjaOne status']).toBe('Active');
+  expect((await sync()).upserted).toBe(0); expect((await values('Ann Lee'))['NinjaOne status']).toBe('Active');
   expect((await call('GET', `/api/admin/integrations/${id}/sources`)).body.items.map((s: Rec) => s.items)).toEqual([1, 0]); // devices, not people
-  api.contacts.pop(); expect((await sync('contacts')).note).toBe('1 no longer in NinjaOne'); expect([values('Bo Ray')['NinjaOne status'], values('PC-1')['NinjaOne status']]).toEqual(['Removed from NinjaOne', 'Active']);
-  api.no = ['/v2/contacts']; expect(await sync('contacts')).toMatchObject({ status: 'ok', note: expect.stringContaining('contacts unavailable') }); expect(values('Ann Lee')['NinjaOne status']).toBe('Active');
+  api.contacts.pop(); expect((await sync('contacts')).note).toBe('1 no longer in NinjaOne'); expect([(await values('Bo Ray'))['NinjaOne status'], (await values('PC-1'))['NinjaOne status']]).toEqual(['Removed from NinjaOne', 'Active']);
+  api.no = ['/v2/contacts']; expect(await sync('contacts')).toMatchObject({ status: 'ok', note: expect.stringContaining('contacts unavailable') }); expect((await values('Ann Lee'))['NinjaOne status']).toBe('Active');
   api.no = []; api.contacts = []; expect(await sync('contacts')).toMatchObject({ status: 'error', error: expect.stringContaining('no contacts') });
   // The people do not stand in for the devices when those are all missing.
   api.devices = []; expect(await sync()).toMatchObject({ status: 'error', error: expect.stringContaining('no devices') });
@@ -213,32 +214,32 @@ it('keeps contacts and devices out of each other’s way', async () => {
 
 const doc = (n: number, organizationId = 10) => ({ documentId: n, organizationId, documentTemplateId: 7, documentName: `Doc ${n}`, documentUpdateTime: 1, fields: [{ name: 'model', value: 'x' }] });
 const tie = (entityType: string, entityId: number, relEntityType: string, relEntityId: number, more: Rec = {}) => ({ id: 1, type: 'ENTITY', entityType, entityId, relEntityType, relEntityId, ...more });
-const ties = () => (t.db.prepare("SELECT x.name AS a, y.name AS b FROM relations r JOIN assets x ON x.id = r.a_id JOIN assets y ON y.id = r.b_id WHERE r.a_type = 'asset' AND r.b_type = 'asset' AND (x.name LIKE 'Doc %' OR y.name LIKE 'Doc %')").all() as { a: string; b: string }[]).map((r) => [r.a, r.b].sort().join(' + ')).sort();
+const ties = async () => (await t.db.prepare("SELECT x.name AS a, y.name AS b FROM relations r JOIN assets x ON x.id = r.a_id JOIN assets y ON y.id = r.b_id WHERE r.a_type = 'asset' AND r.b_type = 'asset' AND (x.name LIKE 'Doc %' OR y.name LIKE 'Doc %')").all() as { a: string; b: string }[]).map((r) => [r.a, r.b].sort().join(' + ')).sort();
 const withDocs = async () => { api.places = [{ id: 5, organizationId: 10, name: 'HQ' }]; api.docs = [doc(50), doc(51), doc(52), doc(60, 20)]; await set({ docs: 'in' }); await sync(); await sync('docs'); };
-const relate = (a: string, b: string) => call('POST', '/api/relations', { a: { type: 'asset', id: named(a)[0]!.id }, b: { type: 'asset', id: named(b)[0]!.id } });
+const relate = async (a: string, b: string) => call('POST', '/api/relations', { a: { type: 'asset', id: (await named(a))[0]!.id }, b: { type: 'asset', id: (await named(b))[0]!.id } });
 
 it('ties the records that both came from there, once, and nothing else', async () => {
   await withDocs();
   api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 51, 'DOCUMENT', 50), tie('DOCUMENT', 50, 'NODE', 1), tie('NODE', 1, 'DOCUMENT', 50), tie('DOCUMENT', 52, 'LOCATION', 5), tie('DOCUMENT', 50, 'DOCUMENT', 60), tie('DOCUMENT', 50, 'DOCUMENT', 999), tie('DOCUMENT', 50, 'DOCUMENT', 50),
     tie('DOCUMENT', 50, 'SECURE', 51, { type: 'VALUE', value: { password: 'hunter22' } }), tie('DOCUMENT', 50, 'ATTACHMENT', 51), tie('DOCUMENT', 50, 'TECHNICIAN', 1)];
   expect(await sync('relations')).toMatchObject({ status: 'ok', fetched: 11, upserted: 3, note: '3 added' });
-  expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + HQ']);
+  expect(await ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + HQ']);
   expect(await sync('relations')).toMatchObject({ upserted: 0, note: null });
-  expect(JSON.stringify(t.db.prepare('SELECT * FROM relation_links').all()) + JSON.stringify(t.db.prepare('SELECT * FROM integration_runs').all())).not.toContain('hunter22');
+  expect(JSON.stringify(await t.db.prepare('SELECT * FROM relation_links').all()) + JSON.stringify(await t.db.prepare('SELECT * FROM integration_runs').all())).not.toContain('hunter22');
 });
 
 it('never takes away a relation somebody made, nor brings back one somebody deleted', async () => {
   await withDocs(); expect((await relate('Doc 51', 'Doc 50')).status).toBe(201);
-  api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 50, 'NODE', 1), tie('DOCUMENT', 52, 'NODE', 1)]; await sync('relations'); expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + PC-1']);
-  const own = t.db.prepare('SELECT relation_id AS id FROM relation_links WHERE made = 1 AND pair LIKE ?').get(`%${named('Doc 52')[0]!.id}%`) as { id: string };
+  api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 50, 'NODE', 1), tie('DOCUMENT', 52, 'NODE', 1)]; await sync('relations'); expect(await ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + PC-1']);
+  const own = await t.db.prepare('SELECT relation_id AS id FROM relation_links WHERE made = 1 AND pair LIKE ?').get(`%${(await named('Doc 52'))[0]!.id}%`) as { id: string };
   expect((await call('DELETE', `/api/relations/${own.id}`)).status).toBe(204);
-  expect((await sync('relations')).upserted).toBe(0); expect(ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1']);
-  api.related = [tie('DOCUMENT', 52, 'NODE', 1)]; expect((await sync('relations')).note).toBe('1 no longer in NinjaOne'); expect(ties()).toEqual(['Doc 50 + Doc 51']);
+  expect((await sync('relations')).upserted).toBe(0); expect(await ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1']);
+  api.related = [tie('DOCUMENT', 52, 'NODE', 1)]; expect((await sync('relations')).note).toBe('1 no longer in NinjaOne'); expect(await ties()).toEqual(['Doc 50 + Doc 51']);
 });
 
 it('leaves the relations alone when NinjaOne refuses or answers nothing, and when a record is an ordinary one by now', async () => {
   await withDocs(); api.related = [tie('DOCUMENT', 50, 'NODE', 1)]; await sync('relations');
   api.no = ['/v2/related-items']; expect(await sync('relations')).toMatchObject({ status: 'ok', note: expect.stringContaining('relationships unavailable') });
-  api.no = []; api.related = []; expect((await sync('relations')).note).toContain('left alone'); expect(ties()).toEqual(['Doc 50 + PC-1']);
-  t.db.prepare('DELETE FROM doc_links').run(); api.related = [tie('NODE', 1, 'LOCATION', 5)]; await sync('relations'); expect(ties()).toEqual(['Doc 50 + PC-1']);
+  api.no = []; api.related = []; expect((await sync('relations')).note).toContain('left alone'); expect(await ties()).toEqual(['Doc 50 + PC-1']);
+  await t.db.prepare('DELETE FROM doc_links').run(); api.related = [tie('NODE', 1, 'LOCATION', 5)]; await sync('relations'); expect(await ties()).toEqual(['Doc 50 + PC-1']);
 });

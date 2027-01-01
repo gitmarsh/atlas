@@ -30,7 +30,7 @@ describe('ninjaone devices', () => {
   const values = (a: { fields: { l?: string; v?: string }[] }) => Object.fromEntries(a.fields.filter((f) => f.l).map((f) => [f.l!, f.v]));
   const edit = async (assetId: string, layoutId: string, changes: Record<string, string>, name?: string) => {
     const layout = (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.id === layoutId), now = values((await call('GET', `/api/assets/${assetId}`)).body);
-    return call('PUT', `/api/assets/${assetId}`, { ...(name ? { name } : {}), fields: layout.fields.map((f: { id: string; label: string }) => ({ fieldId: f.id, value: changes[f.label] ?? now[f.label] ?? '' })) });
+    return await call('PUT', `/api/assets/${assetId}`, { ...(name ? { name } : {}), fields: layout.fields.map((f: { id: string; label: string }) => ({ fieldId: f.id, value: changes[f.label] ?? now[f.label] ?? '' })) });
   };
 
   beforeEach(async () => {
@@ -181,12 +181,12 @@ describe('ninjaone devices', () => {
     await sync(); await map(); await sync();
     const a = await asset('SRV-APP01'), to = (await call('POST', '/api/companies', { name: 'Globex' })).body.id;
     const p = (await call('POST', '/api/companies/exampleco/passwords', { name: 'Local admin', password: 'x', assetId: a.id })).body.id;
-    t.db.prepare("INSERT INTO portal_records (record_type, record_id) VALUES ('asset', ?)").run(a.id);
-    t.db.prepare("INSERT INTO rack_units (rack_id, unit, asset_id) VALUES ('ba17d9eddc78', 20, ?)").run(a.id);
+    await t.db.prepare("INSERT INTO portal_records (record_type, record_id) VALUES ('asset', ?)").run(a.id);
+    await t.db.prepare("INSERT INTO rack_units (rack_id, unit, asset_id) VALUES ('ba17d9eddc78', 20, ?)").run(a.id);
     await map({ companyId: to }); await sync();
     expect((await asset('SRV-APP01')).company).toBe(to);
     expect((await call('GET', `/api/passwords/${p}`)).body.assetId).toBeNull();
-    expect(t.db.prepare('SELECT (SELECT COUNT(*) FROM portal_records) + (SELECT COUNT(*) FROM rack_units WHERE asset_id = ?) AS n').get(a.id)).toEqual({ n: 0 });
+    expect(await t.db.prepare('SELECT (SELECT COUNT(*) FROM portal_records) + (SELECT COUNT(*) FROM rack_units WHERE asset_id = ?) AS n').get(a.id)).toEqual({ n: 0 });
   });
 
   it('does not stamp an asset as updated for a new last user or free space', async () => {
@@ -268,17 +268,17 @@ describe('ninjaone devices', () => {
   });
 
   it('keeps the software of devices that are assets, and nothing of the others', async () => {
-    const run = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'software' })).body.runs[0], stored = () => t.db.prepare('SELECT external_id AS e, company_id AS c FROM integration_objects ORDER BY external_id').all().map((r) => Object.values(r as Rec).join(' '));
+    const run = async () => (await call('POST', `/api/admin/integrations/${id}/sync`, { sync: 'software' })).body.runs[0], stored = async () => (await t.db.prepare('SELECT external_id AS e, company_id AS c FROM integration_objects ORDER BY external_id').all()).map((r) => Object.values(r as Rec).join(' '));
     api.software = [{ deviceId: 1, name: 'Zoom', version: '6' }, { deviceId: 1, name: 'Chrome', version: '1' }, { deviceId: 7, name: 'Zoom', version: '6' }, { deviceId: 999, name: 'Zoom' }];
     await sync(); api.calls = [];
     expect(await run()).toMatchObject({ status: 'ok', fetched: 0, upserted: 0, note: 'no device belongs to a client yet' });
     expect(api.calls.some((u) => u.pathname === '/v2/queries/software')).toBe(false);
     await map(); await sync();
     expect(await run()).toMatchObject({ status: 'ok', fetched: 2, upserted: 2, note: null });
-    expect(stored()).toEqual(['1:Chrome:1 exampleco', '1:Zoom:6 exampleco']);
+    expect(await stored()).toEqual(['1:Chrome:1 exampleco', '1:Zoom:6 exampleco']);
     api.software = [{ deviceId: 1, name: 'Chrome', version: '2' }];
     await run();
-    expect(stored()).toEqual(['1:Chrome:2 exampleco']);
+    expect(await stored()).toEqual(['1:Chrome:2 exampleco']);
   });
 
   it('pages through large tenants', async () => {

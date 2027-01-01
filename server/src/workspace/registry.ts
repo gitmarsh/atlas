@@ -30,48 +30,48 @@ async function loadCollectors(): Promise<Collector[]> {
   return out;
 }
 
-const ownPrefs = (db: DB, userId: string) => JSON.parse(one<{ prefs: string }>(db, 'SELECT prefs FROM users WHERE id = ?', userId)?.prefs || '{}') as Record<string, unknown>;
+const ownPrefs = async (db: DB, userId: string) => JSON.parse((await one<{ prefs: string }>(db, 'SELECT prefs FROM users WHERE id = ?', userId))?.prefs || '{}') as Record<string, unknown>;
 
 /** Collections the foundation owns: user, instance, settings, prefs, flag types, flags, favorites, recents, activity, integrations. */
-const shared: Collector = (db, user) => {
-  const userId = user.id, visible = recordFilter(db, user);
-  const settings = Object.fromEntries(all<{ section: string; json: string }>(db, 'SELECT section, value AS json FROM settings').map((r) => [r.section, JSON.parse(r.json)]));
+const shared: Collector = async (db, user) => {
+  const userId = user.id, visible = await recordFilter(db, user);
+  const settings = Object.fromEntries((await all<{ section: string; json: string }>(db, 'SELECT section, value AS json FROM settings')).map((r) => [r.section, JSON.parse(r.json)]));
   const general = (settings.general ?? {}) as Record<string, unknown>;
   const name = user.name;
   const words = name.split(/\s+/).filter(Boolean);
   return {
-    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', id: userId, role: user.role, email: user.email, timezone: one<{ timezone: string }>(db, 'SELECT timezone FROM users WHERE id = ?', userId)?.timezone ?? '' },
-    passwordAccess: passwordAccess(db, user).clients,
+    user: { name, short: words.length > 1 ? `${words[0]} ${words[words.length - 1]!.charAt(0)}.` : (words[0] ?? ''), first: words[0] ?? '', id: userId, role: user.role, email: user.email, timezone: (await one<{ timezone: string }>(db, 'SELECT timezone FROM users WHERE id = ?', userId))?.timezone ?? '' },
+    passwordAccess: (await passwordAccess(db, user)).clients,
     instance: String(general.instance ?? 'Atlas'),
     settings: { ...(settings.security ?? {}), ...(settings.design ?? {}), ...general },
-    prefs: { theme: '', cols: {}, collapsed: {}, visits: {}, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] }, ...ownPrefs(db, userId) },
-    prefsSaved: Object.keys(ownPrefs(db, userId)).length > 0,
-    flagTypes: all(db, 'SELECT id, name, color FROM flag_types ORDER BY position'),
-    flags: all<{ id: string; record_type: string; record_id: string; flag_type_id: string; description: string; created_by: string | null; created_at: string }>(db, 'SELECT * FROM flags ORDER BY created_at DESC')
+    prefs: { theme: '', cols: {}, collapsed: {}, visits: {}, sidebarHidden: false, asideHidden: false, dash: { order: [], hidden: [] }, ...await ownPrefs(db, userId) },
+    prefsSaved: Object.keys(await ownPrefs(db, userId)).length > 0,
+    flagTypes: await all(db, 'SELECT id, name, color FROM flag_types ORDER BY position'),
+    flags: (await all<{ id: string; record_type: string; record_id: string; flag_type_id: string; description: string; created_by: string | null; created_at: string }>(db, 'SELECT * FROM flags ORDER BY created_at DESC'))
       .filter((f) => visible(f.record_type, f.record_id))
       .map((f) => ({ id: f.id, type: f.record_type, record: f.record_id, flag: f.flag_type_id, desc: f.description, by: f.created_by ?? '', date: f.created_at.slice(0, 10) })),
-    museum: museum(db, visible),
-    gold: all<{ type: string; id: string; note: string; by: string; at: string }>(db, 'SELECT record_type AS type, record_id AS id, note, created_by AS by, created_at AS at FROM gold_standards ORDER BY created_at DESC').filter((g) => visible(g.type, g.id)),
-    standards: getSettings(db, 'standards') ?? { rules: [] },
-    people: all(db, "SELECT id, name FROM users WHERE role <> 'portal' ORDER BY name COLLATE NOCASE"),
-    portal: { layouts: (getSettings<{ layouts?: string[] }>(db, 'portal')?.layouts ?? []), records: all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records').filter((r) => visible(r.type, r.id)) },
-    assistant: aiSettings(db).provider !== 'off',
-    labels: all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
-    recordLabels: all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels').filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
-    files: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE").filter((f) => visible(f.record_type, f.record_id)).map(fileJson),
-    photos: all<FileRow>(db, "SELECT * FROM files WHERE kind = 'photo' ORDER BY name COLLATE NOCASE").map((f) => ({ ...fileJson(f), company: f.record_id, folder: f.folder_id ?? '' })),
-    photoFolders: all(db, 'SELECT id, company_id AS company, name FROM photo_folders ORDER BY name COLLATE NOCASE'),
-    branding: brandingUrls(db),
-    favorites: all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC', userId)
+    museum: await museum(db, visible),
+    gold: (await all<{ type: string; id: string; note: string; by: string; at: string }>(db, 'SELECT record_type AS type, record_id AS id, note, created_by AS by, created_at AS at FROM gold_standards ORDER BY created_at DESC')).filter((g) => visible(g.type, g.id)),
+    standards: await getSettings(db, 'standards') ?? { rules: [] },
+    people: await all(db, "SELECT id, name FROM users WHERE role <> 'portal' ORDER BY name COLLATE NOCASE"),
+    portal: { layouts: ((await getSettings<{ layouts?: string[] }>(db, 'portal'))?.layouts ?? []), records: (await all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records')).filter((r) => visible(r.type, r.id)) },
+    assistant: (await aiSettings(db)).provider !== 'off',
+    labels: await all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
+    recordLabels: (await all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels')).filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
+    files: (await all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE")).filter((f) => visible(f.record_type, f.record_id)).map(fileJson),
+    photos: (await all<FileRow>(db, "SELECT * FROM files WHERE kind = 'photo' ORDER BY name COLLATE NOCASE")).map((f) => ({ ...fileJson(f), company: f.record_id, folder: f.folder_id ?? '' })),
+    photoFolders: await all(db, 'SELECT id, company_id AS company, name FROM photo_folders ORDER BY name COLLATE NOCASE'),
+    branding: await brandingUrls(db),
+    favorites: (await all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC', userId))
       .filter((f) => visible(f.record_type, f.record_id))
       .map((f) => ({ type: f.record_type, id: f.record_id })),
-    recents: all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM recents WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10', userId)
+    recents: (await all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM recents WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10', userId))
       .filter((r) => visible(r.record_type, r.record_id))
       .map((r) => ({ type: r.record_type, id: r.record_id })),
-    activity: all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, rowid DESC LIMIT 300')
+    activity: (await all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, rowid DESC LIMIT 300'))
       .filter((e) => visible(e.record_type, e.record_id, e.company_id)).slice(0, 60)
       .map((e) => ({ who: e.actor_name, title: e.title, action: e.action, at: e.created_at, ...(e.record_type && e.record_id ? { type: e.record_type, id: e.record_id, company: e.company_id ?? undefined } : {}) })),
-    integrations: all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name').map((i) => ({ id: i.id, name: i.name, provider: i.provider, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),
+    integrations: (await all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name')).map((i) => ({ id: i.id, name: i.name, provider: i.provider, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),
   };
 };
 
