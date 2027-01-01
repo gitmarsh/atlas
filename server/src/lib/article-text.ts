@@ -14,7 +14,7 @@ export async function changeText(db: DB, row: ArticleText, next: { name: string;
   const goesOn = auto && row.text_by === by && ago(row.text_at) < PAUSE && ago(row.run_at) < LONG;
   if (!goesOn && row.html.trim()) {
     await run(db, 'INSERT INTO article_versions (id, article_id, name, html, saved_at, saved_by) VALUES (?, ?, ?, ?, ?, ?)', newId('av'), row.id, row.name, row.html, row.text_at || row.updated_at, row.text_by);
-    await run(db, 'DELETE FROM article_versions WHERE article_id = ? AND id NOT IN (SELECT id FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
+    await run(db, 'DELETE FROM article_versions WHERE article_id = ? AND id NOT IN (SELECT id FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, seq DESC LIMIT ?)', row.id, row.id, KEEP);
   }
   row.rev += 1; row.text_at = now; row.text_by = by; if (!goesOn) row.run_at = now;
   await run(db, 'UPDATE articles SET rev = ?, text_at = ?, text_by = ?, run_at = ? WHERE id = ?', row.rev, row.text_at, row.text_by, row.run_at, row.id);

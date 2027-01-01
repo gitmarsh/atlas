@@ -19,7 +19,7 @@ const routes: RoutePlugin = async (app, ctx) => {
     const o = { ...parse(schema, req.body), by: by(req) };
     if (importState().running) throw new ApiError(409, 'conflict', 'An import is already running');
     await DocumentationImport.check(o).catch(refused);
-    void startImport(db, o);
+    void startImport(db, o).catch((e: Error) => console.error('Import:', e.message));
     return importState();
   });
   app.post('/api/admin/import/documentation/stop', async () => { stopImport(); return { ok: true }; });

@@ -37,7 +37,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       articles: (await articles(c.id)).map((a) => ({ id: a.id, name: a.name, folder: a.folder, html: local(a.html), updated: a.updated_at })),
       // Secret fields stay out altogether, and a link to an asset shows only when that asset is visible, too.
       assets: await mapSeq(assets, async (a) => ({ id: a.id, name: a.name, layout: a.layout, fields: (await assetFields(db, a.id, a.layout_id)).filter((f) => f.t !== 'secret' && f.t !== 'asset' || (f.t === 'asset' && names.has(String(f.v)))).map((f) => ({ ...f, ...(f.t === 'asset' ? { v: names.get(String(f.v)) } : {}), ...(f.html ? { html: local(String(f.html)) } : {}) })) })),
-      passwords: (await all<{ id: string; name: string; username: string; url: string; otp: string }>(db, `SELECT id, name, username, url, otp FROM passwords WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE`, JSON.stringify(await shared(c.id, 'password')))).map((p) => ({ id: p.id, name: p.name, username: p.username, url: p.url, hasOtp: p.otp !== '' })),
+      passwords: (await all<{ id: string; name: string; username: string; url: string; otp: string }>(db, `SELECT id, name, username, url, otp FROM passwords WHERE id IN (SELECT jsonb_array_elements_text(?::jsonb)) ORDER BY name COLLATE NOCASE`, JSON.stringify(await shared(c.id, 'password')))).map((p) => ({ id: p.id, name: p.name, username: p.username, url: p.url, hasOtp: p.otp !== '' })),
     };
   });
 
@@ -65,7 +65,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   app.put('/api/records/:type/:id/portal', async (req) => tx(db, async () => {
     const p = parse(z.object({ type: z.enum(['password', 'asset']), id: z.string() }), req.params), { on } = parse(z.object({ on: z.boolean() }), req.body), r = await requireRecord(db, req.user!, p.type, p.id);
-    await run(db, on ? 'INSERT OR IGNORE INTO portal_records (record_type, record_id) VALUES (?, ?)' : 'DELETE FROM portal_records WHERE record_type = ? AND record_id = ?', p.type, p.id);
+    await run(db, on ? 'INSERT INTO portal_records (record_type, record_id) VALUES (?, ?) ON CONFLICT DO NOTHING' : 'DELETE FROM portal_records WHERE record_type = ? AND record_id = ?', p.type, p.id);
     await logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: on ? 'showed in the portal:' : 'hid from the portal:', title: r.name, record: { type: r.type, id: r.id }, companyId: r.companyId });
     return { on };
   }));

@@ -96,7 +96,7 @@ export class DocumentationImport {
   /* ---------- keeping track ---------- */
 
   private async local(kind: string, id: unknown): Promise<string | undefined> { return id === null || id === undefined ? undefined : (await one<{ l: string }>(this.db, 'SELECT local_id AS l FROM import_links WHERE source = ? AND kind = ? AND external_id = ?', this.source, kind, String(id)))?.l; }
-  private async link(kind: string, id: unknown, local: string): Promise<void> { await run(this.db, 'INSERT OR REPLACE INTO import_links (source, kind, external_id, local_id) VALUES (?, ?, ?, ?)', this.source, kind, String(id), local); }
+  private async link(kind: string, id: unknown, local: string): Promise<void> { await run(this.db, 'INSERT INTO import_links (source, kind, external_id, local_id) VALUES (?, ?, ?, ?) ON CONFLICT (source, kind, external_id) DO UPDATE SET local_id = excluded.local_id', this.source, kind, String(id), local); }
   private added(kind: string): void { this.progress.counts[kind] = (this.progress.counts[kind] ?? 0) + 1; }
   private skip(why: string, example: string): void { const s = this.left.get(why) ?? { n: 0, example }; s.n++; this.left.set(why, s); }
   /** Whether it came over earlier and is still here, archived or not. What was deleted in Atlas stays deleted. */
@@ -174,7 +174,7 @@ export class DocumentationImport {
         await this.link('field', f.id, field.id);
       }
       const id = mine?.id ?? newId('lay'), now = nowIso();
-      if (!mine) { await run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by) VALUES (?, ?, 'circle', '', (SELECT COALESCE(MAX(position), -1) + 1 FROM asset_layouts), ?, ?, ?, ?, ?)", id, name, JSON.stringify(columns), JSON.stringify(fields), now, now, this.o.by.name); this.added('Layouts'); }
+      if (!mine) { await run(this.db, `INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, created_at, updated_at, created_by) VALUES (?, ?, 'circle', '', (SELECT COALESCE(MAX(position), -1) + 1 FROM asset_layouts), ?, ?, ?, ?, ?)`, id, name, JSON.stringify(columns), JSON.stringify(fields), now, now, this.o.by.name); this.added('Layouts'); }
       else if (changed) await run(this.db, 'UPDATE asset_layouts SET fields = ?, updated_at = ? WHERE id = ?', JSON.stringify(fields), now, id);
       await this.link('layout', l.id, id);
     });
@@ -231,9 +231,9 @@ export class DocumentationImport {
         await run(this.db, 'INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, client, layoutId, name, stamp(a.created_at, nowIso()), stamp(a.updated_at, nowIso()), this.o.by.name, a.archived ? nowIso() : null);
         const mark = '\u0000', order = templateRows(fields), texts = (await keepInlineImages(this.db, order.map((t) => ('h' in t ? '' : values.get(t.field.id)?.html ?? '')).join(mark), 'asset', id, this.o.by.name)).split(mark);
         await eachSeq(order, async (t, position) => {
-          if ('h' in t) { await run(this.db, "INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full) VALUES (?, ?, ?, ?, NULL, '', 0)", newId('af'), id, position, t.h); return; }
+          if ('h' in t) { await run(this.db, `INSERT INTO asset_fields (id, asset_id, position, heading, label, value, "full") VALUES (?, ?, ?, ?, NULL, '', 0)`, newId('af'), id, position, t.h); return; }
           const v = values.get(t.field.id)?.value ?? '';
-          await run(this.db, 'INSERT INTO asset_fields (id, asset_id, position, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', newId('af'), id, position, t.field.label, v, t.field.wide ? 1 : 0, t.field.type !== 'secret' && /^https?:\/\/\S+$/.test(v) ? v : null, texts[position] || null, t.field.id, t.field.expiry ? parseDateValue(v) : null);
+          await run(this.db, 'INSERT INTO asset_fields (id, asset_id, position, label, value, "full", href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', newId('af'), id, position, t.field.label, v, t.field.wide ? 1 : 0, t.field.type !== 'secret' && /^https?:\/\/\S+$/.test(v) ? v : null, texts[position] || null, t.field.id, t.field.expiry ? parseDateValue(v) : null);
         });
         // The other asset may still have to come, perhaps in a later run, so the wish is kept in the database.
         for (const l of links) await this.link('wanted', `${id} ${l.field}`, l.ids.join());
@@ -273,7 +273,7 @@ export class DocumentationImport {
           await run(this.db, 'INSERT INTO passwords (id, company_id, name, username, secret, url, notes, asset_id, folder, otp, password_changed_at, created_at, updated_at, created_by, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             id, client, name, text(p.username), encryptSecret(exact(p.password)), url, plainText(text(p.description)), asset && await one(this.db, 'SELECT id FROM assets WHERE id = ? AND company_id = ?', asset, client) ? asset : null, text(p.password_folder_name), otp && parseOtp(otp) ? encryptSecret(otp) : '', stamp(p.updated_at, nowIso()), stamp(p.created_at, nowIso()), stamp(p.updated_at, nowIso()), this.o.by.id, p.archived ? nowIso() : null);
           if (otp && !parseOtp(otp)) this.skip('one-time password keys that are not valid', name);
-          if (p.in_portal === true) await run(this.db, "INSERT OR IGNORE INTO portal_records (record_type, record_id) VALUES ('password', ?)", id);
+          if (p.in_portal === true) await run(this.db, "INSERT INTO portal_records (record_type, record_id) VALUES ('password', ?) ON CONFLICT DO NOTHING", id);
           this.added('Passwords');
         }
         await this.link('password', p.id, id);
@@ -292,7 +292,7 @@ export class DocumentationImport {
       const client = a.company_id ? await this.client(a, name) : null; if (client === undefined) continue;
       const html = await this.pictures(text(a.content));
       await tx(this.db, async () => {
-        const mine = await this.twin('article', 'SELECT id FROM articles WHERE company_id IS ? AND LOWER(name) = LOWER(?)', client, name), id = mine?.id ?? newId('kb');
+        const mine = await this.twin('article', 'SELECT id FROM articles WHERE company_id IS NOT DISTINCT FROM ? AND LOWER(name) = LOWER(?)', client, name), id = mine?.id ?? newId('kb');
         if (!mine) {
           await run(this.db, 'INSERT INTO articles (id, company_id, name, folder, html, "public", archived, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)', id, client, name.slice(0, 300), this.folder(a.folder_id), '', a.archived ? 1 : 0, stamp(a.created_at, nowIso()), stamp(a.updated_at, nowIso()), this.o.by.id);
           await run(this.db, 'UPDATE articles SET html = ? WHERE id = ?', await keepInlineImages(this.db, html, 'article', id, this.o.by.name), id);
@@ -401,7 +401,7 @@ export class DocumentationImport {
         const key = a.id ?? `${a.network_id} ${text(a.address)}`; if (await this.known('address', key)) continue;
         const net = await this.local('network', a.network_id), number = ipNumber(text(a.address)); if (!net || number === null || !await one(this.db, 'SELECT id FROM networks WHERE id = ?', net)) { this.skip('addresses without a network in Atlas', text(a.address)); continue; }
         const id = newId('ip'), now = nowIso(), status = { unassigned: '', assigned: 'Active', reserved: 'Reserved', deprecated: 'Deprecated', dhcp: 'DHCP Pool', slaac: 'Active' }[text(a.status).toLowerCase()] ?? text(a.status), asset = await this.local('asset', a.asset_id);
-        if (await run(this.db, 'INSERT OR IGNORE INTO ip_addresses (id, network_id, address, number, name, status, notes, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, net, text(a.address), number, text(a.fqdn) || text(a.description).slice(0, 200), status, [text(a.fqdn) && text(a.description), plainText(text(a.notes))].filter(Boolean).join('\n'), asset && await one(this.db, 'SELECT id FROM assets WHERE id = ?', asset) ? asset : null, now, now)) { await this.link('address', key, id); this.added('IP addresses'); }
+        if (await run(this.db, 'INSERT INTO ip_addresses (id, network_id, address, number, name, status, notes, asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, net, text(a.address), number, text(a.fqdn) || text(a.description).slice(0, 200), status, [text(a.fqdn) && text(a.description), plainText(text(a.notes))].filter(Boolean).join('\n'), asset && await one(this.db, 'SELECT id FROM assets WHERE id = ?', asset) ? asset : null, now, now)) { await this.link('address', key, id); this.added('IP addresses'); }
       }
     });
   }
@@ -424,7 +424,7 @@ export class DocumentationImport {
         await this.link('rack', r.id, id); this.added('Racks');
         for (const i of items) {
           const mine = await this.local('asset', i.asset_id), asset = mine && await one(this.db, 'SELECT id FROM assets WHERE id = ?', mine) ? mine : undefined, from = Number(i.start_unit), to = Number(i.end_unit) || from, first = Math.max(1, Math.min(from, to)), label = text(i.reserved_message) || text(i.asset_name) || 'Reserved';
-          for (let u = first; u <= Math.min(200, Math.max(from, to)); u++) if (!await run(this.db, 'INSERT OR IGNORE INTO rack_units (rack_id, unit, asset_id, label, watts) VALUES (?, ?, ?, ?, ?)', id, u, asset ?? null, asset ? null : label, u === first ? Math.max(0, Math.round(Number(i.power_draw) || 0)) : 0)) this.skip('things mounted at the back of a unit that is taken in front', label);
+          for (let u = first; u <= Math.min(200, Math.max(from, to)); u++) if (!await run(this.db, 'INSERT INTO rack_units (rack_id, unit, asset_id, label, watts) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, u, asset ?? null, asset ? null : label, u === first ? Math.max(0, Math.round(Number(i.power_draw) || 0)) : 0)) this.skip('things mounted at the back of a unit that is taken in front', label);
         }
       });
     }
@@ -468,7 +468,7 @@ export class DocumentationImport {
     for await (const l of this.list('labels', 'labels')) {
       if (await this.known('label', l.id)) continue;
       const at = await this.end(l.labelable_type, l.labelable_id), label = await this.local('label_type', l.label_type_id); if (!at || !label || !await one(this.db, 'SELECT id FROM labels WHERE id = ?', label)) { this.skip('labels on things that did not come over', text(l.labelable_type)); continue; }
-      if (await run(this.db, 'INSERT OR IGNORE INTO record_labels (label_id, record_type, record_id) VALUES (?, ?, ?)', label, at.type, at.id)) this.added('Labels');
+      if (await run(this.db, 'INSERT INTO record_labels (label_id, record_type, record_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', label, at.type, at.id)) this.added('Labels');
       await this.link('label', l.id, label);
     }
   }

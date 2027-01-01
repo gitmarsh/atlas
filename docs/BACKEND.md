@@ -6,14 +6,15 @@ object with a REST API whose JSON keeps the **same collection names and field na
 already reads (`company`, `layout`, `fields`, `created`, `createdBy`, `html`, `runs`, `units`, …),
 so wiring the frontend later is mostly swapping `App.db.X` reads for `fetch` calls.
 
-Stack: Node 24, TypeScript, Fastify 5, `node:sqlite` (built in, no native build), Zod, Vitest.
+Stack: Node 24, TypeScript, Fastify 5, Postgres 18 (`pg`), Zod, Vitest.
 Everything lives in `server/`.
 
 ## Layout
 
 ```
 server/src/
-  db.ts              SQLite open + migration runner + tx/all/one/run helpers (promises) + newId/nowIso
+  database.ts        the connection to Postgres: questions, transactions, snapshots
+  db.ts              migration runner + tx/attempt/all/one/run helpers (promises) + newId/nowIso
   http.ts            ApiError (404/400/403), parse(schema, body) -> 400 with field->message
   auth.ts            sessions (sha256 token in sessions table), cookie helpers, userForToken
   records.ts         record registry (type -> table), logActivity, removeRecordMeta, getRecord
@@ -22,7 +23,7 @@ server/src/
   routes/*.routes.ts each exports default (app, ctx) => {} — auto-registered in file order
   seed/*.seed.ts     each exports default ({db, seed, adminUserId}) => {} — run in name order
   test/app.ts        makeTestApp(): in-memory seeded app + asAdmin()/as(token)/anon()/addUser()
-  server.ts          entry: PORT, ATLAS_DB_PATH
+  server.ts          entry: PORT, ATLAS_DATABASE_URL
 ```
 
 Nobody edits `app.ts` to add a route or a seeder: dropping a file in `routes/` or `seed/` is enough.
@@ -50,8 +51,13 @@ Run: `npm run dev` (port 4000, sample data), `npm test`, `npm run typecheck`. Fo
   writes `logActivity(...)` in the same transaction (`tx(db, ...)`).
 - **The database is waited for**: `all`, `one`, `run`, `tx` and everything built on them return promises. Between two `await`s others have their
   turn, so what was read before a transaction may no longer be true inside it: **read, check and write in the same `tx`**. Transactions run one
-  after another, other questions wait meanwhile, a `tx` inside a `tx` is refused, and nothing in one may wait for another service.
+  after another; whoever only reads waits for nobody and sees what was there before. A `tx` inside a `tx` is refused, and nothing in one may wait for
+  another service. A statement that fails ends its transaction, also when the error is caught: wrap one that may fail in `attempt(db, ...)`.
   A route that only asks the database is best written `async (req) => tx(db, async () => { ... })`; send a reply yourself only after it.
+- **Every question is a round trip.** One per row makes a list of thousands take seconds: ask for all at once, as `assetsJson` and `linksJson` do.
+- **SQL**: values are `?`. Lists of ids: `IN (SELECT jsonb_array_elements_text(?::jsonb))`. Names sort and compare with `COLLATE NOCASE`. A list that
+  somebody sees, or of which the first row counts, needs an `ORDER BY`. `EXISTS (...)` gives `true`, not 1. `"desc"` and `"full"` need quotes.
+  Times are ISO texts in UTC, yes/no is 0 or 1, and JSON is text, which keeps the order of its keys.
 - For steps that wait, use `mapSeq`, `filterSeq`, `eachSeq` and the others of `lib/seq.ts`. `list.map(async ...)` gives a list of promises and
   `list.forEach(async ...)` waits for nobody; the type check notices neither. An in-memory guard (`busy = true`) is set before the first `await`.
 - **Authorization**: any signed-in user may read and write any company's records in phase 1 (the
@@ -253,7 +259,7 @@ official `bw` CLI on the Atlas server; `integrations/password-sync.ts` applies t
 - **Preview**: `POST /api/admin/integrations/:id/preview` works out the next sync for real and takes it back. It answers with names
   only. The page shows it before a connection starts to work both ways.
 - **CLI version**: "Test the connection" tells it, and warns from four months on; Bitwarden supports the current version and the two before.
-- **State**: one CLI directory per connection in `bitwarden/` next to the database (`ATLAS_BW_DIR`). A snap-installed
+- **State**: one CLI directory per connection in `bitwarden/` of the data folder (`ATLAS_BW_DIR`). A snap-installed
   `bw` cannot see the host's `/tmp`, so do not put it there.
 
 ### NinjaOne assets
@@ -596,7 +602,7 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 ## Files, formatted texts, branding (migration 123)
 
-- **Files** lie in `files/` next to the database (`ATLAS_FILES_DIR`), up to `ATLAS_MAX_FILE_MB` (100) each. **Back that folder up together with the
+- **Files** lie in `files/` of the data folder (`ATLAS_DATA_DIR`, or `ATLAS_FILES_DIR` by itself), up to `ATLAS_MAX_FILE_MB` (100) each. **Back that folder up together with the
   database.** They are not encrypted. An upload is the raw file as `application/octet-stream`: `POST /api/records/:type/:id/files?name=`,
   `POST /api/companies/:cid/photos?name=&folder=`, `PUT /api/companies/:cid/logo`. The type comes from the bytes; only pictures and PDFs are
   shown, all else is a download, and every reply is sandboxed. A file is as visible as its record and goes with it.
@@ -729,31 +735,49 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 
 ### A new installation
 
+Atlas needs a Postgres 18 database of its own, and a user who owns it:
+
+```sql
+CREATE USER atlas PASSWORD '...';
+CREATE DATABASE atlas OWNER atlas ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' TEMPLATE template0;
+```
 ```
 cd server && npm ci --omit=dev
 ATLAS_SECRET="$(openssl rand -base64 32)"   # keep it: nothing can be read without it
-ATLAS_SECRET=... ATLAS_DB_PATH=/var/lib/atlas/atlas.db npm start
+ATLAS_SECRET=... ATLAS_DATABASE_URL=postgres://atlas:...@127.0.0.1:5432/atlas ATLAS_DATA_DIR=/var/lib/atlas npm start
 ```
 
-It starts with layouts, lists and flags, and without any account or client. The server prints a code; whoever opens the page first enters it to create the
+It makes its tables itself. It starts with layouts, lists and flags, and without any account or client. The server prints a code; whoever opens the page first enters it to create the
 first administrator (`POST /api/auth/setup`). It listens on 127.0.0.1 only: put a proxy with HTTPS in front, or set `ATLAS_HOST`.
 Without `ATLAS_SECRET` it does not start, except with `ATLAS_DEMO=1`, which means sample data, a known password and a known key.
+
+### From the SQLite file of an older Atlas
+
+1. Stop the old Atlas, so that nothing is written after the copy.
+2. `ATLAS_DATABASE_URL=... npm run copy-from-sqlite -- /path/to/atlas.db`. The file is only read, also one of an older version. Every table is
+   compared row by row afterwards, and a copy that differs or fails leaves the new database as it was. `--replace` puts the records of the file in the
+   place of those that are there, for another try.
+3. Start the new Atlas with the **same `ATLAS_SECRET`** and with `ATLAS_DATA_DIR` set to the folder the old file lies in: uploaded files and the state
+   of Bitwarden stay where they are. To go back, start the old Atlas with the old file.
 
 ### Backup and restore
 
 Each run compares the files named by the saved database with what lies in the bucket and sends what is not there. When a file is missing in both places,
 the backup is marked as failed, although the database was saved, and no older backup is deleted.
 
-Admin > Export Data puts a packed copy of the database (`atlas-<time>.db.gz`) and every file (`files/<id>`) into an S3 bucket. To restore on a server:
+Admin > Export Data puts a packed copy of the database (`atlas-<time>.jsonl.gz`) and every file (`files/<id>`) into an S3 bucket. The copy
+(`backup/dump.ts`) is of one moment, one line per row, and ends with the number of rows of each table, so that half a backup is noticed. To restore:
 
-1. Stop Atlas.
-2. `gunzip` the `.db.gz` and put the result where `ATLAS_DB_PATH` points. Delete `-wal` and `-shm` files of the same name next to it.
-3. Copy everything under `files/` of the bucket into the `files/` folder next to the database, or into `ATLAS_FILES_DIR`.
+1. Stop Atlas and make a new, empty database as above.
+2. `ATLAS_DATABASE_URL=<the new one> npm run restore -- atlas-<time>.jsonl.gz`. A backup of an older version is brought up to date.
+3. Copy everything under `files/` of the bucket into `files/` of `ATLAS_DATA_DIR`, or into `ATLAS_FILES_DIR`.
 4. Start Atlas with the **same `ATLAS_SECRET`** as before. With another one it starts, but every stored password is unreadable.
+
+Backups that end in `.db.gz` are from before Postgres: `gunzip` them and use `copy-from-sqlite`.
 
 ### Settings from the environment
 
-`PORT`, `ATLAS_HOST` (127.0.0.1), `ATLAS_DB_PATH`, `ATLAS_SECRET` (required), `ATLAS_DEMO`, `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
+`PORT`, `ATLAS_HOST` (127.0.0.1), `ATLAS_DATABASE_URL` (required), `ATLAS_SECRET` (required), `ATLAS_DATA_DIR` (./data), `ATLAS_DEMO`, `ATLAS_FILES_DIR`, `ATLAS_MAX_FILE_MB` (100), `ATLAS_TRUST_PROXY`,
 `ATLAS_IP_CONTROL=off` (locked out), `ATLAS_BW_PATH`, `ATLAS_BW_DIR`, `ATLAS_PROXY`, `ATLAS_PROXY_HOSTS`.
 
 **A provider that accepts only known addresses** (Meraki can limit an organization to them): let Atlas go out through a server that is

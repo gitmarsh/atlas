@@ -7,23 +7,20 @@ import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { eachSeq, mapSeq, type MaybePromise } from '../lib/seq.js';
 import { logActivity, removeRecordMeta } from '../records.js';
-import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type Layout } from '../lib/asset-fields.js';
+import { coerceFieldValue, looksLikeHtml, parseDateValue, plainText, templateRows, type Layout, type LayoutField } from '../lib/asset-fields.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { keepInlineImages } from '../lib/files.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { companyName } from '../lib/record-lookup.js';
 import { docClash, settleDoc } from '../integrations/doc-sync.js';
-import { docJson, kindMode, linksOf, ownerOf, refuseCopy, wantsSecrets } from '../integrations/doc-links.js';
+import { docsJson, kindMode, linksOf, ownerOf, refuseCopy, wantsSecrets } from '../integrations/doc-links.js';
 import { docsProvider } from '../integrations/doc-providers.js';
 import { isSecret } from '../integrations/doc-merge.js';
 import { DocLayouts, readDoc } from '../integrations/doc-records.js';
 import { asProblem } from '../integrations/types.js';
 import { getCompany } from './companies.routes.js';
 import { fieldsOf, getLayout, layoutFields } from './asset-layouts.routes.js';
-
-/** The connections that keep an asset up to date, by name. */
-const syncedBy = async (db: DB, assetId: string) => (await all<{ name: string }>(db, 'SELECT DISTINCT i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id = ? ORDER BY i.name', assetId)).map((r) => r.name).join(' and ') || null;
 
 export interface AssetRow {
   id: string;
@@ -57,9 +54,9 @@ export async function getAsset(db: DB, id: string): Promise<AssetRow> {
 /** The prototype's `fields` shape: `{h}` heading rows and `{l, v, full, href?, html?}` value rows, in the order of the
     layout as it is now; values whose field is gone come last. `t` names the type where it matters for showing the
     value. A secret comes as `{t: 'secret', f, has}` without its value. */
-export async function assetFields(db: DB, assetId: string, layoutId: string) {
-  const rows = await all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
-  const fields = await fieldsOf(db, layoutId), left = new Map(rows.filter((r) => r.heading === null).map((r) => [r.field_id ?? r.label ?? '', r]));
+export const assetFields = async (db: DB, assetId: string, layoutId: string) => shownFields(await storedFields(db, assetId), await fieldsOf(db, layoutId));
+function shownFields(rows: FieldRow[], fields: LayoutField[]) {
+  const left = new Map(rows.filter((r) => r.heading === null).map((r) => [r.field_id ?? r.label ?? '', r]));
   const value = (r: FieldRow | undefined, label: string, wide: boolean) => ({ l: label, v: r?.value ?? '', full: wide || r?.full ? 1 : 0, ...(r?.href ? { href: r.href } : {}), ...(r?.html ? { html: r.html } : {}) });
   const out: Record<string, unknown>[] = templateRows(fields).map((t) => {
     if ('h' in t) return t;
@@ -73,28 +70,44 @@ export async function assetFields(db: DB, assetId: string, layoutId: string) {
   return out;
 }
 
-export async function assetJson(db: DB, row: AssetRow, withCompany = true) {
-  const comments = await all<{ id: string; who: string; text: string; created_at: string }>(db, 'SELECT id, who, text, created_at FROM asset_comments WHERE asset_id = ? ORDER BY created_at DESC, id DESC', row.id);
-  const flags = await db.prepare('SELECT id, flag_type_id AS flagTypeId, description FROM flags WHERE record_type = ? AND record_id = ? ORDER BY created_at DESC').all('asset', row.id);
-  return {
+/** What belongs to each of these assets, by its id. */
+async function byAsset<T extends { asset: string }>(db: DB, ids: string, sql: string): Promise<Map<string, T[]>> {
+  const out = new Map<string, T[]>();
+  for (const r of await all<T>(db, sql, ids)) { const list = out.get(r.asset); if (list) list.push(r); else out.set(r.asset, [r]); }
+  return out;
+}
+
+/** Many at once: the page loads all assets, and asking for the parts of each one by itself would take seconds. */
+export async function assetsJson(db: DB, rows: AssetRow[], withCompany = true) {
+  if (!rows.length) return [];
+  const ids = JSON.stringify(rows.map((r) => r.id)), these = 'IN (SELECT jsonb_array_elements_text(?::jsonb))';
+  const fields = await byAsset<FieldRow & { asset: string }>(db, ids, `SELECT asset_id AS asset, field_id, heading, label, value, "full", href, html FROM asset_fields WHERE asset_id ${these} ORDER BY position`);
+  const comments = await byAsset<{ asset: string; id: string; who: string; text: string; created_at: string }>(db, ids, `SELECT asset_id AS asset, id, who, text, created_at FROM asset_comments WHERE asset_id ${these} ORDER BY created_at DESC, id DESC`);
+  const flags = await byAsset<{ asset: string; id: string; flagTypeId: string; description: string }>(db, ids, `SELECT record_id AS asset, id, flag_type_id AS "flagTypeId", description FROM flags WHERE record_type = 'asset' AND record_id ${these} ORDER BY created_at DESC`);
+  const synced = await byAsset<{ asset: string; name: string }>(db, ids, `SELECT DISTINCT l.asset_id AS asset, i.name FROM asset_links l JOIN integrations i ON i.id = l.integration_id WHERE l.asset_id ${these} ORDER BY i.name`);
+  const docs = await docsJson(db, 'asset', rows.map((r) => r.id)), layouts = new Map<string, LayoutField[]>();
+  for (const id of new Set(rows.map((r) => r.layout_id))) layouts.set(id, await fieldsOf(db, id));
+  const clients = withCompany ? new Map((await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies')).map((c) => [c.id, c.name])) : null;
+  return rows.map((row) => ({
     id: row.id,
     company: row.company_id,
     layout: row.layout_id,
     name: row.name,
-    fields: await assetFields(db, row.id, row.layout_id),
+    fields: shownFields(fields.get(row.id) ?? [], layouts.get(row.layout_id)!),
     created: row.created_at,
     updated: row.updated_at,
     createdBy: row.created_by,
     updatedBy: row.updated_by,
-    /* The connection that keeps this asset up to date, if any. */
-    synced: await syncedBy(db, row.id),
+    /* The connections that keep this asset up to date, if any. */
+    synced: synced.get(row.id)?.map((r) => r.name).join(' and ') ?? null,
     /* The document of a provider this asset is. */
-    doc: await docJson(db, 'asset', row.id),
-    comments: comments.map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
-    flags,
-    ...(withCompany ? { companyName: row.company_id ? await companyName(db, row.company_id) : '' } : {}),
-  };
+    doc: docs.get(row.id) ?? null,
+    comments: (comments.get(row.id) ?? []).map((c) => ({ id: c.id, who: c.who, text: c.text, at: c.created_at })),
+    flags: (flags.get(row.id) ?? []).map(({ id, flagTypeId, description }) => ({ id, flagTypeId, description })),
+    ...(clients ? { companyName: clients.get(row.company_id ?? '') ?? '' } : {}),
+  }));
 }
+export const assetJson = async (db: DB, row: AssetRow, withCompany = true) => (await assetsJson(db, [row], withCompany))[0]!;
 
 /** `was`: what the field held when the sender opened the record. Somebody else's change since then is not written over. */
 export const fieldsInput = z.array(z.object({ fieldId: z.string().min(1), value: z.union([z.string(), z.number(), z.boolean()]).optional(), was: z.string().optional() }));
@@ -173,12 +186,12 @@ async function storeFields(db: DB, assetId: string, layout: Layout, input: Array
   out.forEach((r, i) => { if (r.html) r.html = texts[i]!; });
   await run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', assetId);
   const ins = db.prepare(
-    'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO asset_fields (id, asset_id, position, heading, label, value, "full", href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   for (const r of out) await ins.run(newId('af'), assetId, r.position, r.heading, r.label, r.value, r.full, r.href, r.html, r.fieldId, r.expiry);
 }
 
-const storedFields = (db: DB, assetId: string) => all<FieldRow>(db, 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
+const storedFields = (db: DB, assetId: string) => all<FieldRow>(db, 'SELECT field_id, heading, label, value, "full", href, html FROM asset_fields WHERE asset_id = ? ORDER BY position', assetId);
 
 /** Refuses when somebody else changed one of these fields since the sender opened the asset. Secrets are left out: nobody was shown them. */
 async function refuseStaleFields(db: DB, assetId: string, layout: Layout, input: z.infer<typeof fieldsInput>): Promise<void> {
@@ -217,7 +230,7 @@ export async function changeAsset(db: DB, id: string, change: () => MaybePromise
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
   const LARGE = { bodyLimit: 40 * 1024 * 1024 };
   const listFor = async (where: string, args: string[], withCompany = true) => ({
-    items: await mapSeq((await all<AssetRow>(db, `SELECT ${COLS} FROM assets ${where} ORDER BY name COLLATE NOCASE`, ...args)), (r) => assetJson(db, r, withCompany)),
+    items: await assetsJson(db, await all<AssetRow>(db, `SELECT ${COLS} FROM assets ${where} ORDER BY name COLLATE NOCASE`, ...args), withCompany),
   });
 
   app.get('/api/companies/:cid/assets/:layoutId', async (req) => {

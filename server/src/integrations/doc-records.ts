@@ -136,7 +136,7 @@ export class DocLayouts {
   }
   private async create(t: Template, wish: Wish): Promise<string> {
     const { db } = this, now = nowIso(), id = newId('lay'), free = async (n: string) => !await one(db, 'SELECT id FROM asset_layouts WHERE LOWER(name) = LOWER(?)', n), position = (await one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
-    await run(db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?)", id, await free(wish.name) ? wish.name : `${wish.name} (NinjaOne)`, wish.icon, t.description, position, wish.category, now, now);
+    await run(db, `INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?)`, id, await free(wish.name) ? wish.name : `${wish.name} (NinjaOne)`, wish.icon, t.description, position, wish.category, now, now);
     return id;
   }
   private async columns(layoutId: string): Promise<void> { await run(this.db, 'UPDATE asset_layouts SET list_columns = ? WHERE id = ?', JSON.stringify((await parsedFields(this.db, layoutId)).filter((f) => !f.wide && f.type !== 'secret').slice(0, 3).map((f) => f.label)), layoutId); }
@@ -177,13 +177,13 @@ export class DocLayouts {
     }
     await run(db, 'UPDATE assets SET layout_id = ? WHERE id = ?', at.layoutId, r.id);
     await patchFields(db, r.id, layout, next);
-    const l = await one<{ rowid: number; base: string }>(db, "SELECT rowid, base FROM doc_links WHERE integration_id = ? AND record_type = 'asset' AND record_id = ? AND kind = 'document'", this.integrationId, r.id); if (!l) return;
+    const l = await one<{ external_id: string; base: string }>(db, "SELECT external_id, base FROM doc_links WHERE integration_id = ? AND record_type = 'asset' AND record_id = ? AND kind = 'document'", this.integrationId, r.id); if (!l) return;
     const old = JSON.parse(l.base) as Base, now = (await readDoc(db, this, { record_type: 'asset', record_id: r.id, kind: 'document', template_id: templateId }))!, base: Base = {};
     for (const [k, b] of Object.entries(old)) {
       const to = k in now.values ? k : [`p:${k.slice(2)}`, raw(k)].find((x) => x in now.values); if (k === 'archived') base[k] = b; if (!to || k === 'archived') continue;
       base[to] = k !== 'name' && b[0] === hash(r.before[k] ?? '') ? [hash(now.values[to]!), b[1]] : b;
     }
-    await run(db, 'UPDATE doc_links SET base = ? WHERE rowid = ?', JSON.stringify(base), l.rowid);
+    await run(db, "UPDATE doc_links SET base = ? WHERE integration_id = ? AND kind = 'document' AND external_id = ?", JSON.stringify(base), this.integrationId, l.external_id);
   }
 
   /* ---------- on a machine ---------- */
@@ -242,7 +242,7 @@ export class DocLayouts {
   /** Whether the device sync itself fills this label. Two that write one field would never agree. */
   private async isFact(layoutId: string, label: string): Promise<boolean> {
     const at = (await parsedFields(this.db, layoutId)).find((f) => f.label.toLowerCase() === label.toLowerCase());
-    return at?.section !== CUSTOM && !!await one(this.db, 'SELECT 1 AS x FROM asset_links l, json_each(l.synced) j WHERE l.integration_id = ? AND j.key = ? LIMIT 1', this.integrationId, label.trim().toLowerCase());
+    return at?.section !== CUSTOM && !!await one(this.db, 'SELECT 1 AS x FROM asset_links l, json_each_text(l.synced::json) j WHERE l.integration_id = ? AND j.key = ? LIMIT 1', this.integrationId, label.trim().toLowerCase());
   }
 }
 interface Lifted { id: string; /** By field name there. */ values: Map<string, string>; /** By the key it was compared with. */ before: Values; /** What is Atlas's own. */ extra: { def: LayoutField; value: string }[] }
@@ -253,13 +253,13 @@ export async function hasMore(db: DB, layouts: DocLayouts, l: DocLink): Promise<
   if ((await all<{ f: string }>(db, "SELECT field_id AS f FROM asset_fields WHERE asset_id = ? AND value <> '' AND heading IS NULL", id)).some((x) => !map.has(x.f))) return true;
   const by = ['files', 'flags', 'record_labels', 'portal_records', 'gold_standards'].map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE record_type = 'asset' AND record_id = ?)`), at = ['asset_comments', 'passwords', 'ip_addresses', 'rack_units', 'asset_links'].map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE asset_id = ?)`);
   const sql = `SELECT ${[...by, ...at, "EXISTS (SELECT 1 FROM relations WHERE (a_type = 'asset' AND a_id = ?) OR (b_type = 'asset' AND b_id = ?))", 'EXISTS (SELECT 1 FROM asset_fields WHERE value = ?)', "EXISTS (SELECT 1 FROM doc_links WHERE record_type = 'asset' AND record_id = ? AND kind = 'fields')"].join(' OR ')} AS x`;
-  return (await one<{ x: number }>(db, sql, ...sql.split('?').slice(1).map(() => id)))!.x === 1;
+  return (await one<{ x: boolean }>(db, sql, ...sql.split('?').slice(1).map(() => id)))!.x;
 }
 
 interface ArticleRow extends ArticleText { company_id: string | null; folder: string; archived: number }
 interface AssetRow { id: string; company_id: string | null; layout_id: string; name: string; archived_at: string | null; updated_at: string }
 const article = (r: ArticleRow): LocalDoc => ({ id: r.id, type: 'article', name: r.name, company: r.company_id, archived: r.archived === 1, changedAt: r.updated_at, values: { name: r.name, folder: r.folder, html: r.html } });
-const ROWS = 'SELECT field_id, heading, label, value, full, href, html FROM asset_fields WHERE asset_id = ? ORDER BY position';
+const ROWS = 'SELECT field_id, heading, label, value, "full", href, html FROM asset_fields WHERE asset_id = ? ORDER BY position';
 async function asset(db: DB, layouts: DocLayouts, r: AssetRow, kind: DocKind, templateId?: string): Promise<LocalDoc | null> {
   const l = layouts.for(r.layout_id, kind, templateId); if (!l) return null;
   const plain = new Set(l.plain.map((k) => l.fields[k])), rows = new Map((await all<FieldRow>(db, ROWS, r.id)).map((x) => [x.field_id, plain.has(x.field_id ?? '') ? x.value : x.html ?? x.value])), types = new Map((await layoutFields(db, r.layout_id)).fields.map((f) => [f.id, f.type]));

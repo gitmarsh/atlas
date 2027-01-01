@@ -16,7 +16,7 @@ export const rangeOf = (cidr: string) => { const i = parseCidr(cidr)!; return { 
 
 /** The addresses that assets of this client name in their fields, like "192.168.1.5" or "https://10.0.0.1:443". */
 async function namedByAssets(db: DB, companyId: string): Promise<number[]> {
-  const values = await all<{ value: string }>(db, "SELECT f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.value GLOB '*[0-9].[0-9]*.[0-9]*.[0-9]*' AND f.value NOT LIKE 'v1:%'", companyId);
+  const values = await all<{ value: string }>(db, "SELECT f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.value ~ '[0-9][.][0-9].*[.][0-9].*[.][0-9]' AND f.value NOT ILIKE 'v1:%'", companyId);
   return values.flatMap((v) => v.value.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]|\/\d)/g) ?? []).map((a) => ipNumber(a)).filter((n): n is number => n !== null);
 }
 

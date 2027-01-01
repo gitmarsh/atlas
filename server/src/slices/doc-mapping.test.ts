@@ -65,7 +65,7 @@ const before = async () => {
   await map((await mapping()).templates.map((x: Rec) => ({ id: x.id, to: 'own', device: false, fields: {}, secret: [] }))); await sync();
   await t.db.prepare('DELETE FROM doc_mappings').run(); await t.db.prepare("UPDATE doc_layouts SET chosen = ''").run();
   await t.db.prepare("UPDATE asset_layouts SET category = 'NinjaOne' WHERE id IN (SELECT layout_id FROM doc_layouts)").run();
-  await t.db.prepare("UPDATE asset_layouts SET name = name || ' (NinjaOne)' WHERE id IN (SELECT layout_id FROM doc_layouts WHERE template_id = '1') AND name NOT LIKE '%NinjaOne%'").run();
+  await t.db.prepare("UPDATE asset_layouts SET name = name || ' (NinjaOne)' WHERE id IN (SELECT layout_id FROM doc_layouts WHERE template_id = '1') AND name NOT ILIKE '%NinjaOne%'").run();
   await t.db.prepare("UPDATE asset_layouts SET name = 'Wireless (NinjaOne)' WHERE id IN (SELECT layout_id FROM doc_layouts WHERE template_id = '2')").run();
 };
 

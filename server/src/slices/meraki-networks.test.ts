@@ -63,7 +63,7 @@ it('takes the single LAN of a site without VLANs, and nothing from one in passth
 
 it('lists the gateway, the devices and the reserved addresses, with their assets', async () => {
   const pc = (await call('POST', '/api/companies/exampleco/assets', { layoutId: 'computer-assets', name: 'PRN', fields: [] })).id;
-  await t.db.prepare("INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES ('m1', ?, 99, 'MAC address', '00-11-22-33-44-55', 0)").run(pc);
+  await t.db.prepare(`INSERT INTO asset_fields (id, asset_id, position, label, value, "full") VALUES ('m1', ?, 99, 'MAC address', '00-11-22-33-44-55', 0)`).run(pc);
   await start();
   const rows = async () => { const w = await db(), a = (x: string) => (w.assets as Rec[]).find((y) => y.id === x)?.name; return ((await net('10.0.10.0/24')).addresses as Rec[]).map((x) => [x.address, x.name, x.status, a(x.asset)]); };
   expect(await rows()).toEqual([['10.0.10.1', 'Gateway', 'Active', 'FW-HQ'], ['10.0.10.2', 'SW-1', 'Active', 'SW-1'], ['10.0.10.50', 'Printer', 'Reserved', 'PRN']]);

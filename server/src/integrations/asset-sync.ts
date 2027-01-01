@@ -131,7 +131,7 @@ async function claims(db: DB, integrationId: string, assetId: string): Promise<S
 
 /** Writes the facts into the asset's fields; returns the labels whose change is worth an "updated" stamp. */
 async function fill(db: DB, layouts: LayoutBook, asset: AssetRow, facts: Device['facts'], synced: Record<string, string>, isNew: boolean, others: Set<string>[]): Promise<Set<string>> {
-  const rows = await all<FieldRow>(db, 'SELECT heading, label, value, full, href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
+  const rows = await all<FieldRow>(db, 'SELECT heading, label, value, "full", href, html, field_id, expiry_date FROM asset_fields WHERE asset_id = ? ORDER BY position', asset.id);
   const current = new Map(rows.filter((r) => r.label !== null).map((r) => [key(r.label!), r.value]));
   const writes = new Map<string, string>(), stamped = new Set<string>();
   for (const { spec, value: raw, known } of facts) {
@@ -170,7 +170,7 @@ async function rewrite(db: DB, asset: AssetRow, fields: LayoutField[], rows: Fie
   });
   out.push(...left.values());
   await run(db, 'DELETE FROM asset_fields WHERE asset_id = ?', asset.id);
-  const ins = db.prepare('INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const ins = db.prepare('INSERT INTO asset_fields (id, asset_id, position, heading, label, value, "full", href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   await eachSeq(out, async (r, i) => await ins.run(newId('af'), asset.id, i, r.heading, r.label, r.value, r.full, r.href, r.html, r.field_id, r.expiry_date));
 }
 
@@ -182,7 +182,7 @@ class LayoutBook {
   async ensure(spec: LayoutSpec): Promise<string> {
     if (!await one(this.db, 'SELECT id FROM asset_layouts WHERE id = ?', spec.id)) {
       const now = nowIso(), position = (await one<{ p: number }>(this.db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
-      await run(this.db, "INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)", spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), LAYOUT_GROUPS[spec.id] ?? '', now, now);
+      await run(this.db, `INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`, spec.id, spec.name, spec.icon, spec.desc, position, JSON.stringify(spec.listColumns), LAYOUT_GROUPS[spec.id] ?? '', now, now);
     }
     return spec.id;
   }
@@ -227,7 +227,7 @@ class TwinFinder {
     if (!pool) {
       const owned = new Set((await all<{ id: string }>(this.db, 'SELECT asset_id AS id FROM asset_links WHERE asset_id IS NOT NULL')).map((r) => r.id));
       pool = await mapSeq((await all<AssetRow>(this.db, 'SELECT id, company_id, layout_id, name FROM assets WHERE company_id = ? AND id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL AND integration_id = ?)', client, this.integrationId)), async (asset) => ({
-        asset, owned: owned.has(asset.id), serials: new Set((await all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) LIKE '%serial%' OR LOWER(label) LIKE '%service tag%')", asset.id)).map((r) => key(r.value))),
+        asset, owned: owned.has(asset.id), serials: new Set((await all<{ value: string }>(this.db, "SELECT value FROM asset_fields WHERE asset_id = ? AND value <> '' AND (LOWER(label) ILIKE '%serial%' OR LOWER(label) ILIKE '%service tag%')", asset.id)).map((r) => key(r.value))),
       }));
       this.cache.set(client, pool);
     }

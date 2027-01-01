@@ -175,7 +175,7 @@ const articles: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx)
 
   /* ---------- earlier versions ---------- */
 
-  app.get('/api/articles/:id/versions', async (req) => ({ items: (await all<VersionRow>(db, 'SELECT id, name, saved_at, saved_by FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, rowid DESC', (await load(db, params(req).id)).id)).map((v) => ({ id: v.id, name: v.name, at: v.saved_at, by: v.saved_by })) }));
+  app.get('/api/articles/:id/versions', async (req) => ({ items: (await all<VersionRow>(db, 'SELECT id, name, saved_at, saved_by FROM article_versions WHERE article_id = ? ORDER BY saved_at DESC, seq DESC', (await load(db, params(req).id)).id)).map((v) => ({ id: v.id, name: v.name, at: v.saved_at, by: v.saved_by })) }));
   app.get('/api/articles/:id/versions/:vid', async (req) => {
     const v = await one<VersionRow>(db, 'SELECT * FROM article_versions WHERE id = ? AND article_id = ?', (req.params as { vid: string }).vid, (await load(db, params(req).id)).id);
     if (!v) throw ApiError.notFound('Version');

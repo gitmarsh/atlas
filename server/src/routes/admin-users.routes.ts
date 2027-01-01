@@ -76,7 +76,7 @@ const users: RoutePlugin = (app, ctx) => {
     });
     if (body.password) return await userOut(db, await getUser(db, id));
     const invitation = await invite(db, id, req.user!.name);
-    void flushMail(db);
+    void flushMail(db).catch((e: Error) => console.error('Mail:', e.message));
     return { ...await userOut(db, await getUser(db, id)), invitation };
   });
 

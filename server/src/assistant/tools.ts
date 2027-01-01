@@ -56,7 +56,7 @@ export class Lookup {
   private async clientName(id: string | null): Promise<string> { return id ? (await one<{ name: string }>(this.db, 'SELECT name FROM companies WHERE id = ?', id))?.name ?? '' : ''; }
   private async clientId(text: unknown): Promise<string | null> {
     if (typeof text !== 'string' || !text.trim()) return null;
-    const t = text.trim().toLowerCase(), list = (await all<{ id: string; name: string; nickname: string }>(this.db, 'SELECT id, name, nickname FROM companies')).filter((c) => !this.user.scope || c.id === this.user.scope);
+    const t = text.trim().toLowerCase(), list = (await all<{ id: string; name: string; nickname: string }>(this.db, 'SELECT id, name, nickname FROM companies ORDER BY name COLLATE NOCASE')).filter((c) => !this.user.scope || c.id === this.user.scope);
     const hit = list.find((c) => c.id === text || c.name.toLowerCase() === t || c.nickname.toLowerCase() === t) ?? list.find((c) => c.name.toLowerCase().includes(t));
     if (!hit) throw new Error(`There is no client “${text}”`);
     return hit.id;

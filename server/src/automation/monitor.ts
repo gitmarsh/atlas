@@ -185,14 +185,14 @@ async function askRegistry(db: DB, id: string, probes: Probes): Promise<void> {
 }
 /** Asks the registry about sites that were checked before, one after the other. Returns how many. */
 export async function checkDueDomains(db: DB, probes: Probes = realProbes, now = Date.now()): Promise<number> {
-  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND details_at IS NOT NULL AND (domain_at IS NULL OR domain_at < ?) ORDER BY domain_at, created_at LIMIT 20', new Date(now - DOMAIN_HOURS * 3600e3).toISOString());
+  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND details_at IS NOT NULL AND (domain_at IS NULL OR domain_at < ?) ORDER BY domain_at NULLS FIRST, created_at LIMIT 20', new Date(now - DOMAIN_HOURS * 3600e3).toISOString());
   for (const s of due) await askRegistry(db, s.id, probes);
   return due.length;
 }
 
 /** Checks the sites whose turn has come, a few at a time. */
 export async function checkDueSites(db: DB, probes: Probes = realProbes, now = Date.now()): Promise<number> {
-  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
+  const due = await all<{ id: string }>(db, 'SELECT id FROM websites WHERE monitor = 1 AND archived_at IS NULL AND (monitored_at IS NULL OR monitored_at < ?) ORDER BY monitored_at NULLS FIRST LIMIT 100', new Date(now - EVERY_MIN * 60_000 + 5_000).toISOString());
   for (let i = 0; i < due.length; i += AT_ONCE) await Promise.all(due.slice(i, i + AT_ONCE).map((s) => checkSite(db, s.id, probes).catch((e) => console.error('Monitoring:', (e as Error).message))));
   if (due.length) await run(db, 'DELETE FROM website_checks WHERE at < ?', new Date(now - KEEP_DAYS * 86400e3).toISOString());
   return due.length;

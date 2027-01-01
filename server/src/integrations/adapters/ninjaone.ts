@@ -90,7 +90,7 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   })) as unknown as NinjaDevice[]).filter(isAsset);
   const read = await optional<NinjaLocation[] | null>('locations', async () => (await list(ctx, '/v2/locations')) as unknown as NinjaLocation[], null), locations = read ?? [];
   // What a location is called in Atlas counts, so that its devices lead to it.
-  const renamed = new Map((await all<{ id: string; name: string }>(db, 'SELECT l.external_id AS id, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND l.external_id LIKE ? AND a.archived_at IS NULL', row.id, `${PLACE_ID}%`)).map((l) => [l.id, l.name]));
+  const renamed = new Map((await all<{ id: string; name: string }>(db, 'SELECT l.external_id AS id, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND l.external_id ILIKE ? AND a.archived_at IS NULL', row.id, `${PLACE_ID}%`)).map((l) => [l.id, l.name]));
   const roles = await optional<Context['roles']>('device roles', async () => namesOf(rows(await get(ctx, '/v2/roles'))), null), policies = await optional<Context['policies']>('policies', async () => namesOf(rows(await get(ctx, '/v2/policies'))), null);
   const owners = raw.some((d) => d.assignedOwnerUid) ? await optional('device owners', async () => rows(await get(ctx, '/v2/users')), []) : [];
   const clientOf = new Map((await sources(db, row.id)).map((s) => [s.external_id, s.client_id])), mapped = orgs.map((o) => String(o.id)).filter((o) => clientOf.get(o) ?? row.company_id);
@@ -116,7 +116,7 @@ async function syncDevices(db: DB, row: IntegrationRow) {
   for (const d of devices) per.set(d.sourceId, (per.get(d.sourceId) ?? 0) + 1);
   const found = orgs.map((o) => ({ kind: 'organization' as const, id: String(o.id), name: String(o.name ?? o.id), items: per.get(String(o.id)) ?? 0 }));
   // Without a single device the sync has to stop where there were some, so the locations must not stand in for them.
-  const had = !devices.length && await one(db, 'SELECT 1 AS x FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL AND external_id NOT LIKE ?', row.id, NOT_DEVICE);
+  const had = !devices.length && await one(db, 'SELECT 1 AS x FROM asset_links WHERE integration_id = ? AND asset_id IS NOT NULL AND external_id NOT ILIKE ?', row.id, NOT_DEVICE);
   const res = await syncAssets(db, row, 'NinjaOne', found, had ? [] : [...locations.map(toPlace), ...devices], STATUS, (id) => id.startsWith(CONTACT_ID) || (!read && id.startsWith(PLACE_ID)));
   return { fetched: res.fetched, upserted: res.upserted, note: [...res.notes, ...notes].join(', ') || null };
 }
@@ -130,7 +130,7 @@ async function software(ctx: ConnectContext, filter?: string): Promise<PulledObj
   }));
 }
 async function syncSoftware(db: DB, row: IntegrationRow) {
-  const links = await all<{ id: string; source: string; company: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.company_id AS company FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE ?', row.id, NOT_DEVICE);
+  const links = await all<{ id: string; source: string; company: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.company_id AS company FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT ILIKE ?', row.id, NOT_DEVICE);
   const mine = new Map(links.map((l) => [l.id, l.company])), found: PulledObject[] = [];
   for (const f of filtersFor([...new Set(links.map((l) => l.source))])) for (const o of await software(contextFor(row), f)) found.push(o);
   const kept = found.filter((o) => mine.has(String(o.data.deviceId))).map((o) => ({ ...o, companyId: mine.get(String(o.data.deviceId))! }));

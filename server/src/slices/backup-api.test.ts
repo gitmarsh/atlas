@@ -201,7 +201,7 @@ describe('Datto', () => {
     await connect('datto-bcdr'); const ms = await record('saas:5:example.com'), google = await record('saas:5:example.com:google');
     expect(ms).toMatchObject({ 'Backup Type': 'Microsoft 365', Workloads: 'Exchange: 4 of 4 backed up', 'Subscription ID': 'Classic:Office365:1', 'Billable seats': '1 (whole customer)', 'Cloud storage used': '1 TB (whole customer)', 'Protected items': 'Whole customer, 2 domains\nSharedMailbox: 1\nUser: 1' });
     expect(google).toMatchObject({ 'Backup Type': 'Google Workspace', Workloads: 'Gmail: 4 of 4 backed up', 'Subscription ID': 'Classic:GoogleApps:1' });
-    const count = async () => (await t.db.prepare("SELECT COUNT(*) AS n FROM assets WHERE name LIKE 'SaaS Protection%'").get() as Rec).n; await sync(); expect(await count()).toBe(2);
+    const count = async () => (await t.db.prepare("SELECT COUNT(*) AS n FROM assets WHERE name ILIKE 'SaaS Protection%'").get() as Rec).n; await sync(); expect(await count()).toBe(2);
     routes['/v1/saas/domains'] = [domain('Office365')]; await sync(); expect(await record('saas:5:example.com')).toMatchObject({ 'Billable seats': '1', 'Cloud storage used': '1 TB' }); expect(await stored()).not.toContain('jo@');
   });
 

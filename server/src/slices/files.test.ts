@@ -10,7 +10,7 @@ beforeAll(async () => { t = await makeTestApp(); });
 afterAll(async () => { await t.close(); });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), DATA = `data:image/png;base64,${PNG.toString('base64')}`;
 const upload = (url: string, body: Buffer, method: 'POST' | 'PUT' = 'POST', token = t.token) => t.as(token, { method, url, payload: body, headers: { 'content-type': 'application/octet-stream' } });
-const onDisk = async () => readdirSync(await filesDir(t.db)).length;
+const onDisk = async () => readdirSync(filesDir()).length;
 const problem = (r: { json: () => any }) => { const e = r.json().error; return e.details ? Object.values(e.details)[0] : e.message; };
 
 describe('files', () => {
@@ -128,5 +128,5 @@ it('serves own logos and stylesheet to everybody, set by administrators only', a
   await upload('/api/admin/branding/css', Buffer.from('body{}'), 'PUT');
   expect((await t.anon({ url: '/api/branding/css' })).headers['content-type']).toBe('text/css; charset=utf-8');
   expect((await del(t, '/api/admin/branding/header')).json().header).toBeUndefined();
-  expect(existsSync(await filesDir(t.db))).toBe(true);
+  expect(existsSync(filesDir())).toBe(true);
 });

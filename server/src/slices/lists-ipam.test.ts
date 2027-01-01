@@ -1,6 +1,7 @@
 /* Lists and drop-down fields, secret and linked fields, labels, flags; parent networks, addresses, VLAN zones; rack details. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openDb } from '../db.js';
+import { testDb } from '../test/database.js';
 import { makeTestApp, del, get, post, put, type TestApp } from './test-helpers.js';
 
 let t: TestApp;
@@ -20,7 +21,7 @@ describe('lists and field types', () => {
   });
 
   it('upgrades layouts that were saved before the drop-downs came back', async () => {
-    const db = await openDb(':memory:');
+    const db = await openDb((await testDb('tables')).url);
     const carrier = JSON.parse((await db.prepare("SELECT fields FROM asset_layouts WHERE id = 'hyper-visor'").get() as { fields: string }).fields).find((f: { label: string }) => f.label === 'Platform');
     expect(carrier).toMatchObject({ type: 'list', listId: 'list-20' });
     await db.close();

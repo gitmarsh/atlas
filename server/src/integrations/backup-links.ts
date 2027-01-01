@@ -24,7 +24,7 @@ async function machinesOf(db: DB, client: string) {
     if (!['Devices', 'Network', undefined].includes(LAYOUT_GROUPS[a.layout_id])) continue;
     assets.add(a.id); put(ids.name, nameKey(a.name), a.id);
   }
-  for (const f of await all<{ asset_id: string; label: string; value: string }>(db, "SELECT f.asset_id, LOWER(f.label) AS label, f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND f.value <> '' AND (f.label LIKE '%serial%' OR f.label LIKE '%service tag%' OR f.label LIKE '%mac%')", client)) {
+  for (const f of await all<{ asset_id: string; label: string; value: string }>(db, "SELECT f.asset_id, LOWER(f.label) AS label, f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND f.value <> '' AND (f.label ILIKE '%serial%' OR f.label ILIKE '%service tag%' OR f.label ILIKE '%mac%')", client)) {
     if (!assets.has(f.asset_id)) continue;
     if (/serial|service tag/.test(f.label)) put(ids.serial, serialKey(f.value), f.asset_id);
     else for (const m of f.value.match(MACS) ?? []) put(ids.mac, macKey(m), f.asset_id);

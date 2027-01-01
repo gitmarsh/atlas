@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { makeTestApp, type TestApp } from './test/app.js';
 import { buildApp } from './app.js';
+import { testDb } from './test/database.js';
 
 describe('foundation', () => {
   let t: TestApp;
@@ -43,7 +44,7 @@ describe('foundation', () => {
   });
 
   it('does not seed twice', async () => {
-    const app = await buildApp({ dbPath: ':memory:', seed: true, noRoutes: false });
+    const app = await buildApp({ database: (await testDb('sample')).url, seed: true, noRoutes: false });
     const n = (await app.ctx.db.prepare('SELECT COUNT(*) n FROM users').get() as { n: number }).n;
     expect(n).toBe(1);
     await app.close();

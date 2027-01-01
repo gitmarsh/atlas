@@ -61,7 +61,7 @@ describe('companies, layouts, assets', () => {
     expect(bulk.json()).toEqual({ updated: 1 });
     expect((await t.asAdmin({ method: 'GET', url: `/api/companies/${cid}` })).json().archived).toBe(false);
 
-    const activity = await t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at, rowid").all(cid) as { action: string }[];
+    const activity = await t.db.prepare("SELECT action, title FROM activity_log WHERE record_type = 'company' AND record_id = ? ORDER BY created_at, seq").all(cid) as { action: string }[];
     expect(activity.map((a) => a.action)).toEqual(['created', 'updated', 'archived', 'restored']);
   });
 

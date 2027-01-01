@@ -348,13 +348,14 @@ describe('choosing which templates come along', () => {
 describe('many documents', () => {
   it('lets Atlas answer while they come in, and writes nothing when nothing changed', async () => {
     for (let n = 0; n < 600; n++) docs.push({ ...docs[0]!, documentId: 1000 + n, documentName: `Site ${n}` });
-    await set('in'); const seen = new Set<number>(), count = async () => (await t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
-    const look = setInterval(() => { void count().then((n) => seen.add(n)); }, 1); await sync(); clearInterval(look);
+    await set('in'); let over = false; const seen = new Set<number>(), count = async () => (await t.db.prepare('SELECT COUNT(*) AS n FROM doc_links').get() as { n: number }).n;
+    const look = (async () => { for (; !over; await new Promise((r) => setTimeout(r, 1))) seen.add(await count()); })(); await sync(); over = true; await look;
     expect(await count()).toBe(603); expect([...seen].filter((n) => n > 0 && n < 603).length).toBeGreaterThan(1);
-    const written = async () => (await t.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n, stamps = () => t.db.prepare('SELECT external_id, checked_at FROM doc_links ORDER BY 1').all();
-    const before = await stamps(), at = await written(); await tick(); expect((await sync()).upserted).toBe(0);
-    expect(await stamps()).toEqual(before); expect(await written() - at).toBeLessThan(20);
-  });
+    // `xmin` changes with every write of a row, also one that puts the same values there.
+    const rows = () => Promise.all(['doc_links', 'articles', 'assets', 'asset_fields'].map((x) => t.db.prepare(`SELECT xmin::text, * FROM ${x} ORDER BY 1, 2, 3, 4`).all()));
+    const before = await rows(); await tick(); expect((await sync()).upserted).toBe(0);
+    expect(await rows()).toEqual(before);
+  }, 30_000);
 });
 
 describe('documentation from Atlas', () => {

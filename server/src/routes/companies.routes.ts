@@ -2,14 +2,13 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
-import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { attempt, all, newId, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError, parse, refuseStale } from '../http.js';
 import { requirePasswordAccess } from '../identity/access.js';
 import { filterSeq, mapSeq } from '../lib/seq.js';
 import { logActivity, RECORD_TABLES, RECORD_TYPES, removeRecordMeta } from '../records.js';
 import type { SessionUser } from '../auth.js';
 import { keepInlineImages } from '../lib/files.js';
-import { tableExists } from '../lib/record-lookup.js';
 
 export interface CompanyRow {
   id: string;
@@ -82,7 +81,7 @@ export const companyPatch = z.object({
 export const COMPANY_COLS = 'id, company_id, name, type, id_number, address, city, state, zip, phone, fax, website, notes, archived, created_at, updated_at, created_by, nickname, parent_id, address2, country, portal_notes, logo';
 
 export async function companyJson(db: DB, row: CompanyRow) {
-  const flags = await db.prepare('SELECT id, flag_type_id AS flagTypeId, description FROM flags WHERE record_type = ? AND record_id = ? ORDER BY created_at DESC')
+  const flags = await db.prepare('SELECT id, flag_type_id AS "flagTypeId", description FROM flags WHERE record_type = ? AND record_id = ? ORDER BY created_at DESC')
     .all('company', row.id);
   return {
     id: row.id,
@@ -122,19 +121,17 @@ export async function deleteCompanyCascade(db: DB, id: string): Promise<void> {
   for (const type of RECORD_TYPES) {
     if (type === 'company') continue;
     const table = RECORD_TABLES[type];
-    if (!await tableExists(db, table)) continue;
     for (const r of await all<{ id: string }>(db, `SELECT id FROM ${JSON.stringify(table)} WHERE company_id = ?`, id)) await removeRecordMeta(db, type, r.id);
   }
   await removeRecordMeta(db, 'company', id);
 
-  const tables = await filterSeq((await all<{ name: string }>(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
-    .map((t) => t.name), async (t) => !t.startsWith('_') && t !== 'activity_log' && (await db.prepare(`PRAGMA table_info(${JSON.stringify(t)})`).all() as { name: string }[]).some((c) => c.name === 'company_id'));
+  const tables = (await all<{ name: string }>(db, "SELECT table_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'company_id' AND table_name <> 'activity_log' ORDER BY 1")).map((t) => t.name);
   const pending = new Set(tables);
   // Child rows may reference parents in other tables; repeat until every table is cleared.
   for (let pass = 0; pass < 6 && pending.size; pass++) {
     for (const t of [...pending]) {
       try {
-        await run(db, `DELETE FROM ${JSON.stringify(t)} WHERE company_id = ?`, id);
+        await attempt(db, () => run(db, `DELETE FROM ${JSON.stringify(t)} WHERE company_id = ?`, id));
         pending.delete(t);
       } catch {
         /* retried on the next pass, once its parents are gone */

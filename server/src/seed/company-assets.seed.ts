@@ -13,7 +13,7 @@ export default async function seedAssets({ db, seed, adminUserId }: SeedContext)
   }
   const now = nowIso();
   const insAsset = db.prepare('INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const insField = db.prepare('INSERT INTO asset_fields (id, asset_id, position, heading, label, value, full, href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insField = db.prepare('INSERT INTO asset_fields (id, asset_id, position, heading, label, value, "full", href, html, field_id, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
   for (const a of seed.assets) {
     const layoutId = String(a.layout);

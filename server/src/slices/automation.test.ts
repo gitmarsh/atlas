@@ -120,7 +120,7 @@ describe('invitations and forgotten passwords', () => {
   });
   it('leaves the logo of Atlas out for those who use their own', async () => {
     await mail();
-    await t.db.prepare("INSERT INTO branding (key, type, data, updated_at) VALUES ('signin', 'image/png', x'00', '2026-01-01T00:00:00.000Z')").run();
+    await t.db.prepare("INSERT INTO branding (key, type, data, updated_at) VALUES ('signin', 'image/png', '\\x00', '2026-01-01T00:00:00.000Z')").run();
     await post(t, '/api/admin/users', { name: 'Dana', email: 'dana@example.com' });
     await until(() => got.length === 1);
     expect(got[0]!.data).not.toContain('Content-ID: <logo');

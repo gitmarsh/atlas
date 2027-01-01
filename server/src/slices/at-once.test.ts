@@ -44,13 +44,14 @@ it('changes to different parts of one password are both kept', async () => {
   expect(await t.db.prepare('SELECT username, notes FROM passwords WHERE id = ?').get(p.id)).toMatchObject({ username: 'root', notes: 'in the rack' });
 });
 
-it('a transaction keeps others out until it is over, and nothing of a failed one stays', async () => {
-  const names = async () => (await all<{ name: string }>(t.db, "SELECT name FROM labels WHERE name LIKE 'T%' ORDER BY name")).map((l) => l.name), add = (n: string) => t.db.prepare('INSERT INTO labels (id, name, color, created_at) VALUES (?, ?, ?, ?)').run(n, n, '#000000', '2026-01-01');
+it('a transaction shows nothing until it is over, and nothing of a failed one stays', async () => {
+  const names = async () => (await all<{ name: string }>(t.db, "SELECT name FROM labels WHERE name ILIKE 'T%' ORDER BY name")).map((l) => l.name), add = (n: string) => t.db.prepare('INSERT INTO labels (id, name, color, created_at) VALUES (?, ?, ?, ?)').run(n, n, '#000000', '2026-01-01');
   let inside!: () => void; const begun = new Promise<void>((r) => { inside = r; });
   const failing = tx(t.db, async () => { await add('T1'); inside(); await new Promise((r) => setTimeout(r, 20)); await add('T2'); throw new Error('no'); });
   await begun;
-  const seen = names(), other = add('T3');
-  await expect(failing).rejects.toThrow('no'); await other;
-  expect([await seen, await names()]).toEqual([[], ['T3']]);
+  expect(await names()).toEqual([]); // whoever reads meanwhile is not kept waiting, and sees nothing of it
+  await add('T3');
+  await expect(failing).rejects.toThrow('no');
+  expect(await names()).toEqual(['T3']);
   await expect(tx(t.db, () => tx(t.db, () => undefined))).rejects.toThrow('inside another');
 });

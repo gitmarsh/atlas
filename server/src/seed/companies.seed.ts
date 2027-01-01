@@ -21,7 +21,7 @@ export default async function seedCompanies({ db, seed, adminUserId, demo }: See
 
   const adminName = (await db.prepare('SELECT name FROM users WHERE id = ?').get(adminUserId) as { name: string } | undefined)?.name ?? 'System';
   const insLayout = db.prepare(
-    'INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, created_at, updated_at, created_by, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   await eachSeq(seed.layouts, async (l, i) => {
     const id = String(l.id);

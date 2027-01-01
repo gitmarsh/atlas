@@ -183,7 +183,7 @@ describe('Bitwarden: what the account cannot read stays', () => {
       v.items.push({ ...login('k', 'Deploy key', 'c1'), type: 5, login: undefined, sshKey: { privateKey: 'ssh-secret', publicKey: 'ssh-ed25519 A', keyFingerprint: 'SHA256:x' } }, { ...login('k2', 'Not mapped', 'c2'), type: 5, login: undefined, sshKey: { privateKey: 'ssh-secret' } });
     });
     expect((await sync()).note).toBe('1 with custom fields that are not copied, 1 SSH key not copied');
-    const tables = await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
+    const tables = await t.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'").all() as { name: string }[];
     expect((await mapSeq(tables, async ({ name }) => JSON.stringify(await t.db.prepare(`SELECT * FROM "${name}"`).all()))).join()).not.toMatch(/field-secret|ssh-secret|Deploy key/);
   });
 

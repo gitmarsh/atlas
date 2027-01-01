@@ -10,8 +10,7 @@ import type { Collections } from './registry.js';
 import { templateJson, type TemplateRow } from '../routes/process-templates.routes.js';
 import { pwnedCheckOn } from '../slices/pwned.js';
 import { docJsonAll } from '../integrations/doc-links.js';
-import { linkJson, passwordTargets, sendingClients } from '../integrations/password-sync.js';
-import { creatorName } from '../slices/shared.js';
+import { linksJson, passwordTargets, sendingClients } from '../integrations/password-sync.js';
 import { byAddress, networkJson, type NetworkRow } from '../slices/networks.js';
 import { rackDetails, rackFigures, type RackRow } from '../routes/racks.routes.js';
 
@@ -52,7 +51,8 @@ function doneCount(tasks: Task[], done: Record<string, boolean>): number {
 
 export default async function collect(db: DB, user: SessionUser): Promise<Collections> {
   const access = await passwordAccess(db, user);
-  const creator = (id: string | null) => creatorName(db, id);
+  const names = new Map((await all<{ id: string; name: string }>(db, 'SELECT id, name FROM users')).map((u) => [u.id, u.name])), creator = (id: string | null) => names.get(id ?? '') ?? null;
+  const linked = await linksJson(db, (await all<{ id: string }>(db, 'SELECT password_id AS id FROM password_links')).map((l) => l.id));
 
   const pwned = await pwnedCheckOn(db);
   const templates = (await db.prepare('SELECT * FROM process_templates ORDER BY name COLLATE NOCASE').all() as unknown as TemplateRow[]).map(templateJson);
@@ -73,17 +73,17 @@ export default async function collect(db: DB, user: SessionUser): Promise<Collec
       ...(pwned ? { pwned: p.pwned_count } : {}),
       passwordChanged: p.password_changed_at,
       received: received.has(p.id),
-      synced: await linkJson(db, p.id),
+      synced: linked.get(p.id) ?? null,
       ...(p.atlas_only ? { atlasOnly: true } : {}),
       created: p.created_at,
       updated: p.updated_at,
-      createdBy: await creator(p.created_by),
+      createdBy: creator(p.created_by),
     };
   });
 
   const vault = await mapSeq((await db.prepare('SELECT * FROM vault WHERE user_id = ? ORDER BY name COLLATE NOCASE').all(user.id)), async (r) => {
     const v = r as unknown as VaultRow;
-    return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, folder: v.folder, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: await creator(v.created_by) };
+    return { id: v.id, name: v.name, username: v.username, url: v.url, notes: v.notes, folder: v.folder, hasPassword: v.secret !== '', created: v.created_at, updated: v.updated_at, createdBy: creator(v.created_by) };
   });
 
   const docs = await docJsonAll(db, 'article');
@@ -103,7 +103,7 @@ export default async function collect(db: DB, user: SessionUser): Promise<Collec
       synced: docs.get(a.id) ?? null,
       created: a.created_at,
       updated: a.updated_at,
-      createdBy: await creator(a.created_by),
+      createdBy: creator(a.created_by),
     };
   });
 
@@ -128,7 +128,7 @@ export default async function collect(db: DB, user: SessionUser): Promise<Collec
       complete: mine.length ? Math.round((completed / mine.length) * 100) : 0,
       created: p.created_at,
       updated: p.updated_at,
-      createdBy: await creator(p.created_by),
+      createdBy: creator(p.created_by),
     };
   });
 

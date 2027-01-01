@@ -8,7 +8,7 @@ import { recordFilter } from '../identity/access.js';
 import { mapSeq } from '../lib/seq.js';
 import { COMPANY_COLS, companyJson, type CompanyRow } from '../routes/companies.routes.js';
 import { COLS as LAYOUT_COLS, layoutJson, type LayoutRow } from '../routes/asset-layouts.routes.js';
-import { assetJson, type AssetRow } from '../routes/assets.routes.js';
+import { assetsJson, type AssetRow } from '../routes/assets.routes.js';
 
 /* Column lists of the two other record tables (the route files keep theirs private). */
 const ASSET_COLS = 'id, company_id, layout_id, name, created_at, updated_at, created_by, updated_by';
@@ -22,7 +22,7 @@ const collector = async (db: DB, user: SessionUser) => { const visible = await r
     return { ...l, cols: l.listColumns };
   }),
 
-  assets: await mapSeq((await all<AssetRow>(db, `SELECT ${ASSET_COLS} FROM assets WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE`)), (r) => assetJson(db, r)),
+  assets: await assetsJson(db, await all<AssetRow>(db, `SELECT ${ASSET_COLS} FROM assets WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE`)),
 
   expirations: (await expirations(db)).sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => ({ [e.type]: e.id, type: e.label, date: e.date })),
 
