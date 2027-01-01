@@ -27,7 +27,7 @@
       ['A changed password turned out to be wrong', 'Open the password. “Earlier passwords” below it keeps the last ten values.'],
       ['Give a login to somebody without an account', 'Open the password and choose “Share”. The link works for the time you choose, once if you want. “Request” works the other way round: somebody sends you a login.'],
       ['Send a secret that belongs to no record', 'Open the menu with your initials and choose “New secure note”: a link that shows its text once. The name you give the note is only for you.'],
-      ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + '.'],
+      ['Protect my account', 'Turn on two-factor sign-in on your ' + to('#/profile', 'profile') + ', or add a passkey there and sign in with your fingerprint, face or device PIN.'],
       'Scripts, AI and the assistant',
       ['Ask the assistant while I work', 'Press the Atlas orb at the edge of the page, or Shift and A. It stays open while you go through the pages, and a question is about the record you have open unless you click its name away. Drag the orb to where it is least in the way.'],
       ['Keep scripts for one client or for all', 'Under Global › ' + to('#/global/scripts', 'Scripts') + W(' is the library for every client. Each client has scripts of its own, and can get a copy of any in the library. Atlas keeps earlier versions. It does not run scripts.')],

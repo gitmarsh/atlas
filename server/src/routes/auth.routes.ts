@@ -1,5 +1,5 @@
-/* Slice A — sign in / out, two-factor, current user and profile, password change, public instance meta, API-key auth. */
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+/* Slice A — sign in / out, two-factor, passkeys, current user and profile, password change, public instance meta, API-key auth. */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext, RoutePlugin } from '../app.js';
 import { clearSessionCookie, createSession, deleteSession, setSessionCookie, tokenHash, userById } from '../auth.js';
@@ -15,6 +15,7 @@ import { ssoSettings } from '../identity/oidc.js';
 import { Throttle } from '../identity/throttle.js';
 import { dropTokens } from '../identity/tokens.js';
 import * as twoFactor from '../identity/two-factor.js';
+import * as passkeys from '../identity/passkeys.js';
 
 const loginSchema = z.object({ email: z.string().trim().toLowerCase().min(1, 'Enter your email').max(254), password: z.string().min(1, 'Enter your password').max(200), code: z.string().trim().max(40).optional(), remember: z.boolean().default(true) });
 const passwordSchema = z.object({
@@ -31,6 +32,20 @@ const profileSchema = z.object({
 });
 const confirmSchema = z.object({ password: z.string().min(1, 'Enter your password').max(200) });
 const codeSchema = z.object({ code: z.string().trim().min(1, 'Enter the code').max(40) });
+const text = z.string().max(20_000);
+/** What the browser answers; the passkey library checks the content. */
+const passkeyAnswer = z.object({ id: z.string().min(1).max(2000), rawId: z.string().max(2000), type: z.literal('public-key'), clientExtensionResults: z.object({}).passthrough().default({}) });
+const passkeyAddSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(60),
+  response: passkeyAnswer.extend({ response: z.object({ clientDataJSON: text, attestationObject: text, transports: z.array(z.string().max(40)).max(10).optional() }) }),
+});
+const passkeyLoginSchema = z.object({
+  response: passkeyAnswer.extend({ response: z.object({ clientDataJSON: text, authenticatorData: text, signature: text, userHandle: z.string().max(200).optional() }) }),
+  remember: z.boolean().default(true),
+  /** Somebody signs in again over unsaved work: only as the same person. */
+  email: z.string().trim().toLowerCase().max(254).optional(),
+});
+const PASSKEY_COOKIE = 'atlas_passkey';
 const avatarSchema = z.object({ image: z.string().max(400_000, 'The picture is too large') });
 
 /** What the bytes are, whatever the browser called them. SVG is left out: it can carry scripts. */
@@ -98,7 +113,7 @@ const auth: RoutePlugin = async (app: FastifyInstance, ctx: RequestContext) => {
   };
   const me = async (id: string) => {
     const u = (await one<UserRow & { password_hash: string; timezone: string; oidc_subject: string | null; avatar_type: string; updated_at: string }>(db, 'SELECT * FROM users WHERE id = ?', id))!;
-    return { ...publicUser(u), timezone: u.timezone, hasPassword: u.password_hash !== '!', sso: u.oidc_subject !== null, twoFactor: await twoFactor.twoFactorOn(db, id), recoveryLeft: await twoFactor.recoveryLeft(db, id), avatar: u.avatar_type ? `/api/users/${u.id}/avatar?v=${Date.parse(u.updated_at)}` : null };
+    return { ...publicUser(u), timezone: u.timezone, hasPassword: u.password_hash !== '!', sso: u.oidc_subject !== null, twoFactor: await twoFactor.twoFactorOn(db, id), recoveryLeft: await twoFactor.recoveryLeft(db, id), passkeys: await passkeys.passkeysOf(db, id), avatar: u.avatar_type ? `/api/users/${u.id}/avatar?v=${Date.parse(u.updated_at)}` : null };
   };
 
   /* X-API-Key: maps to the user who created the key. Installed before `ready`, read by the hook in app.ts. */
@@ -123,7 +138,7 @@ const auth: RoutePlugin = async (app: FastifyInstance, ctx: RequestContext) => {
 
   app.get('/api/meta', async () => {
     const general = await getSettings<GeneralSettings>(ctx.db, 'general') ?? { instance: 'Atlas', singular: 'Client', plural: 'Clients' };
-    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: (await ssoSettings(db)).enabled ? (await ssoSettings(db)).label : null, branding: await brandingUrls(db), forgot: await mailOn(db) && await publicUrl(db) !== '', setup: await empty() };
+    return { instance: general.instance, singular: general.singular, plural: general.plural, sso: (await ssoSettings(db)).enabled ? (await ssoSettings(db)).label : null, passkeys: await passkeys.anyPasskey(db), branding: await brandingUrls(db), forgot: await mailOn(db) && await publicUrl(db) !== '', setup: await empty() };
   });
 
   app.post('/api/auth/login', async (req, reply) => {
@@ -232,6 +247,73 @@ const auth: RoutePlugin = async (app: FastifyInstance, ctx: RequestContext) => {
     await twoFactor.turnOff(db, user.id);
     await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'turned off two-factor for', title: user.name });
     return { ok: true };
+  });
+
+  /* ---------- passkeys ---------- */
+
+  const challenges = new passkeys.Challenges();
+  /** Like two-factor: whoever signs in at a provider is managed there, and a passkey would outlive a closed account. */
+  const mayHavePasskeys = async (user: { id: string; role: string }) => {
+    const sso = await ssoSettings(db);
+    if (!(await me(user.id)).hasPassword || (sso.enabled && sso.only && user.role === 'user')) throw ApiError.badRequest('You sign in with single sign-on, which has passkeys of its own');
+  };
+  const ask = (req: FastifyRequest, reply: FastifyReply, challenge: string, userId: string | null) =>
+    reply.setCookie(PASSKEY_COOKIE, challenges.add(challenge, userId), { path: '/api/auth/passkeys', httpOnly: true, sameSite: 'strict', secure: req.protocol === 'https', maxAge: 300 });
+
+  app.post('/api/auth/passkeys/options', async (req, reply) => {
+    const { password } = parse(confirmSchema, req.body), user = req.user!;
+    await mayHavePasskeys(user);
+    const at = await passkeys.site(db, req);
+    await confirm(req, password);
+    if ((await me(user.id)).passkeys.length >= passkeys.MAX_PASSKEYS) throw ApiError.badRequest('You have many passkeys already. Remove one first');
+    const options = await passkeys.creationOptions(db, at, (await getSettings<GeneralSettings>(db, 'general'))?.instance ?? 'Atlas', user);
+    ask(req, reply, options.challenge, user.id);
+    return options;
+  });
+
+  app.post('/api/auth/passkeys', async (req, reply) => {
+    const body = parse(passkeyAddSchema, req.body), user = req.user!;
+    await mayHavePasskeys(user);
+    reply.clearCookie(PASSKEY_COOKIE, { path: '/api/auth/passkeys' });
+    const key = await passkeys.check(await passkeys.site(db, req), challenges.take(req.cookies[PASSKEY_COOKIE], user.id), body.response);
+    await tx(db, async () => {
+      await passkeys.store(db, key, user.id, body.name);
+      await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'added a passkey for', title: user.name });
+    });
+    return reply.code(201).send({ user: await me(user.id) });
+  });
+
+  /* The id is in the query: security keys may have one that is too long for a path. */
+  app.delete('/api/auth/passkeys', async (req) => tx(db, async () => {
+    const user = req.user!, { id } = parse(z.object({ id: z.string().min(1).max(2000) }), req.query);
+    if (!await run(db, 'DELETE FROM passkeys WHERE id = ? AND user_id = ?', id, user.id)) throw ApiError.notFound('Passkey');
+    await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'removed a passkey of', title: user.name });
+    return { user: await me(user.id) };
+  }));
+
+  ctx.publicPaths.add('/api/auth/passkeys/login/options');
+  app.post('/api/auth/passkeys/login/options', async (req, reply) => {
+    const options = await passkeys.requestOptions(await passkeys.site(db, req));
+    ask(req, reply, options.challenge, null);
+    return options;
+  });
+
+  ctx.publicPaths.add('/api/auth/passkeys/login');
+  app.post('/api/auth/passkeys/login', async (req, reply) => {
+    const body = parse(passkeyLoginSchema, req.body);
+    reply.clearCookie(PASSKEY_COOKIE, { path: '/api/auth/passkeys' });
+    const id = await passkeys.verify(db, await passkeys.site(db, req), challenges.take(req.cookies[PASSKEY_COOKIE], null), body.response as Parameters<typeof passkeys.verify>[3]), user = id && await userById(db, id);
+    if (!user) throw new ApiError(401, 'passkey_refused', 'Atlas does not know this passkey. Sign in with your password');
+    if (body.email && body.email !== user.email.toLowerCase()) throw new ApiError(401, 'passkey_refused', 'This passkey belongs to another account');
+    const sso = await ssoSettings(db);
+    if (sso.enabled && sso.only && user.role === 'user') throw new ApiError(403, 'sso_only', `Use ${sso.label} to sign in`);
+    const token = await tx(db, async () => {
+      await run(db, 'UPDATE users SET last_login_at = ? WHERE id = ?', nowIso(), user.id);
+      await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
+      return await createSession(db, user.id, 'passkey');
+    });
+    setSessionCookie(reply, token, req.protocol === 'https', body.remember);
+    return { user: publicUser(user) };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {

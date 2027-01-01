@@ -1,4 +1,4 @@
-/* Accounts: the sign-in steps (password, code, single sign-on, setting up two-factor), the profile page with picture
+/* Accounts: the sign-in steps (password, code, passkey, single sign-on, setting up two-factor), the profile page with picture
    and time zone, and the sign-in part of Admin > Security. Server only. */
 (function () {
   'use strict';
@@ -40,18 +40,26 @@
     if (step) { setTimeout(function () { location.hash = '#/login'; }); return v; }
     var why = /[?&]sso=(\w+)/.exec(location.hash);
     if (S.meta && S.meta.sso) v.html = v.html.replace('</form>', function () { return '</form><a class="btn btn--block auth__sso" href="/api/auth/sso/start">Sign in with ' + esc(S.meta.sso) + '</a>'; });
+    if (S.meta && S.meta.passkeys && A.passkey.supported()) v.html = v.html.replace('</form>', function () { return '</form>' + btn('Sign in with a passkey', 'passkey-signin', '', 'key', 'btn--block auth__sso'); });
     if (why && WHY[why[1]]) v.html = v.html.replace('<form', function () { return '<p class="auth__alert" role="alert">' + WHY[why[1]] + '</p><form'; });
     return v;
   };
   function welcomeToken() { return (/[?&]token=([\w-]+)/.exec(location.hash) || [])[1] || ''; }
+  function refused(e) {
+    var form = document.querySelector('.auth form'), old = form && form.querySelector('.auth__alert'); if (old) old.remove();
+    if (form) form.insertAdjacentHTML('afterbegin', '<p class="auth__alert" role="alert">' + esc(Api.words(e)) + '</p>'); else A.toast(Api.words(e), true);
+  }
+  function passkeyIn(el) {
+    var keep = document.getElementById('login-keep'); A.loginKeep = !!(keep && keep.checked); el.disabled = true;
+    A.passkey.signIn({ remember: A.loginKeep }).then(finish, refused).then(function () { el.disabled = false; });
+  }
   function signIn(code) {
     return Api.post('/api/auth/login', { email: A.loginEmail || '', password: S.password, code: code || undefined, remember: !!A.loginKeep }).then(function (r) {
       if (!r.setUpTwoFactor) return finish();
       return Api.post('/api/auth/2fa/setup', { password: S.password }).then(function (s) { S.setup = s; S.codes = null; location.hash = '#/login/setup'; });
     }).catch(function (e) {
       if (e.code === 'otp_required') { location.hash = '#/login/code'; return; }
-      var form = document.querySelector('.auth form'), old = form && form.querySelector('.auth__alert'); if (old) old.remove();
-      if (form) form.insertAdjacentHTML('afterbegin', '<p class="auth__alert" role="alert">' + esc(Api.words(e)) + '</p>'); else A.toast(Api.words(e), true);
+      refused(e);
       var again = document.getElementById('login-password'); if (again) again.select();
       var otp = document.getElementById('login-otp'); if (otp) { otp.value = ''; otp.focus(); }
     });
@@ -100,6 +108,20 @@
     });
   }
 
+  /* ================= passkeys ================= */
+  function passkeyCard(u) {
+    return '<section class="card"><h2>Passkeys</h2><p class="muted" style="margin-bottom:12px">Sign in with your fingerprint, face or device PIN instead of your password and code.</p>' +
+      u.passkeys.map(function (p) { return '<div class="line"><span><strong>' + esc(p.name) + '</strong><br><span class="muted small">Added ' + A.date(p.created) + ' · ' + (p.last ? 'last used ' + A.ago(p.last) : 'not used yet') + (p.synced ? ' · synced between your devices' : '') + '</span></span><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="passkey-del" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">' + icon('trash', 'icon--sm') + '</button></div>'; }).join('') +
+      (A.passkey.supported() ? '<p' + (u.passkeys.length ? ' style="margin-top:12px"' : '') + '>' + btn('Add a passkey', 'passkey-add', '', 'plus') + '</p>' : '<p class="note">This browser cannot add one here. Passkeys need a current browser and an address that starts with https.</p>') + '</section>';
+  }
+  function addPasskey() {
+    A.modal({ title: 'Add a passkey', submit: 'Continue', body: '<p>After your password, your browser asks where to keep the passkey.</p>' + secretField('Your password', 'password', 'current-password') + A.field('Name', 'name', A.passkey.guess(), { required: true }),
+      onSubmit: function (d) {
+        A.passkey.add(d.password, d.name).then(function (r) { S.me = r.user; if (S.meta) S.meta.passkeys = true; A.closeModal(); A.toast('Passkey added'); A.render(); }, function (e) { if (!e.ended && !A.showErrors(e)) A.toast(Api.words(e), true); });
+        return false;
+      } });
+  }
+
   /* ================= profile page ================= */
   function loadMe() { return Api.get('/api/auth/me').then(function (r) { S.me = r.user; A.db.user.timezone = r.user.timezone; if (/^#\/profile/.test(location.hash)) A.render(); }, function () {}); }
   function zones(cur) {
@@ -116,7 +138,7 @@
       '<label class="field"><span>Time zone</span><select id="me-zone">' + zones(u.timezone) + '</select></label><button type="submit" class="btn btn--primary">' + icon('check', 'icon--sm') + 'Save</button></form></section>' +
       (u.hasPassword ? '<section class="card"><h2>Password</h2><p class="muted" style="margin-bottom:12px">Changing it signs you out everywhere else.</p>' + btn('Change password', 'me-password', '', 'key') + '</section>' +
         '<section class="card"><h2>Two-factor sign-in</h2>' + (u.twoFactor ? '<p><span class="pill pill--ok">On</span> ' + u.recoveryLeft + ' recovery code' + (u.recoveryLeft === 1 ? '' : 's') + ' left</p><p class="btn-group" style="margin-top:12px">' + btn('New recovery codes', 'me-codes', '', 'redo') + (A.db.settings.require2fa ? '' : btn('Turn off', 'me-2fa-off', '', 'x', 'btn--danger')) + '</p>'
-          : '<p class="muted" style="margin-bottom:12px">A code from your phone, on top of your password. It keeps others out even if they learn the password.</p>' + btn('Turn on', 'me-2fa-on', '', 'lock', 'btn--primary')) + '</section>'
+          : '<p class="muted" style="margin-bottom:12px">A code from your phone, on top of your password. It keeps others out even if they learn the password.</p>' + btn('Turn on', 'me-2fa-on', '', 'lock', 'btn--primary')) + '</section>' + passkeyCard(u)
         : '<section class="card"><h2>Sign-in</h2><p>You sign in with ' + esc(S.meta && S.meta.sso || 'single sign-on') + '. Password and second factor are managed there.</p></section>') + '</div>';
     return { nav: '', title: 'Profile', html: '<div class="page"><div class="titlebar"><div class="titlebar__name"><h1>Profile</h1></div></div>' + body + '</div>' };
   };
@@ -183,6 +205,11 @@
       case 'signin-done': finish(); return;
       case 'codes-file': A.download('atlas-recovery-codes.txt', S.codes.join('\n') + '\n'); return;
       case 'avatar-del': picture('', 'Picture removed'); return;
+      case 'passkey-signin': passkeyIn(el); return;
+      case 'passkey-add': addPasskey(); return;
+      case 'passkey-del':
+        var key = S.me.passkeys.filter(function (p) { return p.id === el.getAttribute('data-id'); })[0]; if (!key) return;
+        A.confirm('Remove passkey', 'Atlas will no longer accept “' + key.name + '”. Delete it on your device, too, so that it is not offered any more.', 'Remove', function () { Api.try(Api.del('/api/auth/passkeys?id=' + encodeURIComponent(key.id)), 'Passkey removed').then(function (r) { if (r) { S.me = r.user; A.render(); } }); }); return;
       case 'me-2fa-on': turnOn(); return;
       case 'me-2fa-off': withPassword('Turn off two-factor', 'Your password alone will be enough to sign in.', 'Turn off', '/api/auth/2fa/disable', function () { A.closeModal(); A.toast('Two-factor sign-in is off'); loadMe(); }); return;
       case 'me-codes': withPassword('New recovery codes', 'The old codes stop working.', 'Make new codes', '/api/auth/2fa/recovery-codes', function (r) { S.codes = r.recoveryCodes; showCodes(); loadMe(); }); return;
@@ -195,7 +222,7 @@
       case 'sso-edit': ssoForm(); return;
       case 'user-2fa':
         var u = A.find(A.db.users, el.getAttribute('data-id'));
-        A.confirm('Reset two-factor', 'Turn off two-factor for ' + u.name + '? They are signed out and can sign in with the password alone' + (A.db.settings.require2fa ? ', then have to set it up again.' : '.'), 'Reset', function () { Api.try(Api.del('/api/admin/users/' + u.id + '/2fa'), 'Two-factor reset for ' + u.name).then(refresh); }); return;
+        A.confirm('Reset two-factor and passkeys', 'Turn off two-factor and remove the passkeys of ' + u.name + '? They are signed out and can sign in with the password alone' + (A.db.settings.require2fa ? ', then have to set it up again.' : '.'), 'Reset', function () { Api.try(Api.del('/api/admin/users/' + u.id + '/2fa'), 'Two-factor and passkeys reset for ' + u.name).then(refresh); }); return;
     }
     return click0 && click0(act, el, e);
   };

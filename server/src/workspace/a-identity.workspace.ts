@@ -9,7 +9,7 @@ import { mapSeq } from '../lib/seq.js';
 import { allLists } from '../routes/admin-lists.routes.js';
 import type { Collections } from './registry.js';
 
-type UserRow = { id: string; email: string; name: string; role: string; last_login_at: string | null; totp_enabled: number; oidc_subject: string | null; password_hash: string; portal_company_id: string | null };
+type UserRow = { id: string; email: string; name: string; role: string; last_login_at: string | null; totp_enabled: number; oidc_subject: string | null; password_hash: string; portal_company_id: string | null; passkeys: number };
 type GroupRow = { id: string; name: string; type: string; all_clients: number; created_at: string };
 type KeyRow = { id: string; name: string; scope: string; ips: string; created_by: string | null; created_at: string; last_used_at: string | null; expires_at: string | null };
 
@@ -27,6 +27,7 @@ async function userOut(db: DB, u: UserRow) {
     roleId: u.role,
     last: u.last_login_at,
     twoFactor: u.totp_enabled === 1,
+    passkeys: u.passkeys,
     sso: u.oidc_subject !== null,
     invited: u.password_hash === '!' && u.oidc_subject === null,
   };
@@ -61,7 +62,7 @@ export default async (db: DB, user: SessionUser): Promise<Collections> => ({
 
 /** Accounts, groups and keys are the administrators' business. */
 const adminCollections = async (db: DB): Promise<Collections> => ({
-  users: await mapSeq((await all<UserRow>(db, 'SELECT id, email, name, role, last_login_at, totp_enabled, oidc_subject, password_hash, portal_company_id FROM users ORDER BY name')), (u) => userOut(db, u)),
+  users: await mapSeq((await all<UserRow>(db, 'SELECT id, email, name, role, last_login_at, totp_enabled, oidc_subject, password_hash, portal_company_id, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys FROM users ORDER BY name')), (u) => userOut(db, u)),
   groups: await mapSeq((await all<GroupRow>(db, 'SELECT id, name, type, all_clients, created_at FROM groups ORDER BY name')), (g) => groupOut(db, g)),
   lists: await allLists(db),
   apiKeys: await mapSeq((await all<KeyRow>(db, 'SELECT id, name, scope, ips, created_by, created_at, last_used_at, expires_at FROM api_keys ORDER BY created_at DESC')), (k) => keyOut(db, k)),
