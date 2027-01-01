@@ -300,7 +300,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .chat__sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; } .chat__try { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .chat__form { position: sticky; bottom: 0; display: flex; align-items: flex-end; gap: 8px; padding: 12px 0; background: var(--bg); } .chat__form textarea { flex: 1; min-height: 52px; padding: 12px; resize: vertical; }
 .portal { position: relative; z-index: 0; min-height: calc(100 * var(--vh)); margin-top: calc(-1 * var(--header-h)); padding: var(--header-h) 0 64px; overflow-x: clip; }
-.portal::before { content: ""; position: absolute; top: 8px; right: 0; z-index: -2; width: min(700px, 74%); aspect-ratio: 1188 / 750; background: var(--art) center / contain no-repeat; pointer-events: none; }
+.portal::before { content: ""; position: absolute; top: var(--header-h); right: 0; z-index: -2; width: min(700px, 74%); aspect-ratio: 1188 / 750; background: var(--art) center / contain no-repeat; pointer-events: none; }
 .portal__tools { gap: var(--s1); } .portal__logo { flex: none; width: 68px; height: 68px; object-fit: contain; border-radius: var(--radius); background: #fff; }
 .portal__search { max-width: 480px; margin-bottom: var(--s5); }
 .portal__part { max-width: 980px; margin-bottom: var(--s4); padding: 20px 26px 10px; } .portal__part > h2 { display: flex; align-items: center; gap: var(--s3); margin-bottom: 10px; } .portal__part > h2 .icon { width: 36px; height: 36px; } .portal .portal__over { max-width: 980px; padding-bottom: 20px; } .portal__over > * { max-width: 72ch; }
@@ -374,7 +374,8 @@ label.btn:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 2
 /* The page lies under the header, so that the picture in its corner shows through the glass. #main is the layer that holds
    what lies behind the cards: first the picture, then the glass of each card (z-index -1), then what is in the cards. */
 #app > main:not(.auth) { position: relative; z-index: 0; min-height: calc(100 * var(--vh)); margin-top: calc(-1 * var(--header-h)); padding-top: var(--header-h); overflow-x: clip; } #app > main:focus { outline: none; }
-#app > main:not(.auth)::before { content: ""; position: absolute; top: 8px; right: 0; z-index: -2; width: min(700px, 74%); aspect-ratio: 1188 / 750; background: var(--art) center / contain no-repeat; pointer-events: none; }
+/* The arch begins below the bar: behind it, the blur would smear its upper part. */
+#app > main:not(.auth)::before { content: ""; position: absolute; top: var(--header-h); right: 0; z-index: -2; width: min(700px, 74%); aspect-ratio: 1188 / 750; background: var(--art) center / contain no-repeat; pointer-events: none; }
 #app > main:has(> .page--sub)::before { width: min(540px, 70%); }
 .page { padding: 0 var(--gutter) 64px; }
 .head { max-width: 720px; padding: 62px 0 40px; } .head__name { display: flex; align-items: center; gap: var(--s4); } .head__name .icon { flex: none; width: 68px; height: 68px; } .head__name .icon:not(.icon--color) { width: 44px; height: 44px; stroke-width: 1.6; }
@@ -718,7 +719,8 @@ button.photo-tile { font: inherit; cursor: pointer; }
 .side__item .icon { flex: none; width: 21px; height: 21px; } .side__name { flex: 1; min-width: 0; overflow-wrap: anywhere; } .side__n { flex: none; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; } .side__n.wants { gap: 5px; font-weight: 600; color: var(--attention); }
 .gem { flex: none; display: inline-block; width: 8px; height: 8px; margin: 0 3px; border-radius: 1px; background: var(--attention); transform: rotate(45deg); }
 .side__body { min-width: 0; } .side__body > .page { padding-right: 56px; padding-left: 56px; } .side__body > .page--sub > nav:has(li:nth-child(2):last-child) { display: none; }
-#app > main.has-side::before { top: -130px; width: min(680px, 60%); opacity: .8; -webkit-mask-image: linear-gradient(#000 48%, transparent 72%); mask-image: linear-gradient(#000 48%, transparent 72%); }
+/* Beside a menu it is small enough to stand whole above what the page shows. */
+#app > main.has-side::before { width: min(300px, 40%); }
 /* A client's menu: its name switches to another client, a row can make a new one, and it can be hidden. */
 .side.is-hidden { grid-template-columns: minmax(0, 1fr); } .side__menu--client { z-index: 3; } .side__menu--client > header { gap: var(--s2); margin-left: 16px; } .side__menu--client > header .menu-wrap { flex: 1; min-width: 0; } .side__menu--client .menu { right: 0; min-width: 0; } .side__menu--client > header .menu { right: auto; width: 251px; } .side__hide { flex: none; min-width: 34px; min-height: 34px; width: 34px; height: 34px; padding: 0; color: var(--text-muted); }
 .side__switch { display: flex; align-items: center; gap: var(--s2); max-width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; } .side__switch:hover, .side__switch[aria-expanded="true"] { background: var(--hover); } .side__switch strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } .side__switch .icon { flex: none; color: var(--text-muted); }
@@ -727,12 +729,12 @@ button.photo-tile { font: inherit; cursor: pointer; }
 .side__quick { position: absolute; top: 50%; right: 3px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-top: -16px; border: 0; border-radius: 50%; background: none; color: var(--text-muted); opacity: 0; cursor: pointer; } .side__quick:hover { color: var(--accent-ink); } .side__row:is(:hover, :focus-within) .side__quick { opacity: 1; } .side__row:has(.side__quick):is(:hover, :focus-within) .side__n { visibility: hidden; }
 .side__foot { flex: none; display: grid; gap: var(--s1); padding: 10px 16px 16px; border-top: 1px solid var(--border); } .side__foot .menu { top: auto; bottom: calc(100% + 6px); max-height: calc(60 * var(--vh)); }
 /* What every client should have: switches, and below one that is on how many and which fields. */
-.wants { margin-bottom: var(--s4); padding: 22px 24px; } .wants > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); } .wants > header p { margin-top: 4px; }
+.card.wants { margin-bottom: var(--s4); padding: 22px 24px; } .wants > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); } .wants > header p { margin-top: 4px; }
 .wants__now { display: flex; align-items: center; gap: var(--s4); } .wants__now strong { margin-left: 4px; color: var(--text); font-size: 20px; }
 .wants__in { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px 48px; align-items: start; margin-top: 24px; } .wants__in h3 { padding-bottom: 8px; border-bottom: 1px solid var(--border); font: 600 var(--fs-sm)/1.4 var(--font); }
 .want { border-bottom: 1px solid var(--hair); } .want:last-child { border-bottom: 0; } .want .switch { border-bottom: 0; } .want__more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 0 0 10px 33px; font-size: 14px; color: var(--text-muted); } .want__more label { display: flex; align-items: center; gap: 8px; } .want__more .input { width: 72px; min-height: 34px; height: 34px; padding: 0 8px; } .want__more .linklike { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0; font-size: 14px; } .want__more [aria-expanded="true"] .icon { transform: rotate(180deg); }
 .want__fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 18px; margin: 0; padding: 0 0 12px 33px; border: 0; } .want__fields .check { min-height: 34px; font-size: 14px; overflow-wrap: anywhere; }
-@media (max-width: 1500px) { .wants__in { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media (max-width: 900px) { .wants { padding: 18px 16px; } .wants__in { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1500px) { .wants__in { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media (max-width: 900px) { .card.wants { padding: 18px 16px; } .wants__in { grid-template-columns: minmax(0, 1fr); } }
 /* Menu or cards. */
 .looks { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--seg); } .looks button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; height: 28px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 14px; cursor: pointer; } .looks button:hover { color: var(--text); } .looks button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); }
 .page > .looks { position: absolute; top: calc(var(--header-h) + 18px); right: var(--gutter); z-index: 2; } .page > .looks button { height: 32px; padding: 0 12px; }
@@ -791,7 +793,7 @@ button.photo-tile { font: inherit; cursor: pointer; }
   .header { gap: 2px; } .header__logo img { height: 36px; max-width: 92px; }
   .header__side { gap: 2px; } .header__search { position: static; margin-left: 4px; } .search-panel { left: var(--s2); right: var(--s2); }
   .search-bar { padding: 0 10px; } .search-bar .scope-btn { display: none; }
-  #app > main:not(.auth)::before { top: 0; width: 52% !important; opacity: .55; }
+  #app > main:not(.auth)::before { width: 52% !important; opacity: .55; }
   .page { padding-bottom: 48px; } h1 { font-size: 40px; } .page--sub h1 { font-size: 30px; } .page--sub { padding-top: 18px; } .page--sub > nav { max-width: none; }
   .head, .hello { padding: 32px 0 26px; } .page:not(.page--sub) > .titlebar:first-child { padding: 32px 0 8px; }
   .head__name { gap: 10px; } .head__name .icon { width: 52px; height: 52px; } .titlebar__name { gap: 12px; min-height: 0; } .titlebar .icon-tile, .titlebar .icon-tile .icon--color { width: 44px; height: 44px; }
