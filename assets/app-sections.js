@@ -135,6 +135,9 @@
   /* Every page passes here on its way to the screen (A.render). */
   A.framed = function (view, p) {
     var key = p[0], s = SECTIONS[key], box = D.getElementById('side-list'), at = p[1] || ''; if (box && drawn) scrolls[drawn.key] = box.scrollTop;
+    var client = view.nav === 'c' && /id="side-list" data-side="([^"]+)"/.exec(view.html);
+    /* A client's menu is part of its pages (H.shell). What is typed and how far it is scrolled is kept here for it, too. */
+    if (client) { var moved = !drawn || drawn.hash !== location.hash; if (moved) typed = ''; drawn = { key: 'c:' + client[1], hash: location.hash, fresh: moved }; return view; }
     if (!s || view.bare || view.nav === 'c' || key === 'admin' && !A.isAdmin() || key === 'ai' && !A.remote) { drawn = null; return view; }
     if (!on(key)) { drawn = null; if (!at) view.html = view.html.replace('<div class="page">', '<div class="page">' + looks(key, true)); return view; }
     var fresh = !drawn || drawn.hash !== location.hash; if (fresh) typed = '';
@@ -152,7 +155,7 @@
   };
   /* Only the menu anew, when a number in it came later than the page. */
   A.sideAgain = function () {
-    var box = D.getElementById('side-list'), e = D.activeElement, href; if (!box || !drawn) return;
+    var box = D.getElementById('side-list'), e = D.activeElement, href; if (!box || !drawn || !SECTIONS[drawn.key]) return;
     href = box.contains(e) && e.getAttribute('href'); box.innerHTML = list(SECTIONS[drawn.key][0](drawn.at, drawn.sub)); A.sideFind(typed);
     if (href) [].forEach.call(box.querySelectorAll('a'), function (a) { if (a.getAttribute('href') === href) a.focus({ preventScroll: true }); });
   };
@@ -161,7 +164,7 @@
     if (after0) after0.apply(this, arguments);
     var box = D.getElementById('side-list'); if (!box || !drawn) return;
     if (drawn.key === 'admin') H.admin.load();
-    if (typed) A.sideFind(typed);
+    if (typed) { D.getElementById('side-q').value = typed; A.sideFind(typed); }
     box.scrollTop = scrolls[drawn.key] || 0;
     var now = drawn.fresh && box.querySelector('[aria-current]'); if (!now || !box.clientHeight) return;
     var a = now.getBoundingClientRect(), b = box.getBoundingClientRect(); if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - b.height / 3;

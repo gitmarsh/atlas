@@ -62,13 +62,14 @@
   function modeButton(dark, opt) { var say = 'Switch to ' + (dark ? 'light' : 'dark') + ' mode'; return '<button type="button" class="tool-btn' + (opt ? ' tool-btn--opt' : '') + '" data-act="theme" aria-label="' + say + '" title="' + say + '">' + icon(dark ? 'sun' : 'moon') + '</button>'; }
   V.header = function (nav) {
     var db = A.db, s = UI.search, sc = A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0] || A.SCOPES[0];
-    var navLinks = function () { return NAV.filter(function (n) { return (n[0] !== 'admin' || A.isAdmin()) && (n[0] !== 'ai' || A.remote) && !off(n[0]); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(W(n[1])) + '</a>'; }).join(''); };
+    /* The documentation stands beside the logo; what is about the tool itself and its people, beside the account. */
+    var END = ['ai', 'vault', 'admin'], navLinks = function (end) { return NAV.filter(function (n) { return (end === undefined || END.indexOf(n[0]) >= 0 === end) && (n[0] !== 'admin' || A.isAdmin()) && (n[0] !== 'ai' || A.remote) && !off(n[0]); }).map(function (n) { return '<a href="' + n[2] + '"' + (nav === n[0] ? ' aria-current="page"' : '') + '>' + esc(W(n[1])) + '</a>'; }).join(''); };
     var dark = A.dark(), notes = A.remote && db.settings.sharing !== false;
     var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? '<a class="menu__item" href="' + expHref(e) + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type) + ' · ' + A.daysHtml(e.date) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
       '<button type="button" class="skip" data-act="skip">Skip to the content</button><button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
       '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + brand('header', 127, 54) + '</a>' +
-      '<nav class="header__nav" aria-label="Sections">' + navLinks() + '</nav>' +
+      '<nav class="header__nav" aria-label="Documentation">' + navLinks(false) + '</nav>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
           A.menu('scope', icon(s.scope ? sc[2] : 'search') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(W(sc[1])) + '"',
@@ -77,6 +78,7 @@
         '</div>' +
         '<div class="search-panel" id="hpanel" hidden></div>' +
       '</div>' +
+      '<nav class="header__nav header__nav--end" aria-label="Tools">' + navLinks(true) + '</nav>' +
       '<div class="header__tools">' +
         A.menu('recents', icon('clock'), 'class="tool-btn tool-btn--opt" aria-label="Recent" title="Recent"', '<h3>Recent</h3>' + recordItems(db.recents, 'Nothing viewed yet')) +
         A.menu('favs', icon('heart'), 'class="tool-btn tool-btn--opt" aria-label="Favorites" title="Favorites"', '<h3>Favorites</h3>' + recordItems(db.favorites, 'No favorites yet')) +
@@ -138,7 +140,8 @@
   var arch = null;
   A.moveArch = function () {
     var a = document.querySelector('.header__nav a[aria-current="page"]'), old = arch; if (!a || !a.offsetWidth) { arch = null; return; }
-    var now = { key: a.getAttribute('href'), x: a.offsetLeft + 8, w: a.offsetWidth - 16, t: 0 }; arch = now;
+    var now = { key: a.getAttribute('href'), x: a.offsetLeft + 8, w: a.offsetWidth - 16, t: 0, side: a.parentNode.className }; arch = now;
+    if (old && old.side !== now.side) old = null; /* not across the search from one end of the bar to the other */
     if (!a.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     /* Drawn anew on the way: it goes on from where it is. */
     if (old && old.key === now.key) { if (!old.from || performance.now() - old.t > SWING) return; now.from = old.from; now.t = old.t; }
@@ -224,22 +227,19 @@
     if (html.substr(at, 21) === '<div class="titlebar"') { div.lastIndex = at; while ((m = div.exec(html))) { depth += m[1] ? -1 : 1; if (!depth) { at = html.indexOf('>', m.index) + 1; break; } } }
     return html.substr(at, 21) === '<p class="page-desc">' ? html.indexOf('</p>', at) + 4 : at;
   }
-  /* The head goes across the page; below it stand the menu of the client, if there is one, and the content. */
-  function shell(sidebar, main) {
-    var hid = A.db.prefs.sidebarHidden, at = headOf(main);
-    return '<main><div class="page page--sub">' + main.slice(0, at) + '<div class="shell' + (!sidebar ? ' shell--wide' : hid ? ' is-collapsed' : '') + (UI.sideOpen ? ' is-open' : '') + '">' +
-      (sidebar ? '<button type="button" class="side-open" data-act="side-open" aria-expanded="' + !!UI.sideOpen + '">' + icon('menu', 'icon--sm') + W('<span>Client menu</span>') + icon('chev', 'icon--sm') + '</button>' + sidebar : '') + '<div class="shell__body" tabindex="-1">' + main.slice(at) + '</div></div></div></main>' +
-      (sidebar ? '<button type="button" class="btn btn--icon pane-toggle" data-act="side-toggle" aria-label="' + (hid ? 'Show' : 'Hide') + ' sidebar" aria-expanded="' + !hid + '">' + icon(hid ? 'right' : 'left', 'icon--sm') + '</button>' : '');
-  }
-  function sideGroup(key, title, items) {
-    var open = !A.db.prefs.collapsed[key];
-    return '<button type="button" class="sidebar__group-btn" data-act="side-group" data-key="' + key + '" aria-expanded="' + open + '">' + icon('chev', 'icon--sm') + esc(title) + '</button>' +
-      (open ? '<div>' + items.join('') + '</div>' : '');
+  /* The page with its head first. The pages of a client have its menu on the left, like those of Admin, Global and AI
+     (app-sections.js), which put theirs around the page themselves. */
+  function shell(menu, main) {
+    var hid = A.db.prefs.sidebarHidden, at = headOf(main), open = !!UI.sideOpen;
+    var page = '<div class="page page--sub">' + main.slice(0, at) + '<div class="shell__body" tabindex="-1">' + main.slice(at) + '</div></div>';
+    if (!menu) return '<main>' + page + '</main>';
+    return '<main class="has-side"><div class="side' + (hid ? ' is-hidden' : '') + (open ? ' is-open' : '') + '"><button type="button" class="side-open" data-act="side-open" aria-expanded="' + open + '">' + icon('menu', 'icon--sm') + W('<span>Client menu</span>') + icon('chev', 'icon--sm') + '</button>' + menu + '<div class="side__body">' + page + '</div></div></main>' +
+      (hid ? '<button type="button" class="btn btn--icon pane-toggle" data-act="side-toggle" aria-label="Show menu" aria-expanded="false">' + icon('right', 'icon--sm') + '</button>' : '');
   }
   function sideItem(o) {
-    return '<div class="sidebar__item' + (o.current ? ' is-current' : '') + '"><a class="sidebar__link" href="' + o.href + '"' + (o.current ? ' aria-current="page"' : '') + '>' + icon(o.icon) +
-      '<span class="name">' + esc(o.name) + '</span>' + (o.locked ? '<span class="count" title="You have no access">' + icon('lock', 'icon--sm') + '<span class="sr-only">No access</span></span>' : o.count == null ? '' : count(o.count)) + '</a>' +
-      (o.quick ? '<button type="button" class="sidebar__quick" style="border:0;background:none;cursor:pointer" ' + o.quick + ' aria-label="New in ' + esc(o.name) + '">' + icon('plus', 'icon--sm') + '</button>' : '') + '</div>';
+    return '<div class="side__row"><a class="side__item" href="' + o.href + '"' + (o.current ? ' aria-current="page"' : '') + ' data-find="' + esc(o.name.toLowerCase()) + '">' + icon(o.icon) + '<span class="side__name">' + esc(o.name) + '</span>' +
+      (o.locked ? '<span class="side__n" title="You have no access">' + icon('lock', 'icon--sm') + '<span class="sr-only">No access</span></span>' : o.count == null ? '' : '<span class="side__n">' + (o.count ? o.count.toLocaleString('en-US') : 'None') + '</span>') + '</a>' +
+      (o.quick ? '<button type="button" class="side__quick" ' + o.quick + ' aria-label="New in ' + esc(o.name) + '">' + icon('plus', 'icon--sm') + '</button>' : '') + '</div>';
   }
   /* The kinds of asset by group, so that thirty of them are not one long list. */
   A.layoutGroups = function () {
@@ -247,7 +247,6 @@
     A.db.layouts.forEach(function (l) { var k = l.category || 'Other assets'; (by[k] = by[k] || []).push(l); });
     return Object.keys(by).sort(function (a, b) { var x = order.indexOf(a), y = order.indexOf(b); return (a === 'Other assets') - (b === 'Other assets') || (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b); }).map(function (k) { return [k, by[k]]; });
   };
-  function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
   /* A menu with a field that narrows it down (app-main.js does the narrowing). */
   function filterBox(label) { return '<label class="menu__filter">' + icon('search', 'icon--sm') + '<span class="sr-only">' + esc(label) + '</span><input type="search" data-act="menu-filter" placeholder="' + esc(label) + '" autocomplete="off"></label>'; }
   function clientSidebar(c, cur) {
@@ -271,16 +270,18 @@
     var item = function (o) { o.current = o.key === cur; return sideItem(o); };
     var groups = A.layoutGroups().map(function (gr) {
       var list = gr[1].filter(function (l) { var on = all || used[l.id] || cur === 'l:' + l.id; if (!on) hidden++; return on; });
-      return list.length ? sideGroup('c-' + slug(gr[0]), gr[0], list.map(function (l) { return item({ key: 'l:' + l.id, name: l.name, icon: l.icon, href: base + '/l/' + l.id, count: used[l.id] || 0, quick: 'data-act="new-asset" data-company="' + cid + '" data-layout="' + l.id + '"' }); })) : '';
+      return list.length ? '<section><h3>' + esc(gr[0]) + '</h3>' + list.map(function (l) { return item({ key: 'l:' + l.id, name: l.name, icon: l.icon, href: base + '/l/' + l.id, count: used[l.id] || 0, quick: 'data-act="new-asset" data-company="' + cid + '" data-layout="' + l.id + '"' }); }).join('') + '</section>' : '';
     }).join('');
     var pick = filterBox('Find a kind of asset') + A.layoutGroups().map(function (gr) { return '<div class="menu__part"><h3>' + esc(gr[0]) + '</h3>' + gr[1].map(function (l) { return '<button type="button" class="menu__item" data-act="new-asset" data-company="' + cid + '" data-layout="' + l.id + '">' + icon(l.icon, 'icon--sm') + '<span class="grow">' + esc(l.name) + '</span></button>'; }).join('') + '</div>'; }).join('');
     var others = db.companies.filter(function (x) { return !x.archived && x.id !== cid; }), late = []; db.recents.forEach(function (x) { var i = A.info(x.type, x.id), y = i && A.company(x.type === 'company' ? x.id : i.rec.company); if (y && others.indexOf(y) >= 0 && late.indexOf(y) < 0 && late.length < 5) late.push(y); });
     var one = function (x) { return '<a class="menu__item" href="#/c/' + x.id + '">' + logo(x, 'logo-tile--sm') + '<span class="grow">' + esc(x.name) + '</span></a>'; };
-    return '<aside class="sidebar" aria-label="Client navigation">' +
-      A.menu('switch', '<span>' + esc(c.name) + '</span>' + icon('chev', 'icon--sm'), W('class="sidebar__switch" aria-label="Switch client, current: ') + esc(c.name) + '"',
+    return '<nav class="side__menu side__menu--client no-print" aria-label="' + esc(c.name) + '"><header>' +
+      A.menu('switch', '<strong>' + esc(c.name) + '</strong>' + icon('chev', 'icon--sm'), W('class="side__switch" aria-label="Switch client, current: ') + esc(c.name) + '"',
         filterBox(W('Find a client')) + (late.length && others.length > 8 ? '<div class="menu__part"><h3>Recent</h3>' + late.map(one).join('') + '</div>' : '') + '<div class="menu__part"><h3>' + W('All clients') + '</h3>' + others.map(one).join('') + '</div>', true) +
-      '<nav>' + core.map(item).join('') + groups + '</nav>' +
-      '<div class="sidebar__foot">' + (hidden || all ? '<button type="button" class="linklike" data-act="show-empty" aria-pressed="' + all + '">' + (all ? 'Hide empty sections' : 'Show ' + hidden + ' empty section' + (hidden === 1 ? '' : 's')) + '</button>' : '') + A.menu('kinds', icon('plus', 'icon--sm') + 'Add an asset', 'class="btn btn--block"', pick, true) + '</div></aside>';
+      '<button type="button" class="btn btn--ghost btn--icon side__hide" data-act="side-toggle" aria-label="Hide menu" title="Hide menu" aria-expanded="true">' + icon('panel', 'icon--sm') + '</button></header>' +
+      '<label class="side__find">' + icon('search', 'icon--sm') + '<input type="search" id="side-q" data-act="side-find" autocomplete="off" aria-label="Find a section" placeholder="Find a section"><span class="kbd" aria-hidden="true">/</span></label>' +
+      '<div class="side__list" id="side-list" data-side="' + esc(cid) + '"><section>' + core.map(item).join('') + '</section>' + groups + '<p class="muted side__none" hidden>No section matches that.</p></div>' +
+      '<div class="side__foot">' + (hidden || all ? '<button type="button" class="linklike" data-act="show-empty" aria-pressed="' + all + '">' + (all ? 'Hide empty sections' : 'Show ' + hidden + ' empty section' + (hidden === 1 ? '' : 's')) + '</button>' : '') + A.menu('kinds', icon('plus', 'icon--sm') + 'Add an asset', 'class="btn btn--block"', pick, true) + '</div></nav>';
   }
   var GLOBAL_CORE = [['passwords', 'Passwords', 'c:passwords', 'View all passwords across all clients'], ['networks', 'Networks', 'c:networks', 'View all networks across all clients'], ['racks', 'Racks', 'c:racks', 'View all racks across all clients'], ['websites', 'Websites', 'c:websites', 'View all websites across all clients'], ['scripts', 'Scripts', 'c:scripts', 'A library for every client, and the scripts each client has'], ['expirations', 'Expirations', 'c:expirations', 'View and sort all expirations across all clients']];
   var GLOBAL_TOOLS = [['warranties', 'Warranties', 'c:warranties', 'Which devices are covered, and until when'], ['flag-review', 'Flag Review', 'c:flag-review', 'Review flags across the account to improve documentation'], ['process-completion', 'Process Completion', 'c:process-completion', 'View all processes and their overall completion'], ['documentation-quality', 'Documentation Quality', 'c:documentation-quality', 'See how much is documented for each client'], ['gold-standards', 'Gold Standards', 'c:gold-standards', 'View all examples of high-quality documentation'], ['leaderboard', 'Leaderboard', 'c:leaderboard', 'Track user engagement with documentation scores']];
@@ -791,5 +792,5 @@
   };
 
   /* helpers shared with app-more.js */
-  A.h = { top: top, said: said, built: built, GLOBAL_CORE: GLOBAL_CORE, GLOBAL_TOOLS: GLOBAL_TOOLS, assetsIn: assetsIn, expOf: expOf, expHref: expHref, answer: answer, openRuns: openRuns, mark: mark, many: many, names: names, admin: { load: loadLive, todo: adminTodo, count: adminCount, ready: function () { return !A.remote || !!live.ready; }, all: function () { return !!(live.mail && live.backup); } }, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, recordTitle: recordTitle, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideGroup: sideGroup, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
+  A.h = { top: top, said: said, built: built, GLOBAL_CORE: GLOBAL_CORE, GLOBAL_TOOLS: GLOBAL_TOOLS, assetsIn: assetsIn, expOf: expOf, expHref: expHref, answer: answer, openRuns: openRuns, mark: mark, many: many, names: names, admin: { load: loadLive, todo: adminTodo, count: adminCount, ready: function () { return !A.remote || !!live.ready; }, all: function () { return !!(live.mail && live.backup); } }, finder: finder, flagCol: flagCol, labelFilter: labelFilter, link: link, crumbs: crumbs, recordTitle: recordTitle, btn: btn, demoBtn: demoBtn, local: local, serverBtn: serverBtn, editButtons: editButtons, count: count, tab: tab, tabState: tabState, notFound: notFound, shell: shell, sideItem: sideItem, clientSidebar: clientSidebar, listHead: listHead, group: group, recordButtons: recordButtons, flagBanners: flagBanners, NOT_BUILT: NOT_BUILT, articlesTable: articlesTable, byCompany: byCompany, ADMIN: ADMIN };
 })();

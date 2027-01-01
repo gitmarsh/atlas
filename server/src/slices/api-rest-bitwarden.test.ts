@@ -1,11 +1,13 @@
 /* What a Bitwarden account cannot read must stay in Atlas. The fake CLI answers in the shapes of the official one's source. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { resetSecretKey } from './crypto.js';
 import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
+
+vi.setConfig({ testTimeout: 20_000 }); // every step starts the stand-in for the Bitwarden CLI as a program of its own
 
 type Rec = Record<string, any>;
 let t: TestApp;

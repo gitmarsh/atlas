@@ -1,5 +1,5 @@
 /* Bitwarden password sync against a fake CLI (src/test/fake-bw.mjs). */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,8 @@ import { resetSecretKey } from './crypto.js';
 import { EMPTY, merge, webUrl, type Fields } from '../integrations/password-merge.js';
 import { flush, retryWaiting } from '../integrations/password-sync.js';
 import { runDue, startScheduler } from '../integrations/sync.js';
+
+vi.setConfig({ testTimeout: 20_000 }); // every step starts the stand-in for the Bitwarden CLI as a program of its own
 
 interface Item { id: string; [k: string]: unknown }
 const login = (id: string, name: string, collection: string | null, o: Record<string, unknown> = {}, l: Record<string, unknown> = {}): Item =>

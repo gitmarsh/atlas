@@ -799,6 +799,10 @@ section's start page becomes an overview: what needs somebody, a card beside it,
 section (`prefs.looks`); then the page stays as its own file drew it. The lists come from `adminTodo` (`app-views.js`), `globalTodo` (here) and
 `A.aiSection` (`app-ai.js`). A setting that changes something in the list calls `A.adminAgain`, and `A.sideAgain` draws only the menu anew.
 
+The pages of a client have the same menu (`clientSidebar` and `shell` in `app-views.js`, the same `side__` styles). There the name switches to another
+client, rows can make a new record, and the menu can be hidden. Typing and scrolling are handled by `app-sections.js` for all of them.
+Many things that are each on or off, in groups: use `.switches` (Admin > Client Portal).
+
 ## The start of Admin
 
 `adminStart` in `assets/app-views.js` is the page of cards. What needs somebody leads (`adminTodo`): failed connections, backups that are off or failed, email that is off
