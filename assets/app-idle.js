@@ -27,16 +27,19 @@
     if (!keep) { A.closeModal(); A.setSignedIn(false, true); forget(); A.render(); A.toast(why, true); return; }
     forget(); document.getElementById('app').innerHTML = '';
     var d = document.createElement('dialog'); d.id = 'again'; d.className = 'again';
-    d.innerHTML = '<form class="card"><h2>Sign in again</h2><p class="muted">' + A.esc(why.replace(/\.?$/, '.')) + ' What you entered is kept.</p><p class="form-alert" role="alert" hidden></p><label class="field"><span>Email</span><input type="email" value="' + A.esc(email) + '" readonly autocomplete="username"></label><label class="field"><span>Password</span><input type="password" name="p" autocomplete="current-password" required autofocus></label><label class="field" hidden><span>Code from your authenticator app</span><input type="text" name="c" inputmode="numeric" autocomplete="one-time-code"></label><div class="btn-group"><button type="submit" class="btn btn--primary">Sign In</button><button type="button" class="btn">Discard and leave</button></div></form>';
+    d.innerHTML = '<form class="card"><h2>Sign in again</h2><p class="muted">' + A.esc(why.replace(/\.?$/, '.')) + ' What you entered is kept.</p><p class="form-alert" role="alert" hidden></p><label class="field"><span>Email</span><input type="email" value="' + A.esc(email) + '" readonly autocomplete="username"></label><label class="field"><span>Password</span><input type="password" name="p" autocomplete="current-password" required autofocus></label><label class="field" hidden><span>Code from your authenticator app</span><input type="text" name="c" inputmode="numeric" autocomplete="one-time-code"></label><div class="btn-group"><button type="submit" class="btn btn--primary">Sign In</button>' + (A.passkey.supported() ? '<button type="button" class="btn" data-passkey>Use a passkey</button>' : '') + '<button type="button" class="btn" data-leave>Discard and leave</button></div></form>';
     document.body.appendChild(d); d.showModal();
     var f = d.querySelector('form'), say = d.querySelector('.form-alert'), code = f.elements.c.closest('.field');
     d.addEventListener('cancel', function (e) { e.preventDefault(); });
-    f.querySelector('[type=button]').addEventListener('click', function () { d.remove(); A.closeModal(); A.setSignedIn(false, true); A.render(); });
+    f.querySelector('[data-leave]').addEventListener('click', function () { d.remove(); A.closeModal(); A.setSignedIn(false, true); A.render(); });
+    function back() { return A.loadRemote().then(function () { d.remove(); A.onIdleStart(); A.render(); document.getElementById('app').inert = !!document.getElementById('modal-form'); A.toast('You are back. Nothing was lost'); }); }
+    var key = f.querySelector('[data-passkey]');
+    if (key) key.addEventListener('click', function () { say.hidden = true; A.passkey.signIn({ email: email }).then(back).catch(function (x) { say.textContent = x.message; say.hidden = false; }); });
     f.addEventListener('submit', function (e) {
       e.preventDefault(); e.stopPropagation(); say.hidden = true;
       Api.post('/api/auth/login', { email: email, password: f.elements.p.value, code: f.elements.c.value || undefined }).then(function (r) {
         if (r.setUpTwoFactor) { location.reload(); return; }
-        return A.loadRemote().then(function () { d.remove(); A.onIdleStart(); A.render(); document.getElementById('app').inert = !!document.getElementById('modal-form'); A.toast('You are back. Nothing was lost'); });
+        return back();
       }).catch(function (x) { if (x.code === 'otp_required') { code.hidden = false; f.elements.c.focus(); return; } say.textContent = x.message; say.hidden = false; });
     });
   };

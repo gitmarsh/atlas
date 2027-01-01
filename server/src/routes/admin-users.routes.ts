@@ -11,6 +11,7 @@ import { flushMail } from '../mail/mailer.js';
 import { invite } from './mail.routes.js';
 import { dropTokens } from '../identity/tokens.js';
 import { turnOff } from '../identity/two-factor.js';
+import { dropPasskeys } from '../identity/passkeys.js';
 import { assertEmailFree, emailSchema, getUser, groupClients, nameSchema, requireAdmin, resolveGroupIds, roleSchema, setGroupClients, setGroupMembers, userOut, type UserRow } from '../identity/shared.js';
 
 const userSchema = z.object({
@@ -119,10 +120,11 @@ const users: RoutePlugin = (app, ctx) => {
     return { ok: true };
   });
 
-  /** For someone who lost their phone and their recovery codes. */
+  /** For someone who lost their phone and their recovery codes. Passkeys go too: the phone may have been one. */
   app.delete('/api/admin/users/:id/2fa', async (req) => tx(db, async () => {
     const user = await getUser(db, (req.params as { id: string }).id);
     await turnOff(db, user.id);
+    await dropPasskeys(db, user.id);
     await run(db, 'DELETE FROM sessions WHERE user_id = ? AND user_id <> ?', user.id, req.user!.id);
     await logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'reset two-factor for', title: user.name });
     return { ok: true };

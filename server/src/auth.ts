@@ -29,7 +29,7 @@ export function tokenHash(token: string): string {
 }
 
 /** Creates a session for `userId` and returns the raw token (show once, store hashed). */
-export async function createSession(db: DB, userId: string, via: 'password' | 'sso' = 'password'): Promise<string> {
+export async function createSession(db: DB, userId: string, via: 'password' | 'sso' | 'passkey' = 'password'): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
   await db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, via) VALUES (?, ?, ?, ?, ?, ?)')

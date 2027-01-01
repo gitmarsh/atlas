@@ -581,6 +581,13 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Single sign-on** (`identity/oidc.ts`, `routes/sso.routes.ts`): OpenID Connect code flow with PKCE, state bound to the browser by a
   cookie, nonce, and an ID token checked against the provider's keys (RS/PS/ES only). People are matched by issuer and subject, then once
   by verified email. SSO sessions (`sessions.via`) are exempt from two-factor: the provider does that. Checked against Dex.
+- **Passkeys** (`identity/passkeys.ts`, `assets/app-passkey.js`): WebAuthn, checked by `@simplewebauthn/server`; only public keys are stored.
+  `POST /api/auth/passkeys/options` (asks for the password) and `POST /api/auth/passkeys` add one, `DELETE /api/auth/passkeys?id=` removes it,
+  `POST /api/auth/passkeys/login/options` and `/login` sign in without an email. Challenges work once, for five minutes, in the browser that
+  asked. The device has to check the person, so these sessions (`via` = `passkey`) need no code and satisfy `security.require2fa`. Accounts
+  without a password cannot have any: a passkey would outlive an account closed at the sign-in provider. An administrator's two-factor reset
+  removes them; a new password does not. They are tied to the host of `general.publicUrl`, or of the page while that is empty: **changing that
+  host makes every passkey useless**. They need https (or localhost) and a name, not an IP address.
 - **Guessing** (`identity/throttle.ts`): five failures per account and address, or thirty per account, then a wait of 1 to 15 minutes.
   In memory. Behind a proxy, set `ATLAS_TRUST_PROXY`, or everybody shares one address.
 - **Pictures** are square JPEGs made in the browser; the server accepts PNG, JPEG and WebP by their bytes, never SVG.

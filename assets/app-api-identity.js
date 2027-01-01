@@ -29,7 +29,7 @@
   function saved(r) { if (r) { A.closeModal(); return reload(); } }
 
   /* ================= Admin › Users ================= */
-  function signIn(u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : 'Password only'; }
+  function signIn(u) { return u.sso ? 'Single sign-on' : u.invited ? 'No password yet' : u.twoFactor ? 'Two-factor' : u.passkeys ? 'Password or passkey' : 'Password only'; }
   function usersPage() {
     var db = A.db, b = function (l, act, id, ic, cls, label) { return '<button type="button" class="btn btn--ghost btn--icon ' + (cls || '') + '" data-act="' + act + '" data-id="' + esc(id) + '" aria-label="' + esc(label || l) + '">' + icon(ic, 'icon--sm') + '</button>'; };
     var main = H.listHead([['Admin', '#/admin'], ['Users']], 'user', 'Users', 'Invite and manage your users', btn('Invite user', 'user-new', '', 'plus', 'btn--primary')) +
@@ -37,9 +37,9 @@
         columns: [
           { key: 'name', label: 'Name', html: function (u) { return '<span style="display:inline-flex;align-items:center;gap:8px">' + A.avatar(u.name, 'avatar--sm') + esc(u.name) + '</span>'; } },
           { key: 'email', label: 'Email' }, { key: 'groups', label: 'Groups', low: 1 }, { key: 'role', label: 'Role', get: function (u) { var c = u.portalCompany && A.company(u.portalCompany); return u.role + (c ? ' · ' + c.name : ''); } },
-          { key: 'signin', label: 'Sign-in', get: signIn, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">Password only</span>'; } },
+          { key: 'signin', label: 'Sign-in', get: signIn, html: function (u) { return u.invited ? '<span class="muted">No password yet</span>' : u.sso ? '<span class="pill pill--ok">Single sign-on</span>' : u.twoFactor ? '<span class="pill pill--ok">Two-factor</span>' : '<span class="pill">' + signIn(u) + '</span>'; } },
           { key: 'last', label: 'Last login', low: 2, html: function (u) { return u.last ? A.date(u.last, true) : '<span class="muted">Never</span>'; } },
-          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
+          { key: 'actions', label: '', sort: false, hide: false, html: function (u) { return '<span class="btn-group">' + b('', 'user-pass', u.id, 'key', '', 'Set password for ' + u.name) + (u.invited ? b('', 'user-invite', u.id, 'send', '', 'Send an invitation to ' + u.name) : '') + (u.twoFactor || u.passkeys ? b('', 'user-2fa', u.id, 'mobile', '', 'Reset two-factor and passkeys for ' + u.name) : '') + b('', 'user-edit', u.id, 'edit', '', 'Edit ' + u.name) + b('', 'user-del', u.id, 'trash', 'btn--danger', 'Delete ' + u.name) + '</span>'; } }
         ] });
     return { nav: 'admin', title: 'Users', html: H.shell('', main) };
   }
