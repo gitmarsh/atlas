@@ -8,7 +8,7 @@
     return [
       'Finding and documenting',
       ['Find something fast', 'Press <span class="kbd">/</span> and type. Atlas looks at names, fields, serial numbers, IP addresses and notes. Several words narrow it down, for example a client and a device. The arrow keys go through the results, Enter opens one.'],
-      ['Add a kind of asset that is not in the sidebar', W('The sidebar shows the kinds this client has. “Add an asset” at its end lists all of them.')],
+      ['Add a kind of asset that is not in the menu', W('The menu on the left shows the kinds this client has. “Add an asset” at its end lists all of them.')],
       ['Archive or delete?', W('Archived records disappear from lists and searches and can be restored at any time, on the client’s page under “Archived”. Deleting is for good.')],
       ['Write an article in the Knowledge Base', W('“New Article” opens an empty page to write on, with its folder and the client portal above the text. In one that is there already, click into the text. Atlas saves while you type. Start a line with - for a list, 1. for numbers, [] for boxes to tick, # for a heading or > for a quote. Paste from Word, Google Docs or a web page, and drop pictures where they belong.')],
       ['Get an earlier version of an article back', 'Open the article and choose “History”. It shows what was different and who changed it. Bringing a version back keeps the one it replaces.'],
@@ -58,7 +58,7 @@
       ['Invite somebody', 'Set up ' + to('#/admin/email', 'email') + ' first, so that Atlas can send the invitation. Then add them under ' + to('#/admin/users', 'Users') + '.', 1],
       [W('Let clients see their own documentation'), W('Give somebody an account with the role “Client portal” and choose what is shown under ') + to('#/admin/portal', 'Client Portal') + '.', 1],
       ['Back up Atlas', 'Under ' + to('#/admin/export', 'Export Data') + ', give Atlas an S3 bucket. Keep a copy of the server’s ATLAS_SECRET somewhere else: without it a backup cannot be read.', 1],
-      ['Change the fields of a kind of asset', to('#/admin/asset-layouts', 'Asset Layouts') + ' hold the fields, the icon and the group in the sidebar. A field of the type “Secret” is encrypted.', 1]
+      ['Change the fields of a kind of asset', to('#/admin/asset-layouts', 'Asset Layouts') + ' hold the fields, the icon and the group in the menu. A field of the type “Secret” is encrypted.', 1]
     ].filter(function (x) { return typeof x === 'string' || !x[2] || A.isAdmin(); });
   }
   function list() {
