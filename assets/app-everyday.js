@@ -83,6 +83,9 @@
         { key: 'client', label: W('Client'), get: function (g) { var r = rec(g.type, g.id), c = g.type === 'company' ? r : A.company(r.company); return c ? c.name : ''; } }, { key: 'note', label: 'What makes it good', clip: true }, { key: 'by', label: 'Chosen by' }] });
   }
 
+  /* One after another, so that of two quick clicks the second does not undo the first. */
+  var saving = Promise.resolve();
+
   /* ================= documentation quality ================= */
   var COUNTED = { passwords: 'Passwords', articles: 'Articles', processes: 'Processes', websites: 'Websites', networks: 'Networks', photos: 'Photos' };
   function ruleName(r) { var l = r.kind === 'layout' && A.layout(r.layoutId); return (r.kind === 'layout' ? (l ? l.name : 'Deleted layout') : COUNTED[r.kind]) + (r.min > 1 ? ' × ' + r.min : ''); }
@@ -115,23 +118,34 @@
   A.starsHtml = function (n) { return '<span class="stars" role="img" aria-label="' + n + ' of 5 stars">' + '★★★★★'.slice(0, n) + '<span>' + '★★★★★'.slice(n) + '</span></span>'; };
   function qualityPage() {
     var rules = A.db.standards.rules, rows = A.db.companies.filter(function (c) { return !c.archived; }).map(function (c) { return { c: c, q: A.quality(c) }; });
-    return (rules.length ? '<p style="margin-bottom:12px">Expected for every client: ' + rules.map(function (r) { return '<span class="pill">' + esc(ruleName(r)) + '</span>'; }).join(' ') + '</p>' : '<section class="card" style="padding:16px;margin-bottom:12px"><h2>What does good documentation contain?</h2><p class="muted">' + (A.isAdmin() ? 'Choose what every client should have, and Atlas rates each of them from one to five stars.' : 'An administrator has not chosen yet what every client should have.') + '</p></section>') +
+    return (UI.stdEdit && A.isAdmin() ? expected() : rules.length ? '<p style="margin-bottom:12px">Expected for every client: ' + rules.map(function (r) { return '<span class="pill">' + esc(ruleName(r)) + '</span>'; }).join(' ') + '</p>' : '<section class="card wants"><header><div><h2>What does good documentation contain?</h2><p class="muted">' + (A.isAdmin() ? 'Choose what every client should have, and Atlas rates each of them from one to five stars.' : 'An administrator has not chosen yet what every client should have.') + '</p></div>' + (A.isAdmin() ? btn('Choose', 'std-edit', '', 'gear', 'btn--primary') : '') + '</header></section>') +
       A.table({ id: 'g-quality', rows: rows, rowId: function (r) { return r.c.id; }, columns: [{ key: 'name', label: W('Client Name'), get: function (r) { return r.c.name; }, html: function (r) { return H.link('#/c/' + r.c.id, r.c.name); } }].concat(rules.length ? [{ key: 'stars', label: 'Rating', get: function (r) { return Math.round(r.q.score * 100); }, html: function (r) { return A.starsHtml(r.q.stars) + ' <span class="muted small">' + Math.round(r.q.score * 100) + '%</span>'; } }, { key: 'missing', label: 'Missing', clip: true, get: function (r) { return r.q.missing.join(', '); }, html: function (r) { return r.q.missing.length ? '<span title="' + esc(r.q.missing.join(', ')) + '">' + esc(r.q.missing.join(', ')) + '</span>' : '<span class="muted">Nothing</span>'; } }] : [],
         [{ key: 'assets', label: 'Assets', get: function (r) { return A.db.assets.filter(function (a) { return a.company === r.c.id; }).length; } }, { key: 'articles', label: 'Articles', get: function (r) { return A.db.articles.filter(function (a) { return a.company === r.c.id && !a.archived; }).length; } }]) });
   }
-  function standardRow(r) {
-    var l = r.kind === 'layout' ? A.layout(r.layoutId) : null, kinds = A.db.layouts.map(function (x) { return ['l:' + x.id, x.name]; }).concat(Object.keys(COUNTED).map(function (k) { return [k, COUNTED[k]]; })), cur = l ? 'l:' + l.id : r.kind;
-    return '<li class="rowed rowed--field std-row"><div class="rowed__main"><select class="input" data-part="kind" data-act="std-kind" aria-label="What">' + kinds.map(function (k) { return '<option value="' + esc(k[0]) + '"' + (k[0] === cur ? ' selected' : '') + '>' + esc(k[1]) + '</option>'; }).join('') + '</select><label class="small" style="display:flex;align-items:center;gap:6px">at least <input class="input" type="number" min="1" max="1000" style="width:76px" data-part="min" value="' + (r.min || 1) + '"></label><button type="button" class="btn btn--ghost btn--icon btn--danger" data-act="row-del" aria-label="Remove">' + icon('trash', 'icon--sm') + '</button></div>' +
-      (l && l.fields.length ? '<details' + (r.fields.length ? ' open' : '') + '><summary class="small">Fields that have to be filled in</summary><div class="boxes">' + l.fields.map(function (f) { return '<label class="check"><input type="checkbox" value="' + esc(f.id) + '"' + (r.fields.indexOf(f.id) >= 0 ? ' checked' : '') + '>' + esc(f.label) + '</label>'; }).join('') + '</div></details>' : '') + '</li>';
+  /* What is expected is chosen on the page itself, above the table: each change is saved at once, and the ratings below follow.
+     `once` remembers what a switch turned off had, for when it is turned on again. */
+  var once = {};
+  function keyOf(r) { return r.kind === 'layout' ? 'l:' + r.layoutId : r.kind; }
+  function ruleOf(key) { return A.db.standards.rules.filter(function (r) { return keyOf(r) === key; })[0]; }
+  function wantRow(key, name, pic, list, fields) {
+    var r = ruleOf(key), id = 'std-' + key.replace(':', '-'), open = (UI.stdOpen || {})[key], clients = A.db.companies.filter(function (c) { return !c.archived; }), min = r ? r.min : 1, n = r && r.fields ? r.fields.length : 0, has = {};
+    list.forEach(function (x) { if (!x.archived) has[x.company] = (has[x.company] || 0) + 1; });
+    var got = clients.filter(function (c) { return (has[c.id] || 0) >= min; }).length, data = 'data-key="' + esc(key) + '"', says = W(got + ' of ' + clients.length + ' clients');
+    return '<div class="want"><label class="switch">' + icon(pic) + '<span>' + esc(name) + '</span><small title="' + esc(says) + (min > 1 ? ' have at least ' + min : ' have it') + '">' + says + '</small><input type="checkbox" role="switch" id="' + esc(id) + '" data-act="std-on" ' + data + (r ? ' checked' : '') + '></label>' +
+      (r ? '<div class="want__more"><label>At least <input class="input" type="number" min="1" max="1000" id="' + esc(id) + '-min" data-act="std-min" ' + data + ' value="' + r.min + '"></label>' + (fields.length ? '<button type="button" class="linklike" data-act="std-fields" ' + data + ' aria-expanded="' + !!open + '">' + (n ? n + ' required field' + (n === 1 ? '' : 's') : 'Required fields') + icon('chev', 'icon--sm') + '</button>' : '') + '</div>' +
+        (open && fields.length ? '<fieldset class="want__fields"><legend class="sr-only">Fields of ' + esc(name) + ' that have to be filled in</legend>' + fields.map(function (x) { return '<label class="check"><input type="checkbox" id="' + esc(id + '-' + x.id) + '" data-act="std-field" ' + data + ' value="' + esc(x.id) + '"' + (r.fields.indexOf(x.id) >= 0 ? ' checked' : '') + '>' + esc(x.label) + '</label>'; }).join('') + '</fieldset>' : '') : '') + '</div>';
   }
-  function blankRule() { return { kind: 'layout', layoutId: (A.db.layouts[0] || {}).id, min: 1, fields: [] }; }
-  function standardsForm() {
-    var rules = A.db.standards.rules;
-    A.modal({ title: W('What every client should have'), wide: true, body: '<ol class="rowed-list" id="std-list">' + (rules.length ? rules : [blankRule()]).map(standardRow).join('') + '</ol><p style="margin-top:8px">' + btn('Add', 'std-add', '', 'plus') + '</p>',
-      onSubmit: function () {
-        var out = Array.prototype.map.call(document.querySelectorAll('.std-row'), function (li) { var k = li.querySelector('[data-part=kind]').value, m = /^l:(.*)$/.exec(k); return { kind: m ? 'layout' : k, layoutId: m ? m[1] : undefined, min: Math.max(1, parseInt(li.querySelector('[data-part=min]').value, 10) || 1), fields: Array.prototype.map.call(li.querySelectorAll('.boxes input:checked'), function (i) { return i.value; }) }; });
-        Api.try(Api.put('/api/admin/settings/standards', { rules: out }), 'Saved').then(function (r) { if (r) { A.db.standards = r; A.closeModal(); A.render(); } }); return false;
-      } });
+  function expected() {
+    var pics = { passwords: 'c:passwords', articles: 'c:knowledge-base', processes: 'c:processes', websites: 'c:websites', networks: 'c:networks', photos: 'c:photos' };
+    var groups = [['Records', Object.keys(COUNTED).map(function (k) { return wantRow(k, COUNTED[k], pics[k], A.db[k] || [], []); })]].concat(A.layoutGroups().map(function (g) { return [g[0], g[1].map(function (l) { return wantRow('l:' + l.id, l.name, l.icon, A.db.assets.filter(function (a) { return a.layout === l.id; }), l.fields); })]; }));
+    var rated = A.db.companies.filter(function (c) { return !c.archived; }).map(A.quality).filter(Boolean), sum = rated.reduce(function (n, q) { return n + q.score; }, 0), now = rated.length ? Math.round(sum / rated.length * 100) : 0;
+    return '<section class="card wants" aria-label="What is expected"><header><div><h2>' + W('What every client should have') + '</h2><p class="muted">Turn on what you expect. Changes are saved at once.</p></div><div class="wants__now">' + (rated.length ? '<span class="muted">' + W('All clients together') + ' <strong>' + now + '%</strong></span>' : '') + btn('Done', 'std-edit', '', 'check', 'btn--primary') + '</div></header><div class="wants__in">' + groups.map(function (g) { return '<section><h3>' + esc(g[0]) + '</h3>' + g[1].join('') + '</section>'; }).join('') + '</div></section>';
+  }
+  function setRule(key, change) {
+    var list = A.db.standards.rules.slice(), r = ruleOf(key), at = list.indexOf(r), m = /^l:(.*)$/.exec(key), next = change(r ? Object.assign({}, r) : once[key] || { kind: m ? 'layout' : key, layoutId: m ? m[1] : undefined, min: 1, fields: [] });
+    if (!next) { once[key] = r; list = list.filter(function (x) { return keyOf(x) !== key; }); } else if (at < 0) list.push(next); else list[at] = next;
+    A.db.standards = Object.assign({}, A.db.standards, { rules: list }); A.render();
+    saving = saving.then(function () { return Api.try(Api.put('/api/admin/settings/standards', { rules: list }), 'Saved'); }).then(function (x) { if (!x) return reload(); });
   }
 
   /* ================= leaderboard ================= */
@@ -191,8 +205,6 @@
       }).join('') + '</section>';
     }).join('') + '</div>';
   }
-  /* One after another, so that of two quick clicks the second does not undo the first. */
-  var saving = Promise.resolve();
   function showKinds(ids, on) {
     var p = A.db.portal; p.layouts = p.layouts.filter(function (x) { return ids.indexOf(x) < 0; }).concat(on ? ids : []); A.render();
     var mine = p.layouts.slice();
@@ -213,9 +225,10 @@
   var global0 = V.global;
   V.global = function (key, sub) {
     if (!A.remote) return global0(key, sub);
+    if (key !== 'documentation-quality') UI.stdEdit = false;
     var pages = { 'gold-standards': ['Gold Standards', 'c:gold-standards', 'Records that show how it should be done', goldPage], leaderboard: ['Leaderboard', 'c:leaderboard', 'Who keeps the documentation alive', leaderPage], 'documentation-quality': ['Documentation Quality', 'c:documentation-quality', W('How complete the documentation of each client is'), qualityPage] }, p = pages[key];
     if (!p) return global0(key, sub);
-    return { nav: 'global', title: p[0], html: H.shell('', H.listHead([['Global', '#/global'], [p[0]]], p[1], p[0], p[2], key === 'documentation-quality' && A.isAdmin() ? btn('What is expected', 'std-edit', '', 'gear', 'btn--primary') : '') + p[3]()) };
+    return { nav: 'global', title: p[0], html: H.shell('', H.listHead([['Global', '#/global'], [p[0]]], p[1], p[0], p[2], key === 'documentation-quality' && A.isAdmin() && !UI.stdEdit && A.db.standards.rules.length ? btn('What is expected', 'std-edit', '', 'gear') : '') + p[3]()) };
   };
   var click0 = A.extraClick;
   A.extraClick = function (act, el, e) {
@@ -227,8 +240,8 @@
       case 'rec-portal': x = !A.inPortal(d('type'), d('id')); var put = function () { Api.try(Api.put('/api/records/' + d('type') + '/' + enc(d('id')) + '/portal', { on: x }), x ? 'Shown in the portal now' : 'Hidden from the portal').then(function (r) { if (r) { A.closeModal(); reload(); } }); }; if (x && d('type') === 'password') A.confirm('Show in the client portal', W('Everybody of this client with a portal account will be able to read this password.'), 'Show it', put); else put(); return;
       case 'portal-group': x = A.layoutGroups().filter(function (g) { return g[0] === d('key'); })[0]; if (x) showKinds(x[1].map(function (l) { return l.id; }), !!d('on')); return;
       case 'rec-gold': goldToggle(d('type'), d('id')); return;
-      case 'std-edit': standardsForm(); return;
-      case 'std-add': document.getElementById('std-list').insertAdjacentHTML('beforeend', standardRow(blankRule())); return;
+      case 'std-edit': UI.stdEdit = !UI.stdEdit; A.render(); x = document.querySelector('.wants .switch input') || document.querySelector('[data-act=std-edit]'); if (x) x.focus({ preventScroll: true }); return;
+      case 'std-fields': UI.stdOpen = UI.stdOpen || {}; UI.stdOpen[d('key')] = !UI.stdOpen[d('key')]; A.render(); return;
       case 'board-days': UI.boardDays = +d('key'); A.render(); return;
       case 'tasks-who': UI.allTasks = !!d('key'); A.render(); return;
       case 'run-start': x = A.find(A.db.processes, d('id')); if (x) runForm(x); return;
@@ -239,8 +252,11 @@
   var change0 = A.extraChange;
   A.extraChange = function (act, el) {
     if (act === 'portal-layout') { showKinds([el.value], el.checked); return; }
-    if (act !== 'std-kind') return change0 && change0(act, el);
-    var m = /^l:(.*)$/.exec(el.value), li = el.closest('.std-row'); li.outerHTML = standardRow({ kind: m ? 'layout' : el.value, layoutId: m && m[1], min: +li.querySelector('[data-part=min]').value || 1, fields: [] });
+    var key = el.getAttribute('data-key');
+    if (act === 'std-on') { setRule(key, function (r) { return el.checked ? r : null; }); return; }
+    if (act === 'std-min') { setRule(key, function (r) { r.min = Math.min(1000, Math.max(1, parseInt(el.value, 10) || 1)); return r; }); return; }
+    if (act === 'std-field') { setRule(key, function (r) { r.fields = r.fields.filter(function (x) { return x !== el.value; }).concat(el.checked ? [el.value] : []); return r; }); return; }
+    return change0 && change0(act, el);
   };
   /* "#/c/x?museum" and "#/processes/x?run:y" open the right tab. */
   function openTab() { var m = /^#\/(c|processes)\/([^/?]+)\?(museum|runs|run:[\w-]+)$/.exec(location.hash); if (m) UI.tabs[(m[1] === 'c' ? 'client-' : 'proc-') + decodeURIComponent(m[2])] = m[3]; }

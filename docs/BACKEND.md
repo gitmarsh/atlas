@@ -648,7 +648,8 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
 - **Moving**: `POST /api/records/:type/:id/move {companyId}`. Links that would cross clients are cut; records a connection owns are refused.
 - **Runs** have an assignee and a due date; the assignee gets a mail. `#/tasks` lists what is open.
 - **Gold standards** (`PUT /api/records/:type/:id/gold`) are examples. **Documentation quality** is worked out in the page from
-  `settings.standards`: the average over the rules of how much of each is there, one to five stars.
+  `settings.standards`: the average over the rules of how much of each is there, one to five stars. What is expected is chosen on that page
+  itself, not in a dialog.
 - **Wording**: `App.words` replaces "client" in the interface's own texts, never in names. New interface texts with that word go through it.
 
 ## Scripts (migration 135)
