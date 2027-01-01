@@ -10,12 +10,12 @@ beforeAll(async () => { t = await makeTestApp(); });
 afterAll(async () => { await t.close(); });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), DATA = `data:image/png;base64,${PNG.toString('base64')}`;
 const upload = (url: string, body: Buffer, method: 'POST' | 'PUT' = 'POST', token = t.token) => t.as(token, { method, url, payload: body, headers: { 'content-type': 'application/octet-stream' } });
-const onDisk = () => readdirSync(filesDir(t.db)).length;
+const onDisk = async () => readdirSync(filesDir()).length;
 const problem = (r: { json: () => any }) => { const e = r.json().error; return e.details ? Object.values(e.details)[0] : e.message; };
 
 describe('files', () => {
   it('stores, serves, renames and deletes a file, and never lets it act as a page', async () => {
-    const html = Buffer.from('<script>alert(1)</script>'), before = onDisk();
+    const html = Buffer.from('<script>alert(1)</script>'), before = await onDisk();
     const f = (await upload('/api/records/company/exampleco/files?name=..%2F..%2Fevil%0A.html', html)).json();
     expect(f).toMatchObject({ name: '.. .. evil .html', mime: 'application/octet-stream', size: html.length, by: 'Marshall Hearn' });
     const got = await get(t, f.url);
@@ -25,20 +25,20 @@ describe('files', () => {
     expect((await put(t, `/api/files/${f.id}`, { name: 'notes.txt' })).json().name).toBe('notes.txt');
     expect((await get(t, '/api/workspace')).json().files.map((x: { name: string }) => x.name)).toEqual(['notes.txt']);
     await del(t, `/api/files/${f.id}`);
-    expect([onDisk(), (await get(t, f.url)).statusCode]).toEqual([before, 404]);
+    expect([await onDisk(), (await get(t, f.url)).statusCode]).toEqual([before, 404]);
     expect(problem(await upload('/api/records/company/exampleco/files', Buffer.alloc(0)))).toBeTruthy();
-    expect(onDisk()).toBe(before);
+    expect(await onDisk()).toBe(before);
   });
 
   it('shows the files of a password only to people who may see the password', async () => {
-    const pw = (await get(t, '/api/workspace')).json().passwords[0].id, user = t.addUser('files@ariat.local');
+    const pw = (await get(t, '/api/workspace')).json().passwords[0].id, user = await t.addUser('files@ariat.local');
     const f = (await upload(`/api/records/password/${pw}/files?name=key.pem`, Buffer.from('KEY'))).json();
     expect((await t.as(user, { url: f.url })).statusCode).toBe(404);
     expect((await upload(`/api/records/password/${pw}/files?name=x`, PNG, 'POST', user)).statusCode).toBe(404);
     expect((await t.as(user, { url: '/api/workspace' })).json().files).toEqual([]);
-    const before = onDisk();
+    const before = await onDisk();
     await del(t, `/api/passwords/${pw}`);
-    expect(onDisk()).toBe(before - 1); // gone with its record
+    expect(await onDisk()).toBe(before - 1); // gone with its record
   });
 
   it('sorts photos into folders and refuses anything that is no picture', async () => {
@@ -53,29 +53,29 @@ describe('files', () => {
 
 describe('formatted texts', () => {
   it('turns pasted pictures into files, which go with the article', async () => {
-    const before = onDisk();
+    const before = await onDisk();
     const a = (await post(t, '/api/companies/exampleco/articles', { name: 'Guide', html: `<h2>One</h2><img src="${DATA}" alt="x"><img src="data:image/png;base64,PHN2Zz4=">` })).json();
     const url = /src="(\/api\/files\/file_[\w]+)"/.exec(a.html)![1]!;
     expect(a.html).toBe(`<h2>One</h2><img src="${url}" alt="x"><img src="">`);
     expect((await get(t, url)).rawPayload.equals(PNG)).toBe(true);
     await put(t, `/api/articles/${a.id}`, { name: 'Guide 2' });
-    expect(onDisk()).toBe(before + 1);
+    expect(await onDisk()).toBe(before + 1);
     await put(t, `/api/articles/${a.id}`, { html: '<p>Nothing</p>' });
-    expect(onDisk()).toBe(before + 1); // the earlier version still shows it; article-versions.test.ts has the rest
+    expect(await onDisk()).toBe(before + 1); // the earlier version still shows it; article-versions.test.ts has the rest
     await del(t, `/api/articles/${a.id}`);
-    expect(onDisk()).toBe(before);
+    expect(await onDisk()).toBe(before);
   });
 
   it('keeps the pictures of both client texts and the logo apart', async () => {
     const pic = `<img src="${DATA}">`, c = async (b: Record<string, unknown>) => (await put(t, '/api/companies/exampleco', b)).json();
     const first = await c({ notes: pic, portalNotes: pic });
     await upload('/api/companies/exampleco/logo', PNG, 'PUT');
-    const n = onDisk(), again = await c({ notes: first.notes });
-    expect([onDisk(), again.portalNotes, (await get(t, again.logo)).statusCode]).toEqual([n, first.portalNotes, 200]);
+    const n = await onDisk(), again = await c({ notes: first.notes });
+    expect([await onDisk(), again.portalNotes, (await get(t, again.logo)).statusCode]).toEqual([n, first.portalNotes, 200]);
     await c({ portalNotes: '' });
-    expect(onDisk()).toBe(n - 1);
+    expect(await onDisk()).toBe(n - 1);
     await del(t, '/api/companies/exampleco/logo');
-    expect(onDisk()).toBe(n - 2);
+    expect(await onDisk()).toBe(n - 2);
   });
 
   it('stores the formatting of long asset fields next to their words', async () => {
@@ -119,7 +119,7 @@ it('keeps more about a client and rules out circles of parents', async () => {
 });
 
 it('serves own logos and stylesheet to everybody, set by administrators only', async () => {
-  const user = t.addUser('brand@ariat.local');
+  const user = await t.addUser('brand@ariat.local');
   expect((await upload('/api/admin/branding/header', PNG, 'PUT', user)).statusCode).toBe(403);
   const urls = (await upload('/api/admin/branding/header', PNG, 'PUT')).json();
   expect((await t.anon({ url: '/api/meta' })).json().branding).toEqual(urls);
@@ -128,5 +128,5 @@ it('serves own logos and stylesheet to everybody, set by administrators only', a
   await upload('/api/admin/branding/css', Buffer.from('body{}'), 'PUT');
   expect((await t.anon({ url: '/api/branding/css' })).headers['content-type']).toBe('text/css; charset=utf-8');
   expect((await del(t, '/api/admin/branding/header')).json().header).toBeUndefined();
-  expect(existsSync(filesDir(t.db))).toBe(true);
+  expect(existsSync(filesDir())).toBe(true);
 });

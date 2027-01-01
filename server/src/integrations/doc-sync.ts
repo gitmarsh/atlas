@@ -10,6 +10,7 @@
 import { all, nowIso, one, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { isImage, readFile, sniff, type FileRow } from '../lib/files.js';
+import { mapSeq } from '../lib/seq.js';
 import { logActivity } from '../records.js';
 import { leaveClient } from '../slices/moving.js';
 import { baseOf, clashOf, docsMode, dropLink, kindMode, linkOf, linksOf, restLink, templatesLeftOut, wantsSecrets, type DocKind, type DocLink, type DocRecord } from './doc-links.js';
@@ -58,26 +59,26 @@ export const refusal = (e: unknown): e is ConnectError => e instanceof ConnectEr
 
 /* ---------- links ---------- */
 
-export function saveLink(db: DB, l: DocLink): void {
-  run(db, `INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, name, revision, base, clash, problem, pictures, resting, checked_at, template_id, guest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+export async function saveLink(db: DB, l: DocLink): Promise<void> {
+  await run(db, `INSERT INTO doc_links (integration_id, kind, external_id, source_id, company_id, record_type, record_id, name, revision, base, clash, problem, pictures, resting, checked_at, template_id, guest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET source_id = excluded.source_id, company_id = excluded.company_id, resting = excluded.resting, name = excluded.name, revision = excluded.revision, base = excluded.base, clash = excluded.clash, problem = excluded.problem, pictures = excluded.pictures, checked_at = excluded.checked_at, template_id = excluded.template_id, guest = excluded.guest`,
     l.integration_id, l.kind, l.external_id, l.source_id, l.company_id, l.record_type, l.record_id, l.name, l.revision, l.base, l.clash, l.problem, l.pictures, l.resting, l.checked_at, l.template_id, l.guest);
 }
 export const newLink = (i: IntegrationRow, r: Remote, recordId: string, company: string | null): DocLink => ({ integration_id: i.id, kind: r.kind, external_id: r.id, source_id: r.source, company_id: company, record_type: recordType(r.kind), record_id: recordId, name: r.name, revision: r.revision, base: '{}', clash: '', problem: '', pictures: '{}', resting: 0, checked_at: nowIso(), template_id: r.kind === 'document' ? r.template ?? '' : '', guest: 0 });
 const wasArchived = (l: DocLink) => baseOf(l).archived?.[0] === '1';
-function markArchived(db: DB, l: DocLink, on: boolean): void {
+async function markArchived(db: DB, l: DocLink, on: boolean): Promise<void> {
   const base = baseOf(l); base.archived = on ? ['1', '1'] : ['0', '0'];
-  l.base = JSON.stringify(base); l.checked_at = nowIso(); saveLink(db, l);
+  l.base = JSON.stringify(base); l.checked_at = nowIso(); await saveLink(db, l);
 }
 
 /** The client an organization of the provider belongs to: null for the knowledge base of everybody, undefined for none. */
-export function clientsBySource(db: DB, row: IntegrationRow): (source: string) => string | null | undefined {
-  const orgs = new Map(sources(db, row.id).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
+export async function clientsBySource(db: DB, row: IntegrationRow): Promise<(source: string) => string | null | undefined> {
+  const orgs = new Map((await sources(db, row.id)).filter((s) => s.kind === 'organization').map((s) => [s.external_id, s.client_id ?? row.company_id]));
   return (source) => (source === GLOBAL ? (row.company_id ? undefined : null) : orgs.get(source) ?? undefined);
 }
 /** The organization was given to another client, and the record here is still with the old one. Until a run moved it,
     nothing may go either way: it would end up with the wrong client. */
-const strayed = (db: DB, row: IntegrationRow, r: Remote, mine: LocalDoc) => clientsBySource(db, row)(r.source) !== mine.company;
+const strayed = async (db: DB, row: IntegrationRow, r: Remote, mine: LocalDoc) => (await clientsBySource(db, row))(r.source) !== mine.company;
 const STRAYED = (name: string) => `It belongs to another client in ${name} now. The next sync moves it`;
 
 /* ---------- pictures ---------- */
@@ -108,16 +109,18 @@ function pictureMap(db: DB, theirs: string, stored: string): string {
   return JSON.stringify(map);
 }
 /** The text as the provider can show it: its own pictures by their address there, new ones inside the text. */
-function forThem(db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, html: string): string {
+async function forThem(db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, html: string): Promise<string> {
   const known = JSON.parse(l.pictures) as Record<string, string>;
-  return html.replace(IMG, (tag, src: string) => {
-    const id = FILE.exec(src)?.[1]; if (!id) return tag;
-    if (known[id]) return tag.replace(src, known[id]!);
-    const f = one<FileRow>(db, 'SELECT * FROM files WHERE id = ? AND record_type = ? AND record_id = ?', id, l.record_type, l.record_id);
-    try { return f ? tag.replace(src, `data:${f.type};base64,${readFile(db, id).toString('base64')}`) : tag; } catch { return tag; }
-  });
+  // First the files, then the text: a replacement cannot wait for the database.
+  const inside = new Map<string, string>();
+  for (const [, src] of html.matchAll(IMG)) {
+    const id = FILE.exec(src!)?.[1]; if (!id || known[id] || inside.has(id)) continue;
+    const f = await one<FileRow>(db, 'SELECT * FROM files WHERE id = ? AND record_type = ? AND record_id = ?', id, l.record_type, l.record_id);
+    try { if (f) inside.set(id, `data:${f.type};base64,${(await readFile(db, id)).toString('base64')}`); } catch { /* the file is gone: the text stays as it is */ }
+  }
+  return html.replace(IMG, (tag, src: string) => { const id = FILE.exec(src)?.[1], to = id && (known[id] ?? inside.get(id)); return to ? tag.replace(src, () => to) : tag; });
 }
-const outgoing = (db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, v: Values): Values => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.includes('/api/files/') ? forThem(db, l, x) : x]));
+const outgoing = async (db: DB, l: Pick<DocLink, 'pictures' | 'record_type' | 'record_id'>, v: Values): Promise<Values> => Object.fromEntries(await mapSeq(Object.entries(v), async ([k, x]) => [k, x.includes('/api/files/') ? await forThem(db, l, x) : x] as const));
 
 /* ---------- one document ---------- */
 
@@ -142,56 +145,56 @@ export function judge(w: Work, l: DocLink, r: Remote, mine: LocalDoc): Decision 
 
 /** Brings both versions of a linked document together. `keep` is a person's decision about what both sides changed;
     `may` hears what that is about, and throws when it is not for this person. */
-export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<{ took: boolean; sent: boolean; clash: boolean; refused: string }> {
+export async function settle(w: Work, l: DocLink, r: Remote, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void | Promise<void>): Promise<{ took: boolean; sent: boolean; clash: boolean; refused: string }> {
   const { db, p, layouts } = w, done = { took: false, sent: false, clash: false, refused: '' };
-  const start = readDoc(db, layouts, l); if (!start) return done;
+  const start = await readDoc(db, layouts, l); if (!start) return done;
   let first = judge(w, l, r, start);
   if (first.unread.length) { r = (await p.one(r.kind, r.id, r.source)) ?? r; first = judge(w, l, r, start); }
-  if (keep) may?.(first.clash);
+  if (keep) await may?.(first.clash);
   const incoming: Values = {};
   for (const k of [...first.take, ...(keep === 'theirs' ? first.clash : [])]) if (r.values[k] !== undefined) incoming[k] = r.values[k]!.includes('<img') ? await withPictures(p, r, r.values[k]!) : r.values[k]!;
 
   const kept = JSON.stringify({ ...l, checked_at: '' });
   // Somebody may have typed while the pictures came in, so what happens is decided again, on what is there now.
   let toSend: Values = {}, sentFrom: Values = {};
-  tx(db, () => {
-    const mine = readDoc(db, layouts, l); if (!mine) return;
+  await tx(db, async () => {
+    const mine = await readDoc(db, layouts, l); if (!mine) return;
     const d = judge(w, l, r, mine), base = agreed(l, mine);
-    if (keep) { may?.(d.clash); const seen = (k: string) => (keep === 'atlas' ? r.values[k] : incoming[k]) !== undefined; (keep === 'atlas' ? d.send : d.take).push(...d.clash.filter(seen)); d.clash = d.clash.filter((k) => !seen(k)); }
+    if (keep) { await may?.(d.clash); const seen = (k: string) => (keep === 'atlas' ? r.values[k] : incoming[k]) !== undefined; (keep === 'atlas' ? d.send : d.take).push(...d.clash.filter(seen)); d.clash = d.clash.filter((k) => !seen(k)); }
     const take = Object.fromEntries(d.take.filter((k) => incoming[k] !== undefined).map((k) => [k, incoming[k]!]));
     l.problem = d.unread.length && w.mode !== 'in' ? `What was changed here could not be compared with ${p.name}, so it was not sent` : '';
     const agree = [...d.agree];
     if (Object.keys(take).length) {
-      const bad = writeDoc(db, layouts, l, take, w.row.name);
+      const bad = await writeDoc(db, layouts, l, take, w.row.name);
       if (bad.size) l.problem = unfit(bad);
       // What did not fit is not agreed on: it comes again, until the field can take it.
       const took = Object.keys(take).filter((k) => !bad.has(k)); agree.push(...took); done.took = took.length > 0;
-      if (done.took) logActivity(db, { actorName: w.row.name, action: 'updated', title: take.name || mine.name, record: { type: l.record_type, id: l.record_id }, companyId: mine.company });
+      if (done.took) await logActivity(db, { actorName: w.row.name, action: 'updated', title: take.name || mine.name, record: { type: l.record_type, id: l.record_id }, companyId: mine.company });
     }
-    const now = readDoc(db, layouts, l)!;
+    const now = (await readDoc(db, layouts, l))!;
     for (const k of agree) base[k] = [hash(now.values[k]!), hash(r.values[k]!)];
     if (take.html !== undefined) l.pictures = pictureMap(db, r.values.html!, now.values.html!);
     base.archived ??= ['0', '0'];
     for (const k of d.send) sentFrom[k] = now.values[k]!;
-    toSend = outgoing(db, l, sentFrom);
+    toSend = await outgoing(db, l, sentFrom);
     done.clash = d.clash.length > 0;
     Object.assign(l, { base: JSON.stringify(base), clash: d.clash.length ? JSON.stringify(d.clash) : '', name: now.name, source_id: r.source, company_id: now.company, resting: 0, revision: r.revision });
     if (JSON.stringify({ ...l, checked_at: '' }) === kept) return;
-    l.checked_at = nowIso(); saveLink(db, l);
+    l.checked_at = nowIso(); await saveLink(db, l);
   });
   if (!Object.keys(toSend).length) return done;
   try {
     const saved = await p.change(r, toSend);
-    agree(w, l, sentFrom, saved, toSend.html); done.sent = true;
+    await agree(w, l, sentFrom, saved, toSend.html); done.sent = true;
   } catch (e) {
     if (!refusal(e)) throw e;
-    done.refused = e.message; l.problem = e.message; saveLink(db, l);
+    done.refused = e.message; l.problem = e.message; await saveLink(db, l);
   }
   return done;
 }
 const unfit = (bad: Map<string, string>) => `The value of ${[...bad.values()].map((b) => `“${b}”`).join(', ')} does not fit the type this field has in Atlas`;
 /** After a write: what was sent, and what the provider made of it, is what both sides agree on. */
-function agree(w: Work, l: DocLink, sent: Values, saved: Remote, html?: string, isNew = false): void {
+async function agree(w: Work, l: DocLink, sent: Values, saved: Remote, html?: string, isNew = false): Promise<void> {
   const base = baseOf(l); base.archived ??= ['0', '0'];
   // A password a new document could not take is not agreed on. It is sent once it can be.
   for (const [k, v] of Object.entries(sent)) if (!(isNew && isSecret(k) && saved.values[k] === undefined)) base[k] = [hash(v), hash(saved.values[k] ?? v)];
@@ -200,7 +203,7 @@ function agree(w: Work, l: DocLink, sent: Values, saved: Remote, html?: string, 
     l.pictures = JSON.stringify({ ...(JSON.parse(l.pictures) as object), lost: lost ? '1' : '' });
     if (lost) l.problem = `${w.p.name} did not keep the pictures of this text`;
   }
-  l.base = JSON.stringify(base); l.revision = saved.revision; saveLink(w.db, l);
+  l.base = JSON.stringify(base); l.revision = saved.revision; await saveLink(w.db, l);
 }
 
 /* ---------- a whole run ---------- */
@@ -225,13 +228,13 @@ type Todo =
   | { do: 'hide' | 'show' | 'archive' | 'restore' | 'both-archived' | 'forget'; l: DocLink; r?: Remote; client?: string | null; name: string }
   | { do: 'rest'; l: DocLink } | { do: 'create'; doc: LocalDoc; source: string };
 
-function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read']>>): { todo: Todo[]; report: DocReport } {
+async function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read']>>): Promise<{ todo: Todo[]; report: DocReport }> {
   const { db, row, mode, layouts } = w, id = row.id, todo: Todo[] = [];
   const report: DocReport = { here: { added: [], changed: [], archived: [] }, there: { added: [], changed: [], archived: [] }, clashes: [], noPlace: [], files, rested: [], skipped: 0 };
-  const clientOf = clientsBySource(db, row);
-  const names = new Map(all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies').map((c) => [c.id, c.name]));
+  const clientOf = await clientsBySource(db, row);
+  const names = new Map((await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies')).map((c) => [c.id, c.name]));
   const entry = (name: string, client: string | null): Entry => ({ name, client: client ? names.get(client) ?? '' : 'Knowledge Base' });
-  const links = new Map(all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind <> 'fields'", id).map((l) => [`${l.kind}:${l.external_id}`, l]));
+  const links = new Map((await all<DocLink>(db, "SELECT * FROM doc_links WHERE integration_id = ? AND kind <> 'fields'", id)).map((l) => [`${l.kind}:${l.external_id}`, l]));
   for (const d of left) {
     const l = links.get(`document:${d}`); if (!l) continue;
     links.delete(`document:${d}`);
@@ -241,12 +244,12 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
   // Somebody who lost access sees an empty list, not an error. That must not empty Atlas.
   if (documents >= 3 && !found.some((r) => r.kind === 'document')) throw new ConnectError(`${w.p.name} returned no documents, so the ${documents} in Atlas were left alone. Check what this API app can see`);
 
-  const not = templatesLeftOut(configOf(row)), loose = looseDocs(db, layouts).filter((d) => !not.has(d.templateId ?? '')), nameKey = (type: string, client: string | null, template: string | undefined, name: string) => [type, client, template ?? '', name.trim().toLowerCase()].join('|');
+  const not = templatesLeftOut(configOf(row)), loose = (await looseDocs(db, layouts)).filter((d) => !not.has(d.templateId ?? '')), nameKey = (type: string, client: string | null, template: string | undefined, name: string) => [type, client, template ?? '', name.trim().toLowerCase()].join('|');
   const mineByName = new Map<string, LocalDoc[]>(), theirsByName = new Map<string, number>();
   for (const d of loose) { const k = nameKey(d.type, d.company, d.templateId, d.name); mineByName.set(k, [...(mineByName.get(k) ?? []), d]); }
   const remoteKey = (r: Remote, client: string | null) => nameKey(recordType(r.kind), client, r.template, r.name);
   for (const r of found) { const c = clientOf(r.source); if (c !== undefined) theirsByName.set(remoteKey(r, c), (theirsByName.get(remoteKey(r, c)) ?? 0) + 1); }
-  const met = new Set<string>(), machine = machines(db, id);
+  const met = new Set<string>(), machine = await machines(db, id);
   /** The machine a document describes, when its template goes onto machines and the name says which one it is. */
   const deviceFor = (r: Remote, client: string | null) => (r.kind === 'document' && layouts.of(r.template!)?.device && theirsByName.get(remoteKey(r, client)) === 1 ? machine(client, r.name) : undefined);
 
@@ -254,7 +257,7 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
     const client = clientOf(r.source); if (client === undefined) continue;
     const l = links.get(`${r.kind}:${r.id}`); links.delete(`${r.kind}:${r.id}`);
     if (l) {
-      const mine = readDoc(db, layouts, l);
+      const mine = await readDoc(db, layouts, l);
       // On a machine the document is a guest: it neither archives it, nor brings it back, nor takes it to another client.
       if (l.guest && mine?.archived) continue;
       if (l.guest && (!mine || mine.company !== client)) { todo.push({ do: 'forget', l, name: r.name }); if (mode !== 'out') { todo.push({ do: 'import', r, client }); report.here.added.push(entry(r.name, client)); } continue; }
@@ -266,7 +269,7 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
       if (mine.archived && !(wasArchived(l) && mode !== 'out') && mode !== 'in') { todo.push({ do: 'archive', l, r, name: mine.name }); report.there.archived.push(entry(mine.name, client)); continue; }
       if (mine.archived) { todo.push({ do: 'show', l, r, client, name: mine.name }); report.here.added.push(entry(mine.name, client)); continue; }
       const d = judge(w, l, r, mine), home = l.guest || mine.company !== client || d.send.length || d.clash.length ? undefined : deviceFor(r, client);
-      if (home && !hasMore(db, layouts, l)) { machine.take(home); todo.push({ do: 'fold', l, r, id: home, client }); report.here.changed.push(entry(mine.name, client)); continue; }
+      if (home && !await hasMore(db, layouts, l)) { machine.take(home); todo.push({ do: 'fold', l, r, id: home, client }); report.here.changed.push(entry(mine.name, client)); continue; }
       if (d.take.length || mine.company !== client) report.here.changed.push(entry(mine.name, client));
       if (d.send.length) report.there.changed.push(entry(mine.name, client));
       if (d.clash.length) report.clashes.push(entry(mine.name, client));
@@ -275,7 +278,7 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
     }
     const home = deviceFor(r, client);
     if (home) {
-      machine.take(home); layouts.onto(r.template!, one<{ l: string }>(db, 'SELECT layout_id AS l FROM assets WHERE id = ?', home)!.l);
+      machine.take(home); await layouts.onto(r.template!, (await one<{ l: string }>(db, 'SELECT layout_id AS l FROM assets WHERE id = ?', home))!.l);
       if (mode === 'out') continue; // Atlas is right, and says nothing about this document yet
       todo.push({ do: 'meet', r, id: home, guest: true }); report.here.changed.push(entry(r.name, client)); continue;
     }
@@ -291,7 +294,7 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
   /* what the provider no longer lists */
   for (const l of links.values()) {
     if (l.resting) continue; // gone while nobody compared it: an ordinary record by now
-    const mine = readDoc(db, layouts, l), client = clientOf(l.source_id);
+    const mine = await readDoc(db, layouts, l), client = clientOf(l.source_id);
     if (!mine || client === undefined || l.guest) { todo.push({ do: 'forget', l, name: l.name }); continue; }
     if (mine.archived) { if (!wasArchived(l)) todo.push({ do: 'both-archived', l, name: mine.name }); continue; }
     if (mode === 'out' || (mode === 'both' && wasArchived(l))) { todo.push({ do: 'restore', l, name: mine.name }); report.there.changed.push(entry(mine.name, client)); continue; }
@@ -300,7 +303,7 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
 
   /* what only Atlas has */
   if (mode !== 'in') {
-    const places = new Map<string, string[]>(); for (const o of wanted(db, row)) { const c = clientOf(o); if (c) places.set(c, [...(places.get(c) ?? []), o]); }
+    const places = new Map<string, string[]>(); for (const o of await wanted(db, row)) { const c = clientOf(o); if (c) places.set(c, [...(places.get(c) ?? []), o]); }
     for (const doc of loose) {
       if (met.has(doc.id)) continue;
       const at = doc.company ? places.get(doc.company) ?? [] : row.company_id || doc.type !== 'article' ? [] : [GLOBAL];
@@ -315,9 +318,9 @@ function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider['read
 
 /** Machines of a client by name: what another sync looks after, and has no document yet. Two with one name are no answer,
     unless this connection knows only one of them, or only one runs the agent: the same server is also listed as a guest or a host. */
-function machines(db: DB, integrationId: string) {
+async function machines(db: DB, integrationId: string) {
   const byName = new Map<string, { id: string; own: boolean; outside: boolean }[]>(), key = (client: string | null, name: string) => `${client}|${name.trim().toLowerCase()}`;
-  for (const r of all<{ id: string; name: string; company_id: string | null; own: number; type: string | null }>(db, `SELECT a.id, a.name, a.company_id, MAX(k.integration_id = ?) AS own, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND f.label = 'Device type') AS type FROM assets a JOIN asset_links k ON k.asset_id = a.id JOIN asset_layouts y ON y.id = a.layout_id WHERE a.archived_at IS NULL AND y.category IN ('Devices', 'Network')
+  for (const r of await all<{ id: string; name: string; company_id: string | null; own: number; type: string | null }>(db, `SELECT a.id, a.name, a.company_id, MAX(CASE WHEN k.integration_id = ? THEN 1 ELSE 0 END) AS own, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND f.label = 'Device type') AS type FROM assets a JOIN asset_links k ON k.asset_id = a.id JOIN asset_layouts y ON y.id = a.layout_id WHERE a.archived_at IS NULL AND y.category IN ('Devices', 'Network')
     AND NOT EXISTS (SELECT 1 FROM doc_links l WHERE l.record_type = 'asset' AND l.record_id = a.id AND l.kind = 'document') GROUP BY a.id`, integrationId)) { const k = key(r.company_id, r.name); byName.set(k, [...(byName.get(k) ?? []), { id: r.id, own: r.own === 1, outside: /virtual machine$|\bhost$/i.test(r.type ?? '') }]); }
   const gone = new Set<string>();
   const find = (client: string | null, name: string) => { const hits = (byName.get(key(client, name)) ?? []).filter((h) => !gone.has(h.id)), own = hits.filter((h) => h.own), agent = own.filter((h) => !h.outside); return [hits, own, agent].find((l) => l.length === 1)?.[0]!.id; };
@@ -338,31 +341,31 @@ function veil(p: Provider, layouts: DocLayouts): Provider {
   };
 }
 /** Gives every template that is used its place, and reads the documents accordingly. */
-function arrange(db: DB, row: IntegrationRow, p: Provider, mode: Mode, got: Awaited<ReturnType<Provider['read']>>): Work {
-  const layouts = new DocLayouts(db, row.id, wantsSecrets(row)), used = new Set(got.found.map((f) => f.template)); let shared = false;
+async function arrange(db: DB, row: IntegrationRow, p: Provider, mode: Mode, got: Awaited<ReturnType<Provider['read']>>): Promise<Work> {
+  const layouts = await DocLayouts.open(db, row.id, wantsSecrets(row)), used = new Set(got.found.map((f) => f.template)); let shared = false;
   // A device sync found the record of a document: from now on it is a machine.
-  run(db, "UPDATE doc_links SET guest = 1 WHERE integration_id = ? AND kind = 'document' AND guest = 0 AND record_id IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)", row.id);
-  for (const t of got.templates) if (layouts.of(t.id) || (mode !== 'out' && used.has(t.id))) shared = layouts.ensure(t) || shared;
+  await run(db, "UPDATE doc_links SET guest = 1 WHERE integration_id = ? AND kind = 'document' AND guest = 0 AND record_id IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)", row.id);
+  for (const t of got.templates) if (layouts.of(t.id) || (mode !== 'out' && used.has(t.id))) shared = await layouts.ensure(t) || shared;
   // Records others made stand next to the documents now. Whether those are sent too is asked anew.
-  if (shared) run(db, "UPDATE integrations SET config = json_remove(config, '$.docsNew') WHERE id = ?", row.id);
+  if (shared) await run(db, "UPDATE integrations SET config = (config::json::jsonb - 'docsNew')::text WHERE id = ?", row.id);
   got.found = got.found.map((r) => veiled(layouts, r));
-  return { db, row: one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', row.id) ?? row, mode, p: veil(p, layouts), layouts };
+  return { db, row: await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', row.id) ?? row, mode, p: veil(p, layouts), layouts };
 }
 
 /** Everything there. An article whose text the list left out is asked for when it is new, or was changed on either side. */
 async function readAll(db: DB, row: IntegrationRow, p: Provider) {
-  const got = await p.read(wanted(db, row), !row.company_id), known = new Map(all<DocLink & { html: string | null }>(db, "SELECT l.*, a.html FROM doc_links l LEFT JOIN articles a ON a.id = l.record_id WHERE l.integration_id = ? AND l.kind = 'article'", row.id).map((l) => [l.external_id, l]));
+  const got = await p.read(await wanted(db, row), !row.company_id), known = new Map((await all<DocLink & { html: string | null }>(db, "SELECT l.*, a.html FROM doc_links l LEFT JOIN articles a ON a.id = l.record_id WHERE l.integration_id = ? AND l.kind = 'article'", row.id)).map((l) => [l.external_id, l]));
   const same = (r: Remote) => { const l = known.get(r.id); return !!l && !!r.revision && l.revision === r.revision && !l.clash && (l.html === null || baseOf(l).html?.[0] === hash(l.html)); };
   for (const [i, r] of got.found.entries()) if (r.kind === 'article' && r.values.html === undefined && !same(r)) got.found[i] = (await p.one(r.kind, r.id, r.source)) ?? r;
   return got;
 }
 /** The organizations whose documentation is read. */
-export const wanted = (db: DB, row: IntegrationRow) => sources(db, row.id).filter((s) => s.kind === 'organization' && (s.client_id || row.company_id)).map((s) => s.external_id);
+export const wanted = async (db: DB, row: IntegrationRow) => (await sources(db, row.id)).filter((s) => s.kind === 'organization' && (s.client_id || row.company_id)).map((s) => s.external_id);
 
 export async function syncDocs(db: DB, row: IntegrationRow, p: Provider): Promise<{ fetched: number; upserted: number; note: string | null }> {
   const mode = docsMode(row); if (!mode) return { fetched: 0, upserted: 0, note: null };
-  const got = await readAll(db, row, p), w = tx(db, () => arrange(db, row, p, mode, got)); row = w.row; p = w.p;
-  const { todo, report } = plan(w, got), breathe = breather(), n = { added: 0, updated: 0, archived: 0, made: 0, sent: 0, away: 0, refused: 0 };
+  const got = await readAll(db, row, p), w = await tx(db, () => arrange(db, row, p, mode, got)); row = w.row; p = w.p;
+  const { todo, report } = await plan(w, got), breathe = breather(), n = { added: 0, updated: 0, archived: 0, made: 0, sent: 0, away: 0, refused: 0 };
   let why = '';
   const refuse = (message: string) => { n.refused++; why ||= message; };
   const added = new Map<string | null, number>(), later: Todo[] = [];
@@ -372,30 +375,30 @@ export async function syncDocs(db: DB, row: IntegrationRow, p: Provider): Promis
   const order = [...todo.filter((t) => t.do === 'forget'), ...todo.filter((t) => t.do === 'import'), ...todo.filter((t) => !['forget', 'import', 'create'].includes(t.do))];
   for (const t of order) {
     await breathe();
-    if (t.do === 'rest') restLink(db, t.l);
-    else if (t.do === 'forget') dropLink(db, t.l);
+    if (t.do === 'rest') await restLink(db, t.l);
+    else if (t.do === 'forget') await dropLink(db, t.l);
     else if (t.do === 'import') { await bring(w, t.r, t.client); n.added++; added.set(t.client, (added.get(t.client) ?? 0) + 1); }
     else if (t.do === 'hide') {
       if (t.l.kind === 'article') { const still = await p.one('article', t.l.external_id, t.l.source_id); if (still && !still.archived) continue; }
-      tx(db, () => { archiveDoc(db, t.l.record_type, t.l.record_id, true); markArchived(db, t.l, true); note(db, row, 'archived (no longer in NinjaOne)', t.l); }); n.archived++;
-    } else if (t.do === 'both-archived') markArchived(db, t.l, true);
+      await tx(db, async () => { await archiveDoc(db, t.l.record_type, t.l.record_id, true); await markArchived(db, t.l, true); await note(db, row, 'archived (no longer in NinjaOne)', t.l); }); n.archived++;
+    } else if (t.do === 'both-archived') await markArchived(db, t.l, true);
     else later.push(t);
   }
-  for (const [client, count] of added) logActivity(db, { actorName: row.name, action: `imported ${count} ${count === 1 ? 'document' : 'documents'} from`, title: p.name, companyId: client });
+  for (const [client, count] of added) await logActivity(db, { actorName: row.name, action: `imported ${count} ${count === 1 ? 'document' : 'documents'} from`, title: p.name, companyId: client });
   for (const t of later) {
     await breathe();
-    if (t.do === 'show') { tx(db, () => { archiveDoc(db, t.l.record_type, t.l.record_id, false); markArchived(db, t.l, false); }); n.updated++; }
+    if (t.do === 'show') { await tx(db, async () => { await archiveDoc(db, t.l.record_type, t.l.record_id, false); await markArchived(db, t.l, false); }); n.updated++; }
     if (t.do === 'archive' || t.do === 'restore') {
       try {
         await p.archive(t.l.kind, t.l.external_id, t.do === 'archive');
-        if (t.do === 'archive' && !readDoc(db, w.layouts, t.l)) dropLink(db, t.l); else markArchived(db, t.l, t.do === 'archive');
+        if (t.do === 'archive' && !await readDoc(db, w.layouts, t.l)) await dropLink(db, t.l); else await markArchived(db, t.l, t.do === 'archive');
         if (t.do === 'archive') n.away++; else n.sent++;
-      } catch (e) { if (!refusal(e)) throw e; if (e.status === 404) dropLink(db, t.l); else refuse(e.message); }
+      } catch (e) { if (!refusal(e)) throw e; if (e.status === 404) await dropLink(db, t.l); else refuse(e.message); }
       continue;
     }
     let l: DocLink, r: Remote;
-    if (t.do === 'meet') { l = { ...newLink(row, t.r, t.id, clientsBySource(db, row)(t.r.source) ?? null), guest: t.guest ? 1 : 0 }; r = t.r; if (linksOf(db, l.record_type, t.id).some((x) => x.kind === l.kind)) continue; }
-    else if (t.do === 'fold') { l = t.l; r = t.r; tx(db, () => w.layouts.fold(l, t.id, row.name)); } else if (t.do === 'settle' || t.do === 'show') { l = t.l; r = t.r!; move(w, l, t.client ?? null); } else continue;
+    if (t.do === 'meet') { l = { ...newLink(row, t.r, t.id, (await clientsBySource(db, row))(t.r.source) ?? null), guest: t.guest ? 1 : 0 }; r = t.r; if ((await linksOf(db, l.record_type, t.id)).some((x) => x.kind === l.kind)) continue; }
+    else if (t.do === 'fold') { l = t.l; r = t.r; await tx(db, () => w.layouts.fold(l, t.id, row.name)); } else if (t.do === 'settle' || t.do === 'show') { l = t.l; r = t.r!; await move(w, l, t.client ?? null); } else continue;
     const res = await settle(w, l, r);
     if (res.took) n.updated++; if (res.sent) n.sent++; if (res.refused) refuse(res.refused);
   }
@@ -407,34 +410,34 @@ export async function syncDocs(db: DB, row: IntegrationRow, p: Provider): Promis
     s(n.refused, `refused by ${P} (${why.replace(/[()]/g, '')})`), s(got.files, `uploaded ${got.files === 1 ? 'file stays' : 'files stay'} in ${P}`), s(report.skipped, 'skipped, deleted in Atlas'), p.trouble()].filter(Boolean).join(', ');
   return { fetched: got.found.length, upserted: n.added + n.updated, note: text || null };
 }
-const note = (db: DB, row: IntegrationRow, action: string, l: DocLink) => { const r = one<{ name: string; company_id: string | null }>(db, `SELECT name, company_id FROM ${l.record_type === 'article' ? 'articles' : 'assets'} WHERE id = ?`, l.record_id); if (r) logActivity(db, { actorName: row.name, action, title: r.name, record: { type: l.record_type, id: l.record_id }, companyId: r.company_id }); };
+const note = async (db: DB, row: IntegrationRow, action: string, l: DocLink) => { const r = await one<{ name: string; company_id: string | null }>(db, `SELECT name, company_id FROM ${l.record_type === 'article' ? 'articles' : 'assets'} WHERE id = ?`, l.record_id); if (r) await logActivity(db, { actorName: row.name, action, title: r.name, record: { type: l.record_type, id: l.record_id }, companyId: r.company_id }); };
 
 async function bring(w: Work, r: Remote, client: string | null): Promise<void> {
   const { db, layouts } = w;
   const values: Values = {}; for (const [k, v] of Object.entries(r.values)) values[k] = v.includes('<img') ? await withPictures(w.p, r, v) : v;
-  tx(db, () => {
-    const made = createDoc(db, layouts, r.kind, client, r.name || 'Untitled', r.template, w.row.name), l = newLink(w.row, r, made.id, client), bad = writeDoc(db, layouts, l, values, w.row.name), now = readDoc(db, layouts, l)!, base: Base = { archived: ['0', '0'] };
+  await tx(db, async () => {
+    const made = await createDoc(db, layouts, r.kind, client, r.name || 'Untitled', r.template, w.row.name), l = newLink(w.row, r, made.id, client), bad = await writeDoc(db, layouts, l, values, w.row.name), now = (await readDoc(db, layouts, l))!, base: Base = { archived: ['0', '0'] };
     for (const [k, v] of Object.entries(r.values)) if (now.values[k] !== undefined && !bad.has(k)) base[k] = [hash(now.values[k]!), hash(v)];
     if (r.values.html) l.pictures = pictureMap(db, r.values.html, now.values.html!);
     if (bad.size) l.problem = unfit(bad);
-    saveLink(db, { ...l, base: JSON.stringify(base), checked_at: nowIso() });
+    await saveLink(db, { ...l, base: JSON.stringify(base), checked_at: nowIso() });
   });
 }
 /** The organization was given to another client, or the document moved to another organization. */
-export function move(w: Work, l: DocLink, client: string | null): void {
-  const { db } = w, table = l.record_type === 'article' ? 'articles' : 'assets', now = one<{ c: string | null }>(db, `SELECT company_id AS c FROM ${table} WHERE id = ?`, l.record_id);
+export async function move(w: Work, l: DocLink, client: string | null): Promise<void> {
+  const { db } = w, table = l.record_type === 'article' ? 'articles' : 'assets', now = await one<{ c: string | null }>(db, `SELECT company_id AS c FROM ${table} WHERE id = ?`, l.record_id);
   if (!now || now.c === client || (!client && l.record_type === 'asset')) return;
-  tx(db, () => { leaveClient(db, l.record_type, l.record_id); run(db, `UPDATE ${table} SET company_id = ? WHERE id = ?`, client, l.record_id); });
+  await tx(db, async () => { await leaveClient(db, l.record_type, l.record_id); await run(db, `UPDATE ${table} SET company_id = ? WHERE id = ?`, client, l.record_id); });
 }
 /** Creates a document of Atlas there. Returns why it was refused, or nothing. */
 async function make(w: Work, doc: LocalDoc, source: string): Promise<string> {
-  const { db, layouts } = w, now = readDoc(db, layouts, { record_type: doc.type, record_id: doc.id, kind: doc.type === 'article' ? 'article' : 'document', template_id: doc.templateId ?? '' });
-  if (!now || now.archived || linkOf(db, doc.type, doc.id)) return '';
+  const { db, layouts } = w, now = await readDoc(db, layouts, { record_type: doc.type, record_id: doc.id, kind: doc.type === 'article' ? 'article' : 'document', template_id: doc.templateId ?? '' });
+  if (!now || now.archived || await linkOf(db, doc.type, doc.id)) return '';
   const kind: DocKind = doc.type === 'article' ? 'article' : 'document', fixed = w.p.fixed({ kind, template: doc.templateId }), mine: Values = Object.fromEntries(Object.entries(now.values).filter(([k]) => !fixed.has(k)));
-  const values = outgoing(db, { pictures: '{}', record_type: doc.type, record_id: doc.id }, mine);
+  const values = await outgoing(db, { pictures: '{}', record_type: doc.type, record_id: doc.id }, mine);
   let made: Remote;
   try { made = await w.p.create(kind, source, doc.templateId, values); } catch (e) { if (refusal(e)) return e.message; throw e; }
-  agree(w, newLink(w.row, made, doc.id, now.company), mine, made, values.html, true);
+  await agree(w, newLink(w.row, made, doc.id, now.company), mine, made, values.html, true);
   return '';
 }
 
@@ -443,7 +446,7 @@ export async function previewDocs(db: DB, row: IntegrationRow, p: Provider): Pro
   const mode = docsMode(row); if (!mode) throw ApiError.badRequest('Documentation is turned off for this connection');
   const got = await readAll(db, row, p), undo = new Error('preview');
   let report: DocReport | null = null;
-  try { tx(db, () => { report = plan(arrange(db, row, p, mode, got), got).report; throw undo; }); } catch (e) { if (e !== undo) throw e; }
+  try { await tx(db, async () => { report = (await plan(await arrange(db, row, p, mode, got), got)).report; throw undo; }); } catch (e) { if (e !== undo) throw e; }
   return report!;
 }
 
@@ -451,50 +454,50 @@ export async function previewDocs(db: DB, row: IntegrationRow, p: Provider): Pro
 
 export type Connect = (db: DB, row: IntegrationRow) => Provider;
 async function open(db: DB, type: DocRecord, id: string, connect: Connect) {
-  const l = linkOf(db, type, id), row = l && one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id), mode = row && kindMode(row, l.kind);
+  const l = await linkOf(db, type, id), row = l && await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', l.integration_id), mode = row && kindMode(row, l.kind);
   if (!l || !row || !mode || l.resting) throw ApiError.notFound('Synced document');
   if (row.status === 'paused') throw new ApiError(409, 'conflict', `“${row.name}” is paused. Resume it first: Admin, Integrations`);
-  const layouts = new DocLayouts(db, row.id, wantsSecrets(row)), w: Work = { db, row, mode, p: veil(connect(db, row), layouts), layouts };
+  const layouts = await DocLayouts.open(db, row.id, wantsSecrets(row)), w: Work = { db, row, mode, p: veil(connect(db, row), layouts), layouts };
   const r = await w.p.one(l.kind, l.external_id, l.source_id);
   if (!r || r.archived) throw new ApiError(409, 'conflict', `It is no longer in ${w.p.name}. The next sync takes care of that`);
-  const mine = readDoc(db, w.layouts, l); if (!mine || strayed(db, row, r, mine)) throw new ApiError(409, 'conflict', STRAYED(w.p.name));
+  const mine = await readDoc(db, w.layouts, l); if (!mine || await strayed(db, row, r, mine)) throw new ApiError(409, 'conflict', STRAYED(w.p.name));
   return { l, w, r };
 }
 /** What differs, for the person who decides. */
 export async function docClash(db: DB, type: DocRecord, id: string, connect: Connect, reveal = false) {
-  const { l, w, r } = await open(db, type, id, connect), mine = readDoc(db, w.layouts, l)!, d = judge(w, l, r, mine), keys = d.clash;
+  const { l, w, r } = await open(db, type, id, connect), mine = (await readDoc(db, w.layouts, l))!, d = judge(w, l, r, mine), keys = d.clash;
   if (keys.some((k) => d.unread.includes(k))) throw new ApiError(409, 'conflict', `${w.p.name} does not show its version right now${w.p.trouble() ? `: ${w.p.trouble()}` : ''}`);
-  const map = mine.fields ?? {}, layout = type === 'asset' ? (JSON.parse(one<{ f: string }>(db, 'SELECT l.fields AS f FROM asset_layouts l JOIN assets a ON a.layout_id = l.id WHERE a.id = ?', id)!.f) as { id: string; label: string; type: string }[]) : [];
+  const map = mine.fields ?? {}, layout = type === 'asset' ? (JSON.parse((await one<{ f: string }>(db, 'SELECT l.fields AS f FROM asset_layouts l JOIN assets a ON a.layout_id = l.id WHERE a.id = ?', id))!.f) as { id: string; label: string; type: string }[]) : [];
   const label = (k: string) => ({ name: 'Title', folder: 'Folder', html: 'Text' })[k] ?? layout.find((f) => f.id === map[k])?.label ?? k;
   return { provider: w.p.name, fields: keys.map((k) => ({ field: k, label: label(k), rich: k === 'html' || layout.find((f) => f.id === map[k])?.type === 'rich', secret: isSecret(k), atlas: isSecret(k) && !reveal ? '' : mine.values[k]!, theirs: isSecret(k) && !reveal ? '' : r.values[k] ?? '' })) };
 }
-export async function settleDoc(db: DB, type: DocRecord, id: string, connect: Connect, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void): Promise<void> {
+export async function settleDoc(db: DB, type: DocRecord, id: string, connect: Connect, keep?: 'atlas' | 'theirs', may?: (clash: string[]) => void | Promise<void>): Promise<void> {
   const { l, w, r } = await open(db, type, id, connect);
   await settle(w, l, r, keep, may);
 }
 
 /** Sends what was edited in Atlas since it was last compared. `busy` keeps it off a connection that is syncing. */
 export async function sendEdited(db: DB, connect: Connect, busy: { has(id: string): boolean; add(id: string): void; delete(id: string): void }): Promise<void> {
-  for (const row of all<IntegrationRow>(db, "SELECT * FROM integrations WHERE status <> 'paused'")) {
+  for (const row of await all<IntegrationRow>(db, "SELECT * FROM integrations WHERE status <> 'paused'")) {
     if (busy.has(row.id) || ![docsMode(row), kindMode(row, 'fields')].some((m) => m === 'out' || m === 'both')) continue;
-    const edited = all<DocLink>(db, `SELECT l.* FROM doc_links l LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id AND a.archived = 0 LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id AND s.archived_at IS NULL
+    const edited = await all<DocLink>(db, `SELECT l.* FROM doc_links l LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id AND a.archived = 0 LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id AND s.archived_at IS NULL
       WHERE l.integration_id = ? AND l.resting = 0 AND COALESCE(a.updated_at, s.updated_at) > l.checked_at LIMIT 50`, row.id);
     if (!edited.length) continue;
     busy.add(row.id);
     try {
-      const layouts = new DocLayouts(db, row.id, wantsSecrets(row)), p = veil(connect(db, row), layouts), not = templatesLeftOut(configOf(row));
+      const layouts = await DocLayouts.open(db, row.id, wantsSecrets(row)), p = veil(connect(db, row), layouts), not = templatesLeftOut(configOf(row));
       for (const l of edited) {
-        const mode = kindMode(row, l.kind), mine = readDoc(db, layouts, l), base = baseOf(l);
+        const mode = kindMode(row, l.kind), mine = await readDoc(db, layouts, l), base = baseOf(l);
         // Touched, but not in what is synced: a device was seen again, or a field of Atlas's own was filled in.
-        if (!mode || mode === 'in' || !mine || (l.kind === 'document' && not.has(mine.templateId ?? '')) || compared(l, mine).every(([k, v]) => (base[k] ? base[k][0] === hash(v) : v === ''))) { saveLink(db, { ...l, checked_at: nowIso() }); continue; }
+        if (!mode || mode === 'in' || !mine || (l.kind === 'document' && not.has(mine.templateId ?? '')) || compared(l, mine).every(([k, v]) => (base[k] ? base[k][0] === hash(v) : v === ''))) { await saveLink(db, { ...l, checked_at: nowIso() }); continue; }
         const w: Work = { db, row, mode, p, layouts };
         const r = await w.p.one(l.kind, l.external_id, l.source_id);
-        if (r && !r.archived && strayed(db, row, r, mine)) saveLink(db, { ...l, problem: STRAYED(p.name), checked_at: nowIso() });
-        else if (r && !r.archived) await settle(w, l, r); else saveLink(db, { ...l, checked_at: nowIso() });
+        if (r && !r.archived && await strayed(db, row, r, mine)) await saveLink(db, { ...l, problem: STRAYED(p.name), checked_at: nowIso() });
+        else if (r && !r.archived) await settle(w, l, r); else await saveLink(db, { ...l, checked_at: nowIso() });
       }
     } catch (e) {
       // Not reachable: said on the record, and tried again with the next run.
-      for (const l of edited) run(db, "UPDATE doc_links SET problem = ?, checked_at = ? WHERE integration_id = ? AND kind = ? AND external_id = ? AND checked_at = ?", e instanceof Error ? e.message : String(e), nowIso(), l.integration_id, l.kind, l.external_id, l.checked_at);
+      for (const l of edited) await run(db, "UPDATE doc_links SET problem = ?, checked_at = ? WHERE integration_id = ? AND kind = ? AND external_id = ? AND checked_at = ?", e instanceof Error ? e.message : String(e), nowIso(), l.integration_id, l.kind, l.external_id, l.checked_at);
     } finally { busy.delete(row.id); }
   }
 }

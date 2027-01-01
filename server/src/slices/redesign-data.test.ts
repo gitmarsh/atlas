@@ -24,7 +24,7 @@ it('tells how fast each website answered last', async () => {
   const site = (await post(t, '/api/companies/exampleco/websites', { name: 'https://fast.example.com' })).json().id, ms = async () => (await workspace()).websites.find((w: { id: string }) => w.id === site).ms;
   expect(await ms()).toBeNull();
   const add = t.db.prepare('INSERT INTO website_checks (website_id, at, ok, ms) VALUES (?, ?, 1, ?)');
-  add.run(site, '2026-01-01T00:00:00.000Z', 900); add.run(site, '2026-01-02T00:00:00.000Z', 120);
+  await add.run(site, '2026-01-01T00:00:00.000Z', 900); await add.run(site, '2026-01-02T00:00:00.000Z', 120);
   expect(await ms()).toBe(120);
 });
 

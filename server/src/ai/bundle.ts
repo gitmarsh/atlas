@@ -4,6 +4,7 @@
 import { one, type DB } from '../db.js';
 import type { SessionUser } from '../auth.js';
 import { BLANK } from '../lib/insert.js';
+import { mapSeq } from '../lib/seq.js';
 import { CLIENT_FIELDS, NETWORK_FIELDS, PASSWORD_PARTS, type Setting, type Source } from '../lib/sources.js';
 import { scriptFile, type ScriptRow } from '../routes/scripts.routes.js';
 import { aiParams, dataOf, part, type AiRow, type File } from './kinds.js';
@@ -14,14 +15,14 @@ export type Target = 'claude' | 'codex';
 export interface Var { name: string; for: string; source: Source | null; says: string; before: string }
 export interface Bundle { files: File[]; vars: Var[]; notes: string[]; main: string }
 
-const says = (db: DB, s: Source | null): string => {
+const says = async (db: DB, s: Source | null): Promise<string> => {
   if (!s) return 'not chosen yet';
-  const named = (table: string, x: { id?: string; name?: string }) => (x.id ? one<{ name: string }>(db, `SELECT name FROM ${table} WHERE id = ?`, x.id)?.name : x.name) ?? 'gone';
+  const named = async (table: string, x: { id?: string; name?: string }) => (x.id ? (await one<{ name: string }>(db, `SELECT name FROM ${table} WHERE id = ?`, x.id))?.name : x.name) ?? 'gone';
   switch (s.from) {
-    case 'password': return `“${named('passwords', s)}” under Passwords${s.part === 'password' ? '' : `, ${PASSWORD_PARTS[s.part].toLowerCase()}`}`;
+    case 'password': return `“${await named('passwords', s)}” under Passwords${s.part === 'password' ? '' : `, ${PASSWORD_PARTS[s.part].toLowerCase()}`}`;
     case 'client': return `the client’s ${CLIENT_FIELDS[s.field].toLowerCase()}`;
-    case 'asset': return `asset “${named('assets', s)}”${s.field ? `, ${s.field}` : ''}`;
-    case 'network': return `network “${named('networks', s)}”, ${NETWORK_FIELDS[s.field].toLowerCase()}`;
+    case 'asset': return `asset “${await named('assets', s)}”${s.field ? `, ${s.field}` : ''}`;
+    case 'network': return `network “${await named('networks', s)}”, ${NETWORK_FIELDS[s.field].toLowerCase()}`;
     default: return s.text;
   }
 };
@@ -49,12 +50,12 @@ class Maker {
   add(to: string, text: string, b64?: boolean): void { const path = to.replace(/^\//, ''); this.files.set(path, { path, text, ...(b64 ? { b64 } : {}) }); }
 
   /** The records behind the ids, each once, without what is gone or may not be seen. */
-  parts(ids: string[] = []): { ai: AiRow[]; scripts: ScriptRow[] } {
+  async parts(ids: string[] = []): Promise<{ ai: AiRow[]; scripts: ScriptRow[] }> {
     const ai: AiRow[] = [], scripts: ScriptRow[] = [];
     for (const id of ids) {
-      const p = part(this.db, id);
+      const p = await part(this.db, id);
       if (!p || (this.user.scope && p.company_id !== this.user.scope)) { this.notes.push(p ? `“${p.name}” is in the library, which this API key may not read.` : 'Something this uses is archived or deleted.'); continue; }
-      if (p.kind === 'script') scripts.push(one<ScriptRow>(this.db, 'SELECT * FROM scripts WHERE id = ?', id)!); else ai.push(one<AiRow>(this.db, 'SELECT * FROM ai_assets WHERE id = ?', id)!);
+      if (p.kind === 'script') scripts.push((await one<ScriptRow>(this.db, 'SELECT * FROM scripts WHERE id = ?', id))!); else ai.push((await one<AiRow>(this.db, 'SELECT * FROM ai_assets WHERE id = ?', id))!);
     }
     return { ai, scripts };
   }
@@ -87,22 +88,22 @@ class Maker {
     return f.name;
   }
 
-  private variable(slug: string, s: Setting, header: boolean): string {
+  private async variable(slug: string, s: Setting, header: boolean): Promise<string> {
     const name = header ? `${slug}_${s.name}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^(\d)/, '_$1') : s.name, have = this.vars.get(name);
     if (have && JSON.stringify(have.source) !== JSON.stringify(s.source)) this.notes.push(`Two connections use the variable ${name} for different values.`);
-    if (!have) this.vars.set(name, { name, for: `${slug}, ${s.name}`, source: s.source, says: says(this.db, s.source), before: '' });
+    if (!have) this.vars.set(name, { name, for: `${slug}, ${s.name}`, source: s.source, says: await says(this.db, s.source), before: '' });
     return name;
   }
-  private server(slug: string, r: AiRow): Record<string, unknown> | null {
-    const d = dataOf(r), of = (s: Setting, header: boolean) => s.before + (s.source?.from === 'text' ? s.source.text : `\${${this.variable(slug, s, header)}}`), map = (l: Setting[] = [], header: boolean) => (l.length ? Object.fromEntries(l.map((s) => [s.name, of(s, header)])) : undefined);
+  private async server(slug: string, r: AiRow): Promise<Record<string, unknown> | null> {
+    const d = dataOf(r), of = async (s: Setting, header: boolean) => s.before + (s.source?.from === 'text' ? s.source.text : `\${${await this.variable(slug, s, header)}}`), map = async (l: Setting[] = [], header: boolean) => (l.length ? Object.fromEntries(await mapSeq(l, async (s) => [s.name, await of(s, header)])) : undefined);
     if (d.transport === 'api') return null;
-    return d.transport === 'stdio' ? { type: 'stdio', command: d.command, args: d.args ?? [], env: map(d.env, false) } : { type: d.transport, url: d.url, headers: map(d.headers, true) };
+    return d.transport === 'stdio' ? { type: 'stdio', command: d.command, args: d.args ?? [], env: await map(d.env, false) } : { type: d.transport, url: d.url, headers: await map(d.headers, true) };
   }
-  mcpJson(): string | null {
-    const all_ = this.servers.map((s) => [s.slug, this.server(s.slug, s.row)] as const).filter((x) => x[1]);
+  async mcpJson(): Promise<string | null> {
+    const all_ = (await mapSeq(this.servers, async (s) => [s.slug, await this.server(s.slug, s.row)] as const)).filter((x) => x[1]);
     return all_.length ? `${JSON.stringify({ mcpServers: Object.fromEntries(all_) }, null, 2)}\n` : null;
   }
-  mcpToml(): string | null {
+  async mcpToml(): Promise<string | null> {
     const out: string[] = [];
     for (const { slug, row } of this.servers) {
       const d = dataOf(row), lines = [`[mcp_servers.${key(slug)}]`], fixed = (l: Setting[]) => l.filter((s) => s.source?.from === 'text').map((s) => [s.name, s.before + (s.source as { text: string }).text] as const), open = (l: Setting[]) => l.filter((s) => s.source?.from !== 'text');
@@ -110,14 +111,14 @@ class Maker {
       if (d.transport === 'sse') { this.notes.push(`Codex cannot use ${slug}: it speaks the older SSE.`); continue; }
       if (d.transport === 'stdio') {
         lines.push(`command = ${toml(d.command ?? '')}`, `args = [${(d.args ?? []).map(toml).join(', ')}]`);
-        const vars = open(d.env ?? []).map((s) => this.variable(slug, s, false)), text = fixed(d.env ?? []);
+        const vars = await mapSeq(open(d.env ?? []), (s) => this.variable(slug, s, false)), text = fixed(d.env ?? []);
         if (vars.length) lines.push(`env_vars = [${vars.map(toml).join(', ')}]`);
         if (text.length) lines.push('', `[mcp_servers.${key(slug)}.env]`, ...text.map(([n, v]) => `${key(n)} = ${toml(v)}`));
       } else {
         lines.push(`url = ${toml(d.url ?? '')}`);
         const text = fixed(d.headers ?? []), env: string[] = [];
         for (const s of open(d.headers ?? [])) {
-          const v = this.variable(slug, s, true);
+          const v = await this.variable(slug, s, true);
           if (/^authorization$/i.test(s.name) && /^bearer $/i.test(s.before)) lines.push(`bearer_token_env_var = ${toml(v)}`);
           else { env.push(`${toml(s.name)} = ${toml(v)}`); if (s.before) this.vars.get(v)!.before = s.before; }
         }
@@ -130,15 +131,15 @@ class Maker {
   }
 
   /** The agent itself. `inPlugin` leaves out what plugins may not say. */
-  agent(r: AiRow, o: { path: string; skills: string; scripts: string; inPlugin?: boolean }): string {
-    const d = dataOf(r), slug = this.slug(r, 'agent'), { ai, scripts } = this.parts(d.uses), skills: string[] = [], servers: string[] = [], commands: string[] = [];
+  async agent(r: AiRow, o: { path: string; skills: string; scripts: string; inPlugin?: boolean }): Promise<string> {
+    const d = dataOf(r), slug = this.slug(r, 'agent'), { ai, scripts } = await this.parts(d.uses), skills: string[] = [], servers: string[] = [], commands: string[] = [];
     for (const p of ai) {
       if (p.kind === 'skill') skills.push(this.skill(p, o.skills)); else if (p.kind === 'prompt') commands.push(this.prompt(p, o.skills));
       else if (p.kind === 'connection') { const s = this.connection(p); if (dataOf(p).transport !== 'api') servers.push(s); } else if (p.kind === 'config' && !o.inPlugin) this.config(p);
-      else if (p.kind === 'plugin' && !o.inPlugin) { const s = this.slug(p, 'plugin'); if (this.to === 'claude') { new Folder(this, `plugins/${s}`).plugin(p); this.notes.push(`Start with: claude --plugin-dir plugins/${s}`); } else this.notes.push(`“${p.name}” is a plugin for Claude Code. Codex does not get it.`); }
+      else if (p.kind === 'plugin' && !o.inPlugin) { const s = this.slug(p, 'plugin'); if (this.to === 'claude') { await new Folder(this, `plugins/${s}`).plugin(p); this.notes.push(`Start with: claude --plugin-dir plugins/${s}`); } else this.notes.push(`“${p.name}” is a plugin for Claude Code. Codex does not get it.`); }
     }
     const tools = scripts.map((s) => ({ s, name: this.script(s, o.scripts) })), body = [r.body.trim(), tools.length ? `## Scripts\n\nRead a script before you run it.\n\n${tools.map((x) => `- \`${o.inPlugin ? '${CLAUDE_PLUGIN_ROOT}/scripts' : o.scripts}/${x.name}\`: ${x.s.description || x.s.name}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
-    const m = d.model ? one<AiRow>(this.db, 'SELECT * FROM ai_assets WHERE id = ?', d.model) : null, md = m && dataOf(m), description = (r.description || r.name).replace(/\s+/g, ' ');
+    const m = d.model ? await one<AiRow>(this.db, 'SELECT * FROM ai_assets WHERE id = ?', d.model) : null, md = m && dataOf(m), description = (r.description || r.name).replace(/\s+/g, ' ');
     if (this.to === 'codex') {
       const fits = md && /openai|codex/i.test(md.provider ?? ''), effort = d.effort === 'max' ? 'xhigh' : d.effort;
       if (md && !fits) this.notes.push(`The model ${md.model} is not one of OpenAI’s, so Codex uses its own.`);
@@ -157,15 +158,15 @@ class Maker {
 /** The same work inside a folder, with servers of its own. */
 class Folder {
   constructor(private m: Maker, private root: string) {}
-  plugin(r: AiRow): void {
-    const m = this.m, d = dataOf(r), at = this.root ? `${this.root}/` : '', { ai } = m.parts(d.uses), outer = m.servers; m.servers = [];
+  async plugin(r: AiRow): Promise<void> {
+    const m = this.m, d = dataOf(r), at = this.root ? `${this.root}/` : '', { ai } = await m.parts(d.uses), outer = m.servers; m.servers = [];
     for (const f of d.files ?? []) m.add(at + f.path, f.text, f.b64);
     for (const p of ai) {
       if (p.kind === 'skill') m.skill(p, `${at}skills`); else if (p.kind === 'prompt') m.prompt(p, `${at}skills`); else if (p.kind === 'connection') m.connection(p);
-      else if (p.kind === 'agent') m.agent(p, { path: `${at}agents`, skills: `${at}skills`, scripts: `${at}scripts`, inPlugin: true });
+      else if (p.kind === 'agent') await m.agent(p, { path: `${at}agents`, skills: `${at}skills`, scripts: `${at}scripts`, inPlugin: true });
     }
     m.add(`${at}.claude-plugin/plugin.json`, `${JSON.stringify({ name: r.slug, displayName: r.name, version: d.version || undefined, description: r.description || undefined, author: d.author ? { name: d.author } : undefined, homepage: d.homepage || undefined }, null, 2)}\n`);
-    const mcp = m.mcpJson(); if (mcp) m.add(`${at}.mcp.json`, mcp);
+    const mcp = await m.mcpJson(); if (mcp) m.add(`${at}.mcp.json`, mcp);
     if (r.body.trim()) m.add(`${at}README.md`, `${r.body.trim()}\n`);
     m.servers = outer;
   }
@@ -173,20 +174,20 @@ class Folder {
 
 const settings = (vars: Var[]) => (vars.length ? `## Variables\n\nSet these before you start. The values are in Atlas; press “Copy the variables” there.\n\n${vars.map((v) => `- \`${v.name}\`: ${v.says}${v.before ? `, with “${v.before.trim()} ” in front` : ''} (for ${v.for})`).join('\n')}\n` : '');
 
-export function bundle(db: DB, user: SessionUser, r: AiRow, to: Target): Bundle {
+export async function bundle(db: DB, user: SessionUser, r: AiRow, to: Target): Promise<Bundle> {
   const m = new Maker(db, user, to), claude = to === 'claude', skills = claude ? '.claude/skills' : '.agents/skills';
   let main = '';
-  const mcp = () => { const t = claude ? m.mcpJson() : m.mcpToml(), path = claude ? '.mcp.json' : '.codex/config.toml'; if (t) m.add(path, m.files.has(path) && !claude ? `${m.files.get(path)!.text}\n${t}` : t); return path; };
+  const mcp = async () => { const t = claude ? await m.mcpJson() : await m.mcpToml(), path = claude ? '.mcp.json' : '.codex/config.toml'; if (t) m.add(path, m.files.has(path) && !claude ? `${m.files.get(path)!.text}\n${t}` : t); return path; };
   switch (r.kind) {
     case 'skill': main = `${m.skill(r, '')}/SKILL.md`; break;
     case 'prompt': main = `${r.slug}.md`; m.add(main, `${r.body.trim()}\n`); break;
     case 'config': main = m.config(r); break;
-    case 'connection': m.connection(r); main = mcp(); if (!m.files.size) m.add(main = `${r.slug}.md`, `# ${r.name}\n\n${dataOf(r).url ?? ''}\n\n${r.body.trim()}\n`); break;
+    case 'connection': m.connection(r); main = await mcp(); if (!m.files.size) m.add(main = `${r.slug}.md`, `# ${r.name}\n\n${dataOf(r).url ?? ''}\n\n${r.body.trim()}\n`); break;
     case 'model': { const d = dataOf(r); main = `${r.slug}.json`; m.add(main, `${JSON.stringify({ name: r.name, provider: d.provider, model: d.model, baseUrl: d.baseUrl || undefined, context: d.context ?? undefined, maxOutput: d.output ?? undefined }, null, 2)}\n`); break; }
-    case 'plugin': new Folder(m, '').plugin(r); main = '.claude-plugin/plugin.json'; if (!claude) m.notes.push('This is a plugin for Claude Code.'); break;
+    case 'plugin': await new Folder(m, '').plugin(r); main = '.claude-plugin/plugin.json'; if (!claude) m.notes.push('This is a plugin for Claude Code.'); break;
     case 'agent': {
-      const slug = m.agent(r, { path: claude ? '.claude/agents' : '.codex/agents', skills, scripts: 'scripts' });
-      main = claude ? `.claude/agents/${slug}.md` : `.codex/agents/${slug}.toml`; mcp();
+      const slug = await m.agent(r, { path: claude ? '.claude/agents' : '.codex/agents', skills, scripts: 'scripts' });
+      main = claude ? `.claude/agents/${slug}.md` : `.codex/agents/${slug}.toml`; await mcp();
       const vars = [...m.vars.values()];
       const how = claude ? `Unpack this into the folder you work in, and start Claude Code there. Then \`claude --agent ${slug}\` starts as this agent, or ask Claude to use it.` : `Unpack this into the folder you work in, start Codex there and trust the folder. Then ask it to use the agent ${slug}.`;
       const readme = `${[`# ${r.name}`, r.description, how, settings(vars).trim(), m.notes.length ? `## To know\n\n${m.notes.map((n) => `- ${n}`).join('\n')}` : '', 'From the AI library in Atlas.'].filter(Boolean).join('\n\n')}\n`;
@@ -197,8 +198,8 @@ export function bundle(db: DB, user: SessionUser, r: AiRow, to: Target): Bundle 
 }
 
 /** What a trial inside Atlas tells the model: the agent with its skills, as text. */
-export function instructions(db: DB, user: SessionUser, r: AiRow): { text: string; model: { provider: string; id: string } | null; left: string[] } {
-  const m = new Maker(db, user, 'claude'), d = dataOf(r), { ai, scripts } = m.parts(d.uses), model = r.kind === 'agent' && d.model ? one<AiRow>(db, 'SELECT * FROM ai_assets WHERE id = ?', d.model) : r.kind === 'model' ? r : null, md = model && dataOf(model);
+export async function instructions(db: DB, user: SessionUser, r: AiRow): Promise<{ text: string; model: { provider: string; id: string } | null; left: string[] }> {
+  const m = new Maker(db, user, 'claude'), d = dataOf(r), { ai, scripts } = await m.parts(d.uses), model = r.kind === 'agent' && d.model ? await one<AiRow>(db, 'SELECT * FROM ai_assets WHERE id = ?', d.model) : r.kind === 'model' ? r : null, md = model && dataOf(model);
   const skill = (s: AiRow) => `<skill name="${s.slug}">\n${s.description}\n\n${s.body}\n${(dataOf(s).files ?? []).filter((f) => !f.b64 && f.text.length < 20_000).map((f) => `<file path="${f.path}">\n${f.text}\n</file>`).join('\n')}\n</skill>`;
   const text = [r.kind === 'model' ? '' : r.kind === 'skill' ? skill(r) : r.body, ...ai.filter((x) => x.kind === 'skill').map(skill), ...ai.filter((x) => x.kind === 'config').map((c) => `<file path="${dataOf(c).file || c.slug}">\n${c.body}\n</file>`), ...scripts.map((s) => `<script name="${s.name}">\n${s.description}\n${s.body}\n</script>`)].filter(Boolean).join('\n\n');
   return { text, model: md?.model ? { provider: md.provider ?? '', id: md.model } : null, left: ai.filter((x) => x.kind === 'connection' || x.kind === 'plugin').map((x) => x.name) };

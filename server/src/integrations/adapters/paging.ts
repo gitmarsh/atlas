@@ -26,7 +26,7 @@ export async function collect(page: (n: number) => Promise<{ rows: Row[]; more: 
 /** Microsoft Graph and Azure Resource Manager lists: `value` plus a full next-page URL. */
 export async function microsoftList(baseUrl: string, path: string, headers: Record<string, string>, query: Query): Promise<Row[]> {
   let next: string | null = null;
-  return collect(async () => {
+  return await collect(async () => {
     const res = (next ? await fetchJson(next, { headers }) : await fetchJson(joinUrl(baseUrl, path), { headers, query })) as Row;
     const link = res['@odata.nextLink'] ?? res.nextLink;
     next = typeof link === 'string' && link ? link : null;

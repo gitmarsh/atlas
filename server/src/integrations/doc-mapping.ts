@@ -3,6 +3,7 @@
 import { all, one, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import type { FieldType, LayoutField } from '../lib/asset-fields.js';
+import { mapSeq } from '../lib/seq.js';
 import { fingerprint } from '../slices/crypto.js';
 import type { Template, TemplateField } from './doc-records.js';
 
@@ -56,14 +57,14 @@ export function pairFields(fields: TemplateField[], here: LayoutField[]): Record
 
 export interface Wish extends Place { /** null: by the names. */ fields: Record<string, string> | null; secret: ReadonlySet<string>; chosen: string }
 interface MappingRow { template_id: string; layout_id: string | null; device: number; fields: string; secret: string }
-const saved = (db: DB, integrationId: string) => new Map(all<MappingRow>(db, 'SELECT template_id, layout_id, device, fields, secret FROM doc_mappings WHERE integration_id = ? ORDER BY template_id', integrationId).map((r) => [r.template_id, r]));
+const saved = async (db: DB, integrationId: string) => new Map((await all<MappingRow>(db, 'SELECT template_id, layout_id, device, fields, secret FROM doc_mappings WHERE integration_id = ? ORDER BY template_id', integrationId)).map((r) => [r.template_id, r]));
 /** The layouts documents can go to: not those made for a template. */
 const targets = (db: DB) => all<{ id: string; name: string; category: string; fields: string }>(db, 'SELECT id, name, category, fields FROM asset_layouts WHERE id NOT IN (SELECT layout_id FROM doc_layouts WHERE own = 1) ORDER BY name COLLATE NOCASE');
 
-export function wishFor(db: DB, integrationId: string, t: Pick<Template, 'id' | 'name'>): Wish {
-  const r = one<MappingRow>(db, 'SELECT * FROM doc_mappings WHERE integration_id = ? AND template_id = ?', integrationId, t.id), place = suggest(t.name, targets(db));
+export async function wishFor(db: DB, integrationId: string, t: Pick<Template, 'id' | 'name'>): Promise<Wish> {
+  const r = await one<MappingRow>(db, 'SELECT * FROM doc_mappings WHERE integration_id = ? AND template_id = ?', integrationId, t.id), place = suggest(t.name, await targets(db));
   // A layout that was deleted since is no answer any more.
-  if (!r || (r.layout_id && !one(db, 'SELECT 1 AS x FROM asset_layouts WHERE id = ?', r.layout_id))) return { ...place, fields: null, secret: new Set(), chosen: 'auto' };
+  if (!r || (r.layout_id && !await one(db, 'SELECT 1 AS x FROM asset_layouts WHERE id = ?', r.layout_id))) return { ...place, fields: null, secret: new Set(), chosen: 'auto' };
   return { ...place, layoutId: r.layout_id, device: r.device === 1, fields: JSON.parse(r.fields) as Record<string, string>, secret: new Set(JSON.parse(r.secret) as string[]), chosen: fingerprint(JSON.stringify([r.layout_id, r.device, r.fields, r.secret])) };
 }
 
@@ -73,11 +74,11 @@ export interface Mapping { manual: boolean; templates: MappedTemplate[]; layouts
 export type Counted = Template & { documents: number };
 
 /** Where everything goes now, or would go with the next sync. Changes nothing. */
-export function mappingJson(db: DB, integrationId: string, templates: Counted[]): Mapping {
-  const wishes = saved(db, integrationId), all0 = targets(db);
+export async function mappingJson(db: DB, integrationId: string, templates: Counted[]): Promise<Mapping> {
+  const wishes = await saved(db, integrationId), all0 = await targets(db);
   const layouts = all0.map((l) => ({ id: l.id, name: l.name, category: l.category, fields: (JSON.parse(l.fields) as LayoutField[]).filter((f) => f.type !== 'asset').map((f) => ({ id: f.id, label: f.label, type: f.type })) }));
-  return { manual: wishes.size > 0, layouts, templates: templates.map((t) => {
-    const w = wishFor(db, integrationId, t), at = one<{ layout_id: string; own: number; device: number; chosen: string; fields: string }>(db, 'SELECT layout_id, own, device, chosen, fields FROM doc_layouts WHERE integration_id = ? AND template_id = ?', integrationId, t.id);
+  return { manual: wishes.size > 0, layouts, templates: await mapSeq(templates, async (t) => {
+    const w = await wishFor(db, integrationId, t), at = await one<{ layout_id: string; own: number; device: number; chosen: string; fields: string }>(db, 'SELECT layout_id, own, device, chosen, fields FROM doc_layouts WHERE integration_id = ? AND template_id = ?', integrationId, t.id);
     const now = at && at.chosen === w.chosen ? { to: at.own ? 'own' : at.layout_id, device: at.device === 1, map: at.own ? null : (JSON.parse(at.fields) as Record<string, string>) } : { to: w.layoutId ?? 'own', device: w.device, map: null };
     const secret = (f: TemplateField) => f.type !== 'secret' && (w.fields && f.key in w.fields ? w.secret.has(f.key) : looksSecret(f.label, f.type)), veiled = t.fields.map((f) => (secret(f) ? { ...f, type: 'secret' as const } : f));
     const layout = all0.find((l) => l.id === now.to), pairs = layout && !now.device ? pairFields(veiled, JSON.parse(layout.fields) as LayoutField[]) : {};
@@ -89,8 +90,8 @@ export function mappingJson(db: DB, integrationId: string, templates: Counted[])
 
 export interface MappingInput { manual: boolean; templates: { id: string; to: string; device: boolean; fields: Record<string, string>; secret: string[] }[] }
 /** What a person decided, with every field spelled out. Refuses what cannot work. */
-export function checkMapping(db: DB, templates: Counted[], input: MappingInput): MappingRow[] {
-  const layouts = new Map(targets(db).map((l) => [l.id, l])), bad = (message: string) => ApiError.badRequest(message), out: MappingRow[] = [];
+export async function checkMapping(db: DB, templates: Counted[], input: MappingInput): Promise<MappingRow[]> {
+  const layouts = new Map((await targets(db)).map((l) => [l.id, l])), bad = (message: string) => ApiError.badRequest(message), out: MappingRow[] = [];
   for (const m of input.manual ? input.templates : []) {
     const t = templates.find((x) => x.id === m.id); if (!t) throw bad('One of the templates is no longer in NinjaOne');
     const layout = m.to === 'own' ? null : layouts.get(m.to); if (layout === undefined) throw bad(`The place for “${t.name}” does not exist`);
@@ -114,11 +115,11 @@ export function checkMapping(db: DB, templates: Counted[], input: MappingInput):
   return out;
 }
 /** Keeps it. The next sync moves the documents. */
-export function saveMapping(db: DB, integrationId: string, templates: Counted[], input: MappingInput): void {
-  const out = checkMapping(db, templates, input);
-  tx(db, () => {
+export async function saveMapping(db: DB, integrationId: string, templates: Counted[], input: MappingInput): Promise<void> {
+  const out = await checkMapping(db, templates, input);
+  await tx(db, async () => {
     // A template that is out of sight right now keeps what was decided about it.
-    if (input.manual) for (const m of out) run(db, 'DELETE FROM doc_mappings WHERE integration_id = ? AND template_id = ?', integrationId, m.template_id); else run(db, 'DELETE FROM doc_mappings WHERE integration_id = ?', integrationId);
-    for (const m of out) run(db, 'INSERT INTO doc_mappings (integration_id, template_id, layout_id, device, fields, secret) VALUES (?, ?, ?, ?, ?, ?)', integrationId, m.template_id, m.layout_id, m.device, m.fields, m.secret);
+    if (input.manual) for (const m of out) await run(db, 'DELETE FROM doc_mappings WHERE integration_id = ? AND template_id = ?', integrationId, m.template_id); else await run(db, 'DELETE FROM doc_mappings WHERE integration_id = ?', integrationId);
+    for (const m of out) await run(db, 'INSERT INTO doc_mappings (integration_id, template_id, layout_id, device, fields, secret) VALUES (?, ?, ?, ?, ?, ?)', integrationId, m.template_id, m.layout_id, m.device, m.fields, m.secret);
   });
 }

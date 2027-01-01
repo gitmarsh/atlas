@@ -1,6 +1,7 @@
 /* Lists and drop-down fields, secret and linked fields, labels, flags; parent networks, addresses, VLAN zones; rack details. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openDb } from '../db.js';
+import { testDb } from '../test/database.js';
 import { makeTestApp, del, get, post, put, type TestApp } from './test-helpers.js';
 
 let t: TestApp;
@@ -19,11 +20,11 @@ describe('lists and field types', () => {
     expect(w.layouts.flatMap((l: { fields: { listId?: string }[] }) => l.fields).filter((f: { listId?: string }) => f.listId).length).toBe(26);
   });
 
-  it('upgrades layouts that were saved before the drop-downs came back', () => {
-    const db = openDb(':memory:');
-    const carrier = JSON.parse((db.prepare("SELECT fields FROM asset_layouts WHERE id = 'hyper-visor'").get() as { fields: string }).fields).find((f: { label: string }) => f.label === 'Platform');
+  it('upgrades layouts that were saved before the drop-downs came back', async () => {
+    const db = await openDb((await testDb('tables')).url);
+    const carrier = JSON.parse((await db.prepare("SELECT fields FROM asset_layouts WHERE id = 'hyper-visor'").get() as { fields: string }).fields).find((f: { label: string }) => f.label === 'Platform');
     expect(carrier).toMatchObject({ type: 'list', listId: 'list-20' });
-    db.close();
+    await db.close();
   });
 
   it('renames an item everywhere it was chosen, and protects lists in use', async () => {
@@ -47,12 +48,12 @@ describe('lists and field types', () => {
     const toSecret = await put(t, `/api/admin/asset-layouts/${layout.id}`, { ...layout, fields: [{ ...secret, type: 'secret' }, plain, layout.fields[2]] });
     expect(toSecret.statusCode).toBe(200);
     expect((await get(t, `/api/assets/${a.id}`)).json().fields[0]).toEqual({ l: 'License Key', v: '', full: 0, t: 'secret', f: 'f_key', has: true });
-    const everywhere = JSON.stringify([await ws(), t.db.prepare('SELECT value FROM asset_fields').all(), (await get(t, `/api/companies/exampleco/assets/${layout.id}/export.csv`)).body]);
+    const everywhere = JSON.stringify([await ws(), await t.db.prepare('SELECT value FROM asset_fields').all(), (await get(t, `/api/companies/exampleco/assets/${layout.id}/export.csv`)).body]);
     expect(everywhere).not.toContain('AAAA-BBBB');
     expect((await get(t, '/api/search?q=v1:&comprehensive=1')).json().asset).toEqual([]);
     const url = `/api/assets/${a.id}/fields/f_key/reveal`;
     expect((await get(t, url)).json().value).toBe('AAAA-BBBB');
-    expect((await t.as(t.addUser('no-access@ariat.local'), { url })).statusCode).toBe(403);
+    expect((await t.as(await t.addUser('no-access@ariat.local'), { url })).statusCode).toBe(403);
     // Saving without the secret keeps it, an empty value removes it, and the field cannot become readable again.
     await put(t, `/api/assets/${a.id}`, { fields: [{ fieldId: 'f_mail', value: 'x@y.z' }] });
     expect((await get(t, url)).json().value).toBe('AAAA-BBBB');
@@ -69,7 +70,7 @@ describe('labels and flags', () => {
     const label = async (name: string) => (await post(t, '/api/admin/labels', { name, color: '#AA3366' })).json().id as string;
     const vip = await label('VIP'), old = await label('Outdated');
     expect(problem(await post(t, '/api/admin/labels', { name: 'vip', color: '#000000' }))).toContain('already is a label');
-    const user = t.addUser('user@ariat.local');
+    const user = await t.addUser('user@ariat.local');
     expect((await t.as(user, { method: 'POST', url: '/api/admin/labels', payload: { name: 'X', color: '#000000' } })).statusCode).toBe(403);
     expect((await t.as(user, { method: 'PUT', url: '/api/records/company/exampleco/labels', payload: { labelIds: [vip, old] } })).statusCode).toBe(200);
     const pw = (await ws()).passwords[0].id;
@@ -105,7 +106,7 @@ describe('IPAM', () => {
     expect((await put(t, `/api/addresses/${ip.json().id}`, { address: '10.20.1.9' })).json()).toMatchObject({ address: '10.20.1.9', name: 'gateway' });
     expect(problem(await put(t, `/api/networks/${lan.id}`, { cidr: '10.20.1.0/29' }))).toContain('10.20.1.9 lies outside');
     await del(t, `/api/networks/${site.id}`);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM ip_addresses').get()).toEqual({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM ip_addresses').get()).toEqual({ n: 0 });
   });
 
   it('keeps VLANs inside their zone, and zones apart', async () => {

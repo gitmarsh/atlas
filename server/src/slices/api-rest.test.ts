@@ -42,7 +42,7 @@ describe('Pax8', () => {
     for (const old of ['Cost', 'Start date', 'Ends on']) expect(a[M]).not.toHaveProperty(old);
     expect(a.Mail).toMatchObject({ 'License Type': 'Billed monthly', Vendor: 'Proofpoint' });
     for (const none of ['Renewal Date', 'Renews automatically', 'Change window', 'Vendor SKU']) expect(a.Mail).not.toHaveProperty(none);
-    expect(JSON.stringify(t.db.prepare('SELECT value FROM asset_fields').all())).not.toContain('17.77');
+    expect(JSON.stringify(await t.db.prepare('SELECT value FROM asset_fields').all())).not.toContain('17.77');
   });
 
   it('asks once per product, and in a fixed order', async () => {
@@ -82,15 +82,15 @@ describe('Pax8', () => {
   it('leaves nothing behind under the old names, but what somebody typed', async () => {
     only(sub('s1', M), sub('s3', 'Mail')); const id = await start(); await syncOf(id); const a = await assets();
     // As an earlier version wrote it.
-    const layout = t.db.prepare("SELECT fields FROM asset_layouts WHERE id = 'licenses'").get() as { fields: string }, fields = JSON.parse(layout.fields) as Rec[];
+    const layout = await t.db.prepare("SELECT fields FROM asset_layouts WHERE id = 'licenses'").get() as { fields: string }, fields = JSON.parse(layout.fields) as Rec[];
     for (const label of ['Cost', 'Start date']) if (!fields.some((f) => f.label === label)) fields.push({ id: `old-${label}`, label, section: 'Pax8', type: 'text', wide: false, expiry: false });
-    t.db.prepare("UPDATE asset_layouts SET fields = ? WHERE id = 'licenses'").run(JSON.stringify(fields));
-    for (const l of t.db.prepare('SELECT asset_id, synced FROM asset_links').all() as { asset_id: string; synced: string }[]) {
-      t.db.prepare('UPDATE asset_links SET synced = ? WHERE asset_id = ?').run(JSON.stringify({ ...JSON.parse(l.synced), cost: '22.00 USD per seat', 'start date': '2026-06-01' }), l.asset_id);
-      t.db.prepare("DELETE FROM asset_fields WHERE asset_id = ? AND label IN ('Cost', 'Start date')").run(l.asset_id);
-      for (const [label, value] of [['Cost', '22.00 USD per seat'], ['Start date', '2026-06-01']]) t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES (?, ?, 90, ?, ?, 0)').run(`${l.asset_id}-${label}`, l.asset_id, label!, value!);
+    await t.db.prepare("UPDATE asset_layouts SET fields = ? WHERE id = 'licenses'").run(JSON.stringify(fields));
+    for (const l of await t.db.prepare('SELECT asset_id, synced FROM asset_links').all() as { asset_id: string; synced: string }[]) {
+      await t.db.prepare('UPDATE asset_links SET synced = ? WHERE asset_id = ?').run(JSON.stringify({ ...JSON.parse(l.synced), cost: '22.00 USD per seat', 'start date': '2026-06-01' }), l.asset_id);
+      await t.db.prepare("DELETE FROM asset_fields WHERE asset_id = ? AND label IN ('Cost', 'Start date')").run(l.asset_id);
+      for (const [label, value] of [['Cost', '22.00 USD per seat'], ['Start date', '2026-06-01']]) await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, "full") VALUES (?, ?, 90, ?, ?, 0)').run(`${l.asset_id}-${label}`, l.asset_id, label!, value!);
     }
-    t.db.prepare("UPDATE asset_fields SET value = 'agreed: 20' WHERE label = 'Cost' AND asset_id = ?").run(a.Mail.id);
+    await t.db.prepare("UPDATE asset_fields SET value = 'agreed: 20' WHERE label = 'Cost' AND asset_id = ?").run(a.Mail.id);
     await syncOf(id); const b = await assets();
     expect(b[M]).not.toHaveProperty('Cost'); expect(b[M]).not.toHaveProperty('Start date'); expect(b.Mail.Cost).toBe('agreed: 20');
   });

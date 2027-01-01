@@ -23,9 +23,9 @@ function bare(x: unknown): unknown {
 }
 const get = async (ctx: ConnectContext, path: string, query: Record<string, string | number | boolean | undefined> = {}) => bare(await fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(ctx.credentials.apiKey ?? ''), query }));
 /** `{data, pagination: {next_offset}}`; the Microsoft 365 part names its lists and puts `next_offset` beside them. */
-function list(ctx: ConnectContext, path: string, query: Record<string, string | boolean> = {}, key = 'data'): Promise<Row[]> {
+async function list(ctx: ConnectContext, path: string, query: Record<string, string | boolean> = {}, key = 'data'): Promise<Row[]> {
   let offset = 0;
-  return collect(async () => {
+  return await collect(async () => {
     const res = (await get(ctx, path, { ...query, limit: 50, offset })) as { pagination?: { next_offset?: number }; next_offset?: number } | null;
     const next = res?.pagination?.next_offset ?? res?.next_offset;
     offset = next ?? 0;
@@ -241,7 +241,7 @@ const slide: Adapter = {
     const sources = clients.map((c) => source(c.client_id, c.name));
     if (devices.some((d) => d.sourceId === none)) sources.push(source(none, 'No client in Slide'));
     const leave = (id: string) => !tenants && id.startsWith('saas:') || !networks && id.startsWith('nets:'), done = await finish(db, row, S, sources, devices, notes, leave);
-    return { ...done, note: comma(done.note ?? '', linkBackups(db, row.id, backups, leave)) || null };
+    return { ...done, note: comma(done.note ?? '', await linkBackups(db, row.id, backups, leave)) || null };
   },
   async test(ctx) {
     await fetchJson(joinUrl(ctx.baseUrl, '/v1/device'), { headers: bearer(ctx.credentials.apiKey ?? ''), query: { limit: 1 } });

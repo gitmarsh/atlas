@@ -13,7 +13,7 @@ const variable = (name: string, more: Rec = {}) => ({ id: `v-${name}`, name, des
 const script = (n: number, name: string, more: Rec = {}) => ({ id: n, name, description: `About ${name}`, active: true, language: 'powershell', architecture: ['64'], operatingSystems: ['Windows'], scriptParameters: [], scriptVariables: [], createdBy: 'Sam Lee', lastUpdatedBy: 'Kim Roe', createdOn: at('2026-01-01'), updatedOn: at('2026-02-01'), ...more });
 
 beforeEach(async () => {
-  t = await makeTestApp(); t.db.prepare('DELETE FROM scripts').run();
+  t = await makeTestApp(); await t.db.prepare('DELETE FROM scripts').run();
   theirs = [script(101, 'Clean up disks'), script(102, 'Join Wi-Fi', { language: 'sh', operatingSystems: ['Mac'] }), script(103, 'Old one', { language: 'batchfile' }), script(9, 'Reboot', { language: 'native' })];
   vi.stubGlobal('fetch', async (u: URL | string) => {
     const path = new URL(String(u)).pathname, json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
@@ -65,13 +65,13 @@ it('turns variables into parameters, and keeps no password', async () => {
   expect(p.days).toMatchObject({ type: 'number', source: { from: 'text', text: '30' } }); expect(p.forceIt).toMatchObject({ type: 'switch', source: { from: 'text', text: 'true' } });
   expect(p.mode).toMatchObject({ type: 'choice', options: ['Fast', 'Slow'], source: { from: 'text', text: 'Fast' } }); expect(p.adminPassword).toMatchObject({ type: 'secret', source: null }); expect(p.passwordNeverExpires).toMatchObject({ type: 'switch' });
   expect(s.synced.presets).toEqual(['-Mode Fast']);
-  expect(JSON.stringify(t.db.prepare('SELECT * FROM scripts').all()) + JSON.stringify(t.db.prepare('SELECT * FROM script_links').all())).not.toMatch(/hunter22|abcd1234/);
+  expect(JSON.stringify(await t.db.prepare('SELECT * FROM scripts').all()) + JSON.stringify(await t.db.prepare('SELECT * FROM script_links').all())).not.toMatch(/hunter22|abcd1234/);
 });
 
 it('hides a preset that gives a password away', async () => {
   theirs = [script(101, 'Map', { scriptParameters: ['-User a -Password hunter22', '-All'] })]; await sync();
   expect((await named('Map')).synced.presets).toEqual(['Left out: it looks like it holds a password', '-All']);
-  expect(JSON.stringify(t.db.prepare('SELECT * FROM script_links').all())).not.toContain('hunter22');
+  expect(JSON.stringify(await t.db.prepare('SELECT * FROM script_links').all())).not.toContain('hunter22');
 });
 
 it('keeps up with NinjaOne, but what somebody typed stays', async () => {

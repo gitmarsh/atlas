@@ -10,6 +10,7 @@ import { ApiError, parse } from '../http.js';
 import { getSettings } from '../identity/shared.js';
 import { codeIsCurrent, syncedOf } from '../integrations/script-sync.js';
 import { findSecrets, Mask } from '../lib/script-secrets.js';
+import { mapSeq } from '../lib/seq.js';
 import { removeRecordMeta } from '../records.js';
 import { fill, fillSchema, loosen, paramsOf, paramsSchema } from '../lib/sources.js';
 import { companyName, creatorName, log, meta, params, requireCompany } from '../slices/shared.js';
@@ -43,11 +44,11 @@ function secretsIn(r: ScriptRow) {
   const found = findSecrets(r.body).map((s) => ({ line: s.line, what: s.what })); known.set(r.id, { of, found }); return found;
 }
 
-export function scriptJson(db: DB, r: ScriptRow) {
+export async function scriptJson(db: DB, r: ScriptRow) {
   return {
-    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, category: r.category, description: r.description, body: r.body, params: paramsOf(r.params), from: r.from_id, fromAt: r.from_at, synced: syncedOf(db, r),
-    versions: one<{ n: number }>(db, 'SELECT COUNT(*) n FROM script_versions WHERE script_id = ?', r.id)!.n,
-    secrets: secretsIn(r), updatedBy: r.updated_by, ...meta(r, creatorName(db, r.created_by)),
+    id: r.id, company: r.company_id ?? '', name: r.name, language: r.language, category: r.category, description: r.description, body: r.body, params: paramsOf(r.params), from: r.from_id, fromAt: r.from_at, synced: await syncedOf(db, r),
+    versions: (await one<{ n: number }>(db, 'SELECT COUNT(*) n FROM script_versions WHERE script_id = ?', r.id))!.n,
+    secrets: secretsIn(r), updatedBy: r.updated_by, ...meta(r, await creatorName(db, r.created_by)),
   };
 }
 
@@ -65,85 +66,83 @@ export function scriptFile(r: ScriptRow): { name: string; bytes: Buffer } {
 
 const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db }) => {
   const LARGE = { bodyLimit: 4 * 1024 * 1024 };
-  const load = (id: string): ScriptRow => { const r = one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', id); if (!r) throw ApiError.notFound('Script'); return r; };
-  const list = (where: string, ...args: string[]) => ({ items: all<ScriptRow>(db, `SELECT * FROM scripts WHERE archived_at IS NULL AND ${where} ORDER BY name COLLATE NOCASE`, ...args).map((r) => scriptJson(db, r)) });
-  const create = (user: { id: string; name: string }, companyId: string | null, b: z.infer<typeof schema>, from: ScriptRow | null = null): ScriptRow => {
+  const load = async (id: string): Promise<ScriptRow> => { const r = await one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', id); if (!r) throw ApiError.notFound('Script'); return r; };
+  const list = async (where: string, ...args: string[]) => ({ items: await mapSeq((await all<ScriptRow>(db, `SELECT * FROM scripts WHERE archived_at IS NULL AND ${where} ORDER BY name COLLATE NOCASE`, ...args)), (r) => scriptJson(db, r)) });
+  const create = async (user: { id: string; name: string }, companyId: string | null, b: z.infer<typeof schema>, from: ScriptRow | null = null): Promise<ScriptRow> => {
     const id = newId('scr'), now = nowIso();
-    run(db, 'INSERT INTO scripts (id, company_id, name, language, category, description, body, params, from_id, from_at, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    await run(db, 'INSERT INTO scripts (id, company_id, name, language, category, description, body, params, from_id, from_at, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id, companyId, b.name, b.language, b.category, b.description, b.body, JSON.stringify(b.params), from?.id ?? null, from?.updated_at ?? null, now, now, user.id, user.name);
-    return load(id);
+    return await load(id);
   };
 
-  app.get('/api/companies/:cid/scripts', async (req) => list('company_id = ?', requireCompany(db, params(req).cid).id));
+  app.get('/api/companies/:cid/scripts', async (req) => list('company_id = ?', (await requireCompany(db, params(req).cid)).id));
   app.get('/api/scripts', async () => list('company_id IS NULL'));
   app.get('/api/global/scripts', async () => list('1 = 1'));
 
   for (const [url, client] of [['/api/companies/:cid/scripts', true], ['/api/scripts', false]] as const) {
     app.post(url, LARGE, async (req, reply) => {
-      const companyId = client ? requireCompany(db, params(req).cid).id : null, body = parse(schema, req.body);
-      const row = tx(db, () => { const r = create(req.user!, companyId, body); log(db, req, { action: 'created', title: r.name, record: { type: 'script', id: r.id }, companyId }); return r; });
-      return reply.code(201).send(scriptJson(db, row));
+      const companyId = client ? (await requireCompany(db, params(req).cid)).id : null, body = parse(schema, req.body);
+      const row = await tx(db, async () => { const r = await create(req.user!, companyId, body); await log(db, req, { action: 'created', title: r.name, record: { type: 'script', id: r.id }, companyId }); return r; });
+      return reply.code(201).send(await scriptJson(db, row));
     });
   }
 
-  app.get('/api/scripts/:id', async (req) => scriptJson(db, load(params(req).id)));
+  app.get('/api/scripts/:id', async (req) => scriptJson(db, await load(params(req).id)));
 
-  app.put('/api/scripts/:id', LARGE, async (req) => {
+  app.put('/api/scripts/:id', LARGE, async (req) => tx(db, async () => {
     const b = parse(changeSchema, req.body), user = req.user!;
-    return tx(db, () => {
-      const row = load(params(req).id);
+    return await (async () => {
+      const row = await load(params(req).id);
       if (b.was && b.was !== row.updated_at) throw new ApiError(409, 'conflict', `${row.updated_by || 'Somebody'} saved this script while you were working on it`);
-      const source = b.current && row.from_id ? one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', row.from_id) : null;
+      const source = b.current && row.from_id ? await one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', row.from_id) : null;
       if (b.body !== undefined && b.body !== row.body && row.body.trim()) {
-        run(db, 'INSERT INTO script_versions (id, script_id, body, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)', newId('sv'), row.id, row.body, row.updated_at, row.updated_by);
-        run(db, 'DELETE FROM script_versions WHERE script_id = ? AND id NOT IN (SELECT id FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
+        await run(db, 'INSERT INTO script_versions (id, script_id, body, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)', newId('sv'), row.id, row.body, row.updated_at, row.updated_by);
+        await run(db, 'DELETE FROM script_versions WHERE script_id = ? AND id NOT IN (SELECT id FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, seq DESC LIMIT ?)', row.id, row.id, KEEP);
       }
-      run(db, 'UPDATE scripts SET name = ?, language = ?, category = ?, description = ?, body = ?, params = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+      await run(db, 'UPDATE scripts SET name = ?, language = ?, category = ?, description = ?, body = ?, params = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
         b.name ?? row.name, b.language ?? row.language, b.category ?? row.category, b.description ?? row.description, b.body ?? row.body, b.params ? JSON.stringify(b.params) : row.params, source?.updated_at ?? row.from_at, nowIso(), user.name, row.id);
-      if (b.current || (b.body?.trim() && !row.body.trim())) codeIsCurrent(db, row.id);
-      const next = load(row.id);
-      log(db, req, { action: 'updated', title: next.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
-      return scriptJson(db, next);
-    });
-  });
+      if (b.current || (b.body?.trim() && !row.body.trim())) await codeIsCurrent(db, row.id);
+      const next = await load(row.id);
+      await log(db, req, { action: 'updated', title: next.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
+      return await scriptJson(db, next);
+    })();
+  }));
 
-  app.delete('/api/scripts/:id', async (req) => {
-    const row = load(params(req).id);
-    tx(db, () => {
-      run(db, 'DELETE FROM scripts WHERE id = ?', row.id); known.delete(row.id);
-      removeRecordMeta(db, 'script', row.id); run(db, "DELETE FROM fill_choices WHERE record_type = 'script' AND record_id = ?", row.id);
-      log(db, req, { action: 'deleted', title: row.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
-    });
+  app.delete('/api/scripts/:id', async (req) => tx(db, async () => {
+    const row = await load(params(req).id);
+    await run(db, 'DELETE FROM scripts WHERE id = ?', row.id); known.delete(row.id);
+    await removeRecordMeta(db, 'script', row.id); await run(db, "DELETE FROM fill_choices WHERE record_type = 'script' AND record_id = ?", row.id);
+    await log(db, req, { action: 'deleted', title: row.name, record: { type: 'script', id: row.id }, companyId: row.company_id });
     return { ok: true };
-  });
+  }));
 
   /** A client gets a script of its own, which can then differ. */
   app.post('/api/scripts/:id/copy', async (req, reply) => {
-    const row = load(params(req).id), { companyId, name } = parse(z.object({ companyId: z.string().nullable(), name: schema.shape.name.optional() }), req.body), to = companyId ? requireCompany(db, companyId) : null;
-    const made = tx(db, () => {
-      const r = create(req.user!, to?.id ?? null, { ...row, name: name ?? row.name, params: row.company_id && row.company_id !== to?.id ? loosen(db, paramsOf(row.params)) : paramsOf(row.params) }, to && !row.company_id ? row : null);
-      log(db, req, { action: `copied to ${to?.name ?? 'the script library'}`, title: row.name, record: { type: 'script', id: r.id }, companyId: to?.id ?? null });
+    const row = await load(params(req).id), { companyId, name } = parse(z.object({ companyId: z.string().nullable(), name: schema.shape.name.optional() }), req.body), to = companyId ? await requireCompany(db, companyId) : null;
+    const made = await tx(db, async () => {
+      const r = await create(req.user!, to?.id ?? null, { ...row, name: name ?? row.name, params: row.company_id && row.company_id !== to?.id ? await loosen(db, paramsOf(row.params)) : paramsOf(row.params) }, to && !row.company_id ? row : null);
+      await log(db, req, { action: `copied to ${to?.name ?? 'the script library'}`, title: row.name, record: { type: 'script', id: r.id }, companyId: to?.id ?? null });
       return r;
     });
-    return reply.code(201).send(scriptJson(db, made));
+    return reply.code(201).send(await scriptJson(db, made));
   });
 
-  app.get('/api/scripts/:id/versions', async (req) => ({ items: all<VersionRow & { lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, char(10), '')) + 1 AS lines FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, rowid DESC", load(params(req).id).id).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
+  app.get('/api/scripts/:id/versions', async (req) => ({ items: (await all<VersionRow & { lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, chr(10), '')) + 1 AS lines FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, seq DESC", (await load(params(req).id)).id)).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
   app.get('/api/scripts/:id/versions/:vid', async (req) => {
-    const v = one<VersionRow>(db, 'SELECT * FROM script_versions WHERE id = ? AND script_id = ?', (req.params as { vid: string }).vid, load(params(req).id).id);
+    const v = await one<VersionRow>(db, 'SELECT * FROM script_versions WHERE id = ? AND script_id = ?', (req.params as { vid: string }).vid, (await load(params(req).id)).id);
     if (!v) throw ApiError.notFound('Version');
     return { id: v.id, at: v.saved_at, by: v.saved_by, body: v.body };
   });
 
   app.get('/api/scripts/:id/download', async (req, reply) => {
-    const { name, bytes } = scriptFile(load(params(req).id));
+    const { name, bytes } = scriptFile(await load(params(req).id));
     return reply.header('Content-Type', 'application/octet-stream').header('Cache-Control', 'no-store').header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`).send(bytes);
   });
 
   /** The script with the values of a client. Secrets are dots until `reveal`, which is written to the activity log. */
   app.post('/api/scripts/:id/fill', async (req, reply) => {
-    const row = load(params(req).id), b = parse(fillSchema, req.body);
-    return reply.header('Cache-Control', 'no-store').send({ ...fill(db, req, { type: 'script', id: row.id, companyId: row.company_id, name: row.name, syntax: row.language, file: fileName(row), body: row.body, params: paramsOf(row.params) }, b), file: fileName(row) });
+    const row = await load(params(req).id), b = parse(fillSchema, req.body);
+    return reply.header('Cache-Control', 'no-store').send({ ...await fill(db, req, { type: 'script', id: row.id, companyId: row.company_id, name: row.name, syntax: row.language, file: fileName(row), body: row.body, params: paramsOf(row.params) }, b), file: fileName(row) });
   });
 
   /* ---------- the assistant beside the editor ---------- */
@@ -154,7 +153,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
   app.post('/api/assistant/script', LARGE, async (req) => {
     const b = parse(askSchema, req.body), user = req.user!, mask = new Mask();
     if (b.body.length > 120_000) throw ApiError.badRequest('The script is too long for the assistant. Mark the part it should look at and paste that into a script of its own');
-    const about = { instance: getSettings<{ instance?: string }>(db, 'general')?.instance ?? 'Atlas', person: user.name, client: b.companyId ? companyName(db, b.companyId) : null, today: nowIso().slice(0, 10) };
+    const about = { instance: (await getSettings<{ instance?: string }>(db, 'general'))?.instance ?? 'Atlas', person: user.name, client: b.companyId ? await companyName(db, b.companyId) : null, today: nowIso().slice(0, 10) };
     const prompt = b.kind ? aiTextPrompt({ ...about, kind: b.kind, description: mask.hide(b.description) }) : scriptPrompt({ ...about, language: b.language });
     // The script first, so that a value it gives away is also hidden where the conversation repeats it.
     const body = mask.hide(b.body), selection = mask.hide(b.selection), turns = b.turns.map((t) => ({ role: t.role, text: mask.hide(t.text) }));

@@ -47,11 +47,11 @@ const meraki: Adapter = {
     return out;
   },
   async sync(db, row, key) {
-    if (key === 'networks') return syncMerakiNetworks(db, row);
+    if (key === 'networks') return await syncMerakiNetworks(db, row);
     if (key !== 'assets') return null;
     const base = contextFor(row), notes: string[] = [], extra = optional(notes), orgs = await list(base, '/organizations'), single = orgs.length === 1;
     const from = orgs.map((o) => source(o.id, o.name)), devices: Device[] = [], read = new Set<string>(), unread: string[] = [], refused: ConnectError[] = [];
-    const clients = new Map(sources(db, row.id).map((s) => [s.external_id, s.client_id])), mapped = (id: string) => !!(clients.get(id) ?? row.company_id);
+    const clients = new Map((await sources(db, row.id)).map((s) => [s.external_id, s.client_id])), mapped = (id: string) => !!(clients.get(id) ?? row.company_id);
     await pool(orgs, ORGS_AT_ONCE, async (org) => {
       const id = String(org.id), ctx = inOrg(base, id);
       let nets: Map<string, Row>, found: Row[];
@@ -81,12 +81,12 @@ const meraki: Adapter = {
     });
     if (refused.length && !read.size) throw refused[0]!;
     // What could not be read is neither changed nor marked as gone: an organization that refused, licenses, the organization itself.
-    const kept = new Set(all<{ external_id: string; source_id: string }>(db, 'SELECT external_id, source_id FROM asset_links WHERE integration_id = ?', row.id)
+    const kept = new Set((await all<{ external_id: string; source_id: string }>(db, 'SELECT external_id, source_id FROM asset_links WHERE integration_id = ?', row.id))
       .filter((l) => refused.length > 0 && !read.has(l.source_id) || unread.some((x) => l.external_id === x || l.external_id.startsWith(`${x}:`))).map((l) => l.external_id));
     // The same trouble at many sites is one note.
     const often = new Map<string, number>();
     for (const n of notes) often.set(n, (often.get(n) ?? 0) + 1);
-    return finish(db, row, M, from, devices, [...often].map(([n, x]) => (x > 1 ? `${n}, ${x} times` : n)), (id) => kept.has(id));
+    return await finish(db, row, M, from, devices, [...often].map(([n, x]) => (x > 1 ? `${n}, ${x} times` : n)), (id) => kept.has(id));
   },
 };
 export default meraki;

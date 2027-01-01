@@ -8,6 +8,7 @@ import { all, newId, nowIso, one, run, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { passwordAccess } from '../identity/access.js';
 import { getSettings } from '../identity/shared.js';
+import { mapSeq } from '../lib/seq.js';
 import { logActivity } from '../records.js';
 import { decryptSecret, encryptSecret } from '../slices/crypto.js';
 import { otpCode, parseOtp } from '../slices/totp.js';
@@ -36,102 +37,102 @@ const links: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) =>
   const { db } = ctx;
   for (const p of ['/api/public/link', '/api/public/link/open', '/api/public/link/submit']) ctx.publicPaths.add(p);
 
-  const password = (req: FastifyRequest): PasswordRow => {
-    const row = one<PasswordRow>(db, 'SELECT id, company_id, name, username, secret, url, notes, otp FROM passwords WHERE id = ?', (req.params as { id: string }).id);
-    if (!row || !passwordAccess(db, req.user!).has(row.company_id)) throw ApiError.notFound('Password');
+  const password = async (req: FastifyRequest): Promise<PasswordRow> => {
+    const row = await one<PasswordRow>(db, 'SELECT id, company_id, name, username, secret, url, notes, otp FROM passwords WHERE id = ?', (req.params as { id: string }).id);
+    if (!row || !(await passwordAccess(db, req.user!)).has(row.company_id)) throw ApiError.notFound('Password');
     return row;
   };
-  const link = (req: FastifyRequest, p: PasswordRow): ShareRow => {
-    const row = one<ShareRow>(db, 'SELECT * FROM password_shares WHERE id = ? AND password_id = ?', (req.params as { lid: string }).lid, p.id);
+  const link = async (req: FastifyRequest, p: PasswordRow): Promise<ShareRow> => {
+    const row = await one<ShareRow>(db, 'SELECT * FROM password_shares WHERE id = ? AND password_id = ?', (req.params as { lid: string }).lid, p.id);
     if (!row) throw ApiError.notFound('Link');
     return row;
   };
   const log = (p: PasswordRow, action: string, user: { id: string; name: string } | null, who = 'Someone with the link') =>
     logActivity(db, { actorUserId: user?.id ?? null, actorName: user?.name ?? who, action, title: p.name, record: { type: 'password', id: p.id }, companyId: p.company_id });
-  const out = (s: ShareRow) => ({ id: s.id, kind: s.kind, fields: JSON.parse(s.fields) as string[], message: s.message, once: s.once === 1, uses: s.uses, received: s.submission !== '', created: s.created_at, expires: s.expires_at,
-    by: one<{ name: string }>(db, 'SELECT name FROM users WHERE id = ?', s.created_by)?.name ?? '' });
+  const out = async (s: ShareRow) => ({ id: s.id, kind: s.kind, fields: JSON.parse(s.fields) as string[], message: s.message, once: s.once === 1, uses: s.uses, received: s.submission !== '', created: s.created_at, expires: s.expires_at,
+    by: (await one<{ name: string }>(db, 'SELECT name FROM users WHERE id = ?', s.created_by))?.name ?? '' });
   // An expired link goes, unless it holds an answer nobody has looked at yet.
   const sweep = () => run(db, "DELETE FROM password_shares WHERE expires_at <= ? AND submission = ''", nowIso());
 
   /* ---------- inside Atlas ---------- */
   app.get('/api/passwords/:id/links', async (req) => {
-    const p = password(req);
-    sweep();
-    return { items: all<ShareRow>(db, 'SELECT * FROM password_shares WHERE password_id = ? ORDER BY created_at DESC', p.id).map(out) };
+    const p = await password(req);
+    await sweep();
+    return { items: await mapSeq((await all<ShareRow>(db, 'SELECT * FROM password_shares WHERE password_id = ? ORDER BY created_at DESC', p.id)), out) };
   });
 
-  const sharing = () => getSettings<{ sharing?: boolean }>(db, 'security')?.sharing !== false;
+  const sharing = async () => (await getSettings<{ sharing?: boolean }>(db, 'security'))?.sharing !== false;
 
   app.post('/api/passwords/:id/links', async (req, reply) => {
-    if (!sharing()) throw ApiError.forbidden('An administrator turned off sharing outside Atlas');
-    const p = password(req), body = parse(createSchema, req.body), user = req.user!;
-    sweep();
-    if (one<{ n: number }>(db, 'SELECT COUNT(*) n FROM password_shares WHERE password_id = ?', p.id)!.n >= PER_PASSWORD) throw ApiError.badRequest('This password has too many links. Delete some first');
+    if (!await sharing()) throw ApiError.forbidden('An administrator turned off sharing outside Atlas');
+    const p = await password(req), body = parse(createSchema, req.body), user = req.user!;
+    await sweep();
+    if ((await one<{ n: number }>(db, 'SELECT COUNT(*) n FROM password_shares WHERE password_id = ?', p.id))!.n >= PER_PASSWORD) throw ApiError.badRequest('This password has too many links. Delete some first');
     const token = randomBytes(32).toString('base64url'), id = newId('lnk'), now = Date.now();
-    tx(db, () => {
-      run(db, 'INSERT INTO password_shares (id, password_id, kind, token_hash, fields, message, once, created_at, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    await tx(db, async () => {
+      await run(db, 'INSERT INTO password_shares (id, password_id, kind, token_hash, fields, message, once, created_at, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id, p.id, body.kind, hash(token), JSON.stringify([...new Set(body.fields)]), body.message, body.once ? 1 : 0, new Date(now).toISOString(), new Date(now + body.hours * 3600e3).toISOString(), user.id);
-      log(p, body.kind === 'share' ? 'created a share link for' : 'created a request link for', user);
+      await log(p, body.kind === 'share' ? 'created a share link for' : 'created a request link for', user);
     });
     // The token is shown this once; Atlas cannot show the link again.
-    return reply.code(201).send({ ...out(one<ShareRow>(db, 'SELECT * FROM password_shares WHERE id = ?', id)!), path: `/share.html#${token}` });
+    return reply.code(201).send({ ...await out((await one<ShareRow>(db, 'SELECT * FROM password_shares WHERE id = ?', id))!), path: `/share.html#${token}` });
   });
 
-  app.delete('/api/passwords/:id/links/:lid', async (req) => {
-    const p = password(req), s = link(req, p);
-    tx(db, () => { run(db, 'DELETE FROM password_shares WHERE id = ?', s.id); log(p, 'deleted a link of', req.user!); });
+  app.delete('/api/passwords/:id/links/:lid', async (req) => tx(db, async () => {
+    const p = await password(req), s = await link(req, p);
+    await run(db, 'DELETE FROM password_shares WHERE id = ?', s.id); await log(p, 'deleted a link of', req.user!);
     return { ok: true };
-  });
+  }));
 
   /** What arrived through a request. The page puts it in the edit form; nothing changes until that is saved. */
   app.get('/api/passwords/:id/links/:lid/submission', async (req) => {
-    const p = password(req), s = link(req, p);
+    const p = await password(req), s = await link(req, p);
     if (!s.submission) throw ApiError.notFound('Answer');
     const answer = decryptSecret(s.submission);
     if (!answer) throw new ApiError(500, 'internal', 'This answer cannot be decrypted with the current ATLAS_SECRET');
-    log(p, 'opened a received login for', req.user!);
+    await log(p, 'opened a received login for', req.user!);
     return JSON.parse(answer) as Record<string, string>;
   });
 
   /* ---------- for the person with the link ---------- */
   // One answer for unknown, used and expired links, so that trying tokens teaches nothing.
-  const open = (token: string, kind?: 'share' | 'request'): { s: ShareRow; p: PasswordRow } => {
-    const s = one<ShareRow>(db, 'SELECT * FROM password_shares WHERE token_hash = ? AND expires_at > ?', hash(token), nowIso());
-    if (!sharing() || !s || (kind && s.kind !== kind) || (s.once && s.uses > 0) || s.submission) throw new ApiError(404, 'not_found', 'This link has expired or was already used');
-    return { s, p: one<PasswordRow>(db, 'SELECT id, company_id, name, username, secret, url, notes, otp FROM passwords WHERE id = ?', s.password_id)! };
+  const open = async (token: string, kind?: 'share' | 'request'): Promise<{ s: ShareRow; p: PasswordRow }> => {
+    const s = await one<ShareRow>(db, 'SELECT * FROM password_shares WHERE token_hash = ? AND expires_at > ?', hash(token), nowIso());
+    if (!await sharing() || !s || (kind && s.kind !== kind) || (s.once && s.uses > 0) || s.submission) throw new ApiError(404, 'not_found', 'This link has expired or was already used');
+    return { s, p: (await one<PasswordRow>(db, 'SELECT id, company_id, name, username, secret, url, notes, otp FROM passwords WHERE id = ?', s.password_id))! };
   };
 
   /** Describes the link without using it up: chat apps and mail scanners open links to preview them. */
   app.post('/api/public/link', async (req) => {
-    const { s, p } = open(parse(tokenSchema, req.body).token);
-    return { kind: s.kind, fields: JSON.parse(s.fields), message: s.message, once: s.once === 1, expires: s.expires_at, from: one<{ name: string }>(db, 'SELECT name FROM users WHERE id = ?', s.created_by)?.name ?? '', ...(s.kind === 'request' ? { name: p.name } : {}) };
+    const { s, p } = await open(parse(tokenSchema, req.body).token);
+    return { kind: s.kind, fields: JSON.parse(s.fields), message: s.message, once: s.once === 1, expires: s.expires_at, from: (await one<{ name: string }>(db, 'SELECT name FROM users WHERE id = ?', s.created_by))?.name ?? '', ...(s.kind === 'request' ? { name: p.name } : {}) };
   });
 
-  app.post('/api/public/link/open', async (req) => {
+  app.post('/api/public/link/open', async (req) => tx(db, async () => {
     const { token } = parse(tokenSchema, req.body);
-    return tx(db, () => {
-      const { s, p } = open(token, 'share');
-      run(db, 'UPDATE password_shares SET uses = uses + 1 WHERE id = ?', s.id);
-      log(p, 'viewed through a share link', null);
+    return await (async () => {
+      const { s, p } = await open(token, 'share');
+      await run(db, 'UPDATE password_shares SET uses = uses + 1 WHERE id = ?', s.id);
+      await log(p, 'viewed through a share link', null);
       const otp = parseOtp(decryptSecret(p.otp));
       const values: Record<string, string> = { username: p.username, password: decryptSecret(p.secret), url: p.url, notes: p.notes, otp: otp ? otpCode(otp).code : '' };
       return { name: p.name, values: Object.fromEntries((JSON.parse(s.fields) as string[]).map((f) => [f, values[f] ?? ''])) };
-    });
-  });
+    })();
+  }));
 
-  app.post('/api/public/link/submit', async (req) => {
+  app.post('/api/public/link/submit', async (req) => tx(db, async () => {
     const body = parse(submitSchema, req.body);
-    return tx(db, () => {
-      const { s, p } = open(body.token, 'request');
+    return await (async () => {
+      const { s, p } = await open(body.token, 'request');
       const asked = JSON.parse(s.fields) as (typeof FIELDS)[number][];
       const answer = Object.fromEntries(asked.map((f) => [f, body[f] ?? '']).filter(([, v]) => v !== ''));
       if (!Object.keys(answer).length) throw ApiError.badRequest('Fill in at least one field');
       if (answer.otp && !parseOtp(answer.otp)) throw ApiError.badRequest('Validation failed', { otp: 'This is not a valid one-time password key' });
-      run(db, 'UPDATE password_shares SET submission = ?, uses = uses + 1 WHERE id = ?', encryptSecret(JSON.stringify(answer)), s.id);
-      log(p, 'sent a login for', null);
+      await run(db, 'UPDATE password_shares SET submission = ?, uses = uses + 1 WHERE id = ?', encryptSecret(JSON.stringify(answer)), s.id);
+      await log(p, 'sent a login for', null);
       return { ok: true };
-    });
-  });
+    })();
+  }));
 };
 
 export default links;

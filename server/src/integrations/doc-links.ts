@@ -21,32 +21,38 @@ export const baseOf = (l: DocLink) => JSON.parse(l.base) as Base;
 export const clashOf = (l: Pick<DocLink, 'clash'>) => (l.clash ? (JSON.parse(l.clash) as string[]) : []);
 /** A machine can have two: a document and its custom fields. The one that needs a person comes first. */
 export const linksOf = (db: DB, type: DocRecord, id: string) => all<DocLink>(db, "SELECT * FROM doc_links WHERE record_type = ? AND record_id = ? ORDER BY clash = '', problem = '', kind", type, id);
-export const linkOf = (db: DB, type: DocRecord, id: string) => linksOf(db, type, id)[0] ?? null;
+export const linkOf = async (db: DB, type: DocRecord, id: string) => (await linksOf(db, type, id))[0] ?? null;
 
 type Shown = Pick<DocLink, 'record_id' | 'clash' | 'problem' | 'kind' | 'external_id'> & { name: string; config: string; own: number };
-const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, l.guest = 1 OR (l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id)) AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
+const SHOWN = 'SELECT l.record_id, l.clash, l.problem, l.kind, l.external_id, i.name, i.config, CASE WHEN l.guest = 1 OR (l.kind = \'fields\' AND EXISTS (SELECT 1 FROM asset_links a WHERE a.asset_id = l.record_id)) THEN 1 ELSE 0 END AS own FROM doc_links l JOIN integrations i ON i.id = l.integration_id WHERE l.resting = 0 AND l.record_type = ?';
 const shape = (r: Shown) => { const mode = kindMode(r, r.kind); return mode && { name: r.name, mode, clash: clashOf(r).length, problem: r.problem, /** An asset of its own: a device, or a location that has a record. */ device: r.own === 1 }; };
 /** null for a record that is not synced, or whose connection has documentation turned off. */
-export function docJson(db: DB, type: DocRecord, id: string) {
-  const list = all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).filter((x) => !!x);
+export const docJson = async (db: DB, type: DocRecord, id: string) => (await docsJson(db, type, [id])).get(id) ?? null;
+/** For many records at once. */
+export async function docsJson(db: DB, type: DocRecord, ids: string[]) {
+  const found = new Map<string, NonNullable<ReturnType<typeof shape>>[]>();
+  for (const r of await all<Shown>(db, `${SHOWN} AND l.record_id IN (SELECT jsonb_array_elements_text(?::jsonb))`, type, JSON.stringify(ids))) { const s = shape(r); if (s) found.set(r.record_id, [...(found.get(r.record_id) ?? []), s]); }
+  return new Map([...found].map(([id, list]) => [id, together(list)]));
+}
+function together(list: NonNullable<ReturnType<typeof shape>>[]) {
   return list.length ? { ...(list.find((x) => x.clash || x.problem) ?? list.find((x) => x.mode === 'in') ?? list[0]!), device: list.every((x) => x.device) } : null;
 }
-export const docJsonAll = (db: DB, type: DocRecord) => new Map(all<Shown>(db, SHOWN, type).map((r) => [r.record_id, shape(r)]));
+export const docJsonAll = async (db: DB, type: DocRecord) => new Map((await all<Shown>(db, SHOWN, type)).map((r) => [r.record_id, shape(r)]));
 
 /** The connection that is right about the synced values of this record, when they are read-only copies. */
-export const ownerOf = (db: DB, type: string, id: string): string | null => (type === 'article' || type === 'asset' ? all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id).map(shape).find((x) => x && x.mode === 'in')?.name ?? null : null);
+export const ownerOf = async (db: DB, type: string, id: string): Promise<string | null> => (type === 'article' || type === 'asset' ? (await all<Shown>(db, `${SHOWN} AND l.record_id = ?`, type, id)).map(shape).find((x) => x && x.mode === 'in')?.name ?? null : null);
 /** `whole`: about the record itself. A device or a location is an asset of its own, only its custom fields are copies. */
-export function refuseCopy(db: DB, type: string, id: string, whole = false): void {
-  if (whole && type === 'asset' && docJson(db, 'asset', id)?.device) return;
-  const by = ownerOf(db, type, id);
+export async function refuseCopy(db: DB, type: string, id: string, whole = false): Promise<void> {
+  if (whole && type === 'asset' && (await docJson(db, 'asset', id))?.device) return;
+  const by = await ownerOf(db, type, id);
   if (by) throw new ApiError(409, 'conflict', `This is a copy from ${by}. Change it there, and it changes here with the next sync`);
 }
 
 /** For the list of connections: how many need a person. */
-export function docState(db: DB, integrationId: string) {
-  return all<{ type: DocRecord; id: string; name: string; client: string | null; problem: string }>(db, `SELECT l.record_type AS type, l.record_id AS id, COALESCE(a.name, s.name) AS name, c.name AS client, l.problem FROM doc_links l
+export async function docState(db: DB, integrationId: string) {
+  return await all<{ type: DocRecord; id: string; name: string; client: string | null; problem: string }>(db, `SELECT l.record_type AS type, l.record_id AS id, COALESCE(a.name, s.name) AS name, c.name AS client, l.problem FROM doc_links l
     LEFT JOIN articles a ON l.record_type = 'article' AND a.id = l.record_id LEFT JOIN assets s ON l.record_type = 'asset' AND s.id = l.record_id LEFT JOIN companies c ON c.id = COALESCE(a.company_id, s.company_id)
-    WHERE l.integration_id = ? AND l.resting = 0 AND (l.clash <> '' OR l.problem <> '') AND COALESCE(a.id, s.id) IS NOT NULL ORDER BY name COLLATE NOCASE LIMIT 500`, integrationId);
+    WHERE l.integration_id = ? AND l.resting = 0 AND (l.clash <> '' OR l.problem <> '') AND COALESCE(a.id, s.id) IS NOT NULL ORDER BY COALESCE(a.name, s.name) COLLATE NOCASE LIMIT 500`, integrationId);
 }
 /** Its fields are not chosen any more. The values stay, as ordinary ones, and are found again when they are. */
 export const restLink = (db: DB, l: DocLink) => run(db, 'UPDATE doc_links SET resting = 1 WHERE integration_id = ? AND kind = ? AND external_id = ?', l.integration_id, l.kind, l.external_id);

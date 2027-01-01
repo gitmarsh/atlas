@@ -64,7 +64,7 @@ it('archives, restores, moves and deletes like any record', async () => {
   expect((await get(t, '/api/activity')).json().items[0]).toMatchObject({ action: 'moved to the script library', title: 'Disk space' });
   await put(t, `/api/scripts/${s.id}`, { body: 'x' });
   expect((await t.asAdmin({ method: 'DELETE', url: `/api/scripts/${s.id}` })).statusCode).toBe(200);
-  expect(t.db.prepare('SELECT COUNT(*) n FROM script_versions').get()).toEqual({ n: 0 });
+  expect(await t.db.prepare('SELECT COUNT(*) n FROM script_versions').get()).toEqual({ n: 0 });
 });
 
 it('downloads a file its system can read', async () => {

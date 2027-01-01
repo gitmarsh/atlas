@@ -22,14 +22,14 @@ const activity: RoutePlugin = (app, ctx) => {
     if (q.action) { where.push('action = ?'); args.push(q.action); }
     if (q.type) { where.push('record_type = ?'); args.push(q.type); }
     if (q.companyId) { where.push('company_id = ?'); args.push(q.companyId); }
-    if (q.q) { where.push("title LIKE ? ESCAPE '\\'"); args.push(`%${q.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`); }
-    const rows = all<ActivityRow>(
+    if (q.q) { where.push("title ILIKE ? ESCAPE '\\'"); args.push(`%${q.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`); }
+    const rows = await all<ActivityRow>(
       ctx.db,
       `SELECT id, actor_name, action, title, record_type, record_id, company_id, created_at FROM activity_log
-       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC`,
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, seq DESC`,
       ...args,
     );
-    const visible = recordFilter(ctx.db, req.user!);
+    const visible = await recordFilter(ctx.db, req.user!);
     return { items: rows.filter((r) => visible(r.record_type, r.record_id, r.company_id)).map(activityOut) };
   });
 };

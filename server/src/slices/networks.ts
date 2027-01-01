@@ -15,17 +15,17 @@ export const byAddress = (a: { cidr: string }, b: { cidr: string }) => { const x
 export const rangeOf = (cidr: string) => { const i = parseCidr(cidr)!; return { from: i.network, to: i.network + i.total - 1 }; };
 
 /** The addresses that assets of this client name in their fields, like "192.168.1.5" or "https://10.0.0.1:443". */
-function namedByAssets(db: DB, companyId: string): number[] {
-  const values = all<{ value: string }>(db, "SELECT f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.value GLOB '*[0-9].[0-9]*.[0-9]*.[0-9]*' AND f.value NOT LIKE 'v1:%'", companyId);
+async function namedByAssets(db: DB, companyId: string): Promise<number[]> {
+  const values = await all<{ value: string }>(db, "SELECT f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.value ~ '[0-9][.][0-9].*[.][0-9].*[.][0-9]' AND f.value NOT ILIKE 'v1:%'", companyId);
   return values.flatMap((v) => v.value.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]|\/\d)/g) ?? []).map((a) => ipNumber(a)).filter((n): n is number => n !== null);
 }
 
 /** `named`: hand over one map for a whole list, so that the assets of a client are looked through once. */
-export function networkJson(db: DB, r: NetworkRow, named = new Map<string, number[]>()) {
-  if (!named.has(r.company_id)) named.set(r.company_id, namedByAssets(db, r.company_id));
+export async function networkJson(db: DB, r: NetworkRow, named = new Map<string, number[]>()) {
+  if (!named.has(r.company_id)) named.set(r.company_id, await namedByAssets(db, r.company_id));
   const info = parseCidr(r.cidr) as CidrInfo;
-  const children = all<NetworkRow>(db, 'SELECT * FROM networks WHERE parent_id = ?', r.id).sort(byAddress);
-  const addresses = all<AddressRow>(db, 'SELECT * FROM ip_addresses WHERE network_id = ? ORDER BY number', r.id);
+  const children = (await all<NetworkRow>(db, 'SELECT * FROM networks WHERE parent_id = ?', r.id)).sort(byAddress);
+  const addresses = await all<AddressRow>(db, 'SELECT * FROM ip_addresses WHERE network_id = ? ORDER BY number', r.id);
   const { assigned, firstFree } = allocation(info, r.assigned, [...children.map((c) => rangeOf(c.cidr)), ...addresses.map((a) => ({ from: a.number, to: a.number }))], named.get(r.company_id)!);
   return {
     id: r.id, company: r.company_id, name: r.name, cidr: r.cidr, description: r.description, vlan: r.vlan, notes: r.notes, parent: r.parent_id, status: r.status, role: r.role, details: JSON.parse(r.details ?? '{}') as Record<string, unknown>,

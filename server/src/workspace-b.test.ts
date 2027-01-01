@@ -8,7 +8,7 @@ describe('workspace: companies, layouts, assets, expirations, relations (slice B
 
   it('returns the slice B collections with the seeded counts in the prototype shape', async () => {
     const ws = (await t.asAdmin({ method: 'GET', url: '/api/workspace' })).json();
-    const seed = t.db.prepare('SELECT COUNT(*) n FROM companies').get() as { n: number };
+    const seed = await t.db.prepare('SELECT COUNT(*) n FROM companies').get() as { n: number };
     expect(seed.n).toBe(1);
     expect(ws.companies.length).toBe(1);
     expect(ws.companies[0]).toMatchObject({ id: 'exampleco', name: 'ExampleCo', type: 'Client', idNumber: 'EC-001', city: 'Austin', archived: false });

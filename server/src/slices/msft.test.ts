@@ -21,7 +21,7 @@ const call = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: objec
 const connect = async (provider: string, config: object = {}) => { id = (await call('POST', '/api/admin/integrations', { provider, config, credentials: { tenantId: 'our', clientId: 'app', clientSecret: 'never-this' }, schedule: 'manual' })).id; };
 const sync = async (key = 'assets') => ((await call('POST', `/api/admin/integrations/${id}/sync`, {})).runs as Rec[]).find((r) => r.sync === key)!;
 const mapAll = async () => call('PUT', `/api/admin/integrations/${id}/sources`, { items: ((await call('GET', `/api/admin/integrations/${id}/sources`)).items as Rec[]).map((s) => ({ kind: s.kind, id: s.id, companyId: 'exampleco' })) });
-const start = async (provider: string, config?: object) => { await connect(provider, config); await sync(); await mapAll(); seen = []; return sync(); };
+const start = async (provider: string, config?: object) => { await connect(provider, config); await sync(); await mapAll(); seen = []; return await sync(); };
 const assets = async () => ((await call('GET', '/api/workspace')).assets as Rec[]).filter((a) => a.synced).map((a): Rec => ({ id: a.id, layout: a.layout, name: a.name, ...Object.fromEntries(a.fields.filter((f: Rec) => f.l && f.v).map((f: Rec) => [f.l, f.v])) }));
 const named = async (name: string) => (await assets()).find((a) => a.name === name)!;
 const asked = (part: string) => seen.filter((u) => decodeURIComponent(u.href).includes(part)).length;
@@ -29,9 +29,9 @@ const asked = (part: string) => seen.filter((u) => decodeURIComponent(u.href).in
 describe('CIPP', () => {
   const T = '11111111-aaaa-4aaa-8aaa-111111111111', SKU = 'cbdc14ab-d96c-4c30-b9f4-6ada7cdc1d46', GA = '62e90394-69f5-4237-9190-012177145e10';
   let db: Rec, at: Rec, live: Rec;
-  beforeEach(() => {
+  beforeEach(async () => {
     const person = (key: string, name: string, more: Rec = {}) => ({ id: key, displayName: name, userPrincipalName: `${key}@example.com`, mail: `${key}@example.com`, userType: 'Member', accountEnabled: true, assignedLicenses: [{ skuId: SKU }], jobTitle: 'Engineer', ...more });
-    t.db.prepare("DELETE FROM assets WHERE layout_id = 'email' AND company_id = 'exampleco'").run();
+    await t.db.prepare("DELETE FROM assets WHERE layout_id = 'email' AND company_id = 'exampleco'").run();
     at = { all: ago(0.4) }; live = { ListDomainAnalyser: [], ListGDAPRelationships: [] };
     db = {
       Users: [person('ada', 'Ada Lovelace', { manager: { displayName: 'Grace Hopper' } }), person('grace', 'Grace Hopper'), person('glass', 'Break Glass', { assignedLicenses: [] })],
@@ -271,11 +271,11 @@ describe('Azure', () => {
   });
 
   it('subnets become networks with the machines in them', async () => {
-    t.db.prepare('DELETE FROM networks').run(); await start('azure');
+    await t.db.prepare('DELETE FROM networks').run(); await start('azure');
     const own = async () => ((await call('GET', '/api/workspace')).networks as Rec[]).filter((n) => n.details.from).sort((a, b) => a.cidr.localeCompare(b.cidr));
     expect(await own()).toMatchObject([
       { company: 'exampleco', name: 'servers', cidr: '10.1.0.0/24', status: 'Active', details: { from: 'Azure', site: 'hub', gateway: '10.1.0.1', dhcp: 'Azure gives out addresses', dns: '10.1.0.10', reserved: ['10.1.0.1 to 10.1.0.3 (Azure)'] } }, { name: 'both', cidr: '10.1.2.0/24' }]);
-    expect(t.db.prepare("SELECT i.name, i.mac, a.name AS asset FROM ip_addresses i JOIN assets a ON a.id = i.asset_id WHERE i.address = '10.1.0.4'").get()).toMatchObject({ name: 'web1', mac: '00:0d:3a:11:22:33', asset: 'web1' });
+    expect(await t.db.prepare("SELECT i.name, i.mac, a.name AS asset FROM ip_addresses i JOIN assets a ON a.id = i.asset_id WHERE i.address = '10.1.0.4'").get()).toMatchObject({ name: 'web1', mac: '00:0d:3a:11:22:33', asset: 'web1' });
     // Refused is not gone.
     arm[`${S1}/providers/Microsoft.Network/virtualNetworks`] = no(403); expect(await sync('networks')).toMatchObject({ status: 'ok', note: expect.stringContaining('networks of Prod unavailable') });
     expect((await own()).map((n) => n.status)).toEqual(['Active', 'Active']);

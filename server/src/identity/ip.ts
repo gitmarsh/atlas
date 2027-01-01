@@ -30,9 +30,9 @@ export function ipListed(ip: string, entries: { ip: string }[]): boolean {
   return v !== 0 && list.check(from, v === 6 ? 'ipv6' : 'ipv4');
 }
 
-export function requireAllowedIp(db: DB, req: FastifyRequest, path: string): void {
+export async function requireAllowedIp(db: DB, req: FastifyRequest, path: string): Promise<void> {
   if (path === '/api/health' || path.startsWith('/api/public/') || process.env.ATLAS_IP_CONTROL === 'off') return;
-  const s = getSettings<IpSettings>(db, 'security');
+  const s = await getSettings<IpSettings>(db, 'security');
   if (s?.ipControl && !ipListed(req.ip, s.ips ?? [])) throw new ApiError(403, 'ip_not_allowed', `Atlas cannot be used from your address (${plain(req.ip)})`);
 }
 

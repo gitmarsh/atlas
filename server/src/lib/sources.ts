@@ -7,6 +7,7 @@ import type { SessionUser } from '../auth.js';
 import { all, one, run, tx, type DB } from '../db.js';
 import { ApiError } from '../http.js';
 import { passwordAccess } from '../identity/access.js';
+import { mapSeq } from '../lib/seq.js';
 import { logActivity, type RecordType } from '../records.js';
 import { fieldsOf } from '../routes/asset-layouts.routes.js';
 import { assetFields } from '../routes/assets.routes.js';
@@ -58,57 +59,57 @@ const miss = (what: string): never => { throw new NotFound(what); };
 
 type Named = { id: string; name: string; company_id: string | null };
 /** By id wherever the person may look, or by name at the client. */
-function pick<T extends Named>(db: DB, user: SessionUser, table: string, what: string, s: { id?: string; name?: string }, companyId: string | null, more = '', args: string[] = []): T {
+async function pick<T extends Named>(db: DB, user: SessionUser, table: string, what: string, s: { id?: string; name?: string }, companyId: string | null, more = '', args: string[] = []): Promise<T> {
   const may = (r: Named) => !user.scope || r.company_id === user.scope;
-  if (s.id) { const r = one<T>(db, `SELECT * FROM ${table} WHERE id = ? AND archived_at IS NULL`, s.id); return r && may(r) ? r : miss(`The ${what} chosen here is gone. Choose another`); }
+  if (s.id) { const r = await one<T>(db, `SELECT * FROM ${table} WHERE id = ? AND archived_at IS NULL`, s.id); return r && may(r) ? r : miss(`The ${what} chosen here is gone. Choose another`); }
   if (!companyId) return miss('Choose a client first');
-  const rows = all<T>(db, `SELECT * FROM ${table} WHERE company_id = ? AND archived_at IS NULL${more}${s.name ? ' AND name = ? COLLATE NOCASE' : ''} ORDER BY name COLLATE NOCASE`, companyId, ...args, ...(s.name ? [s.name] : [])).filter(may);
+  const rows = (await all<T>(db, `SELECT * FROM ${table} WHERE company_id = ? AND archived_at IS NULL${more}${s.name ? ' AND name = ? COLLATE NOCASE' : ''} ORDER BY name COLLATE NOCASE`, companyId, ...args, ...(s.name ? [s.name] : []))).filter(may);
   if (rows.length === 1) return rows[0]!;
   return miss(rows.length ? `There are ${rows.length} that fit. Choose one` : s.name ? `This client has no ${what} “${s.name}”. Choose one` : `Choose a ${what}`);
 }
 
-export function find(db: DB, user: SessionUser, s: Source, companyId: string | null): Found {
+export async function find(db: DB, user: SessionUser, s: Source, companyId: string | null): Promise<Found> {
   if (s.from === 'text') return { value: s.text, secret: false, from: '' };
   if (s.from === 'client') {
     if (!companyId || (user.scope && user.scope !== companyId)) return miss('Choose a client first');
-    const c = one<Record<string, string>>(db, 'SELECT * FROM companies WHERE id = ?', companyId);
+    const c = await one<Record<string, string>>(db, 'SELECT * FROM companies WHERE id = ?', companyId);
     return { value: c?.[s.field] || miss(`The client has no ${CLIENT_FIELDS[s.field].toLowerCase()} yet`), secret: false, from: `${c!.name} · ${CLIENT_FIELDS[s.field]}` };
   }
   if (s.from === 'network') {
-    const n = pick<Named & Record<string, string>>(db, user, 'networks', 'network', s, companyId);
+    const n = await pick<Named & Record<string, string>>(db, user, 'networks', 'network', s, companyId);
     return { value: n[s.field] || miss(`“${n.name}” has no ${NETWORK_FIELDS[s.field].toLowerCase()} yet`), secret: false, from: `${n.name} · ${NETWORK_FIELDS[s.field]}` };
   }
   if (s.from === 'password') {
-    const access = passwordAccess(db, user), secret = s.part === 'password' || s.part === 'otp';
+    const access = await passwordAccess(db, user), secret = s.part === 'password' || s.part === 'otp';
     // The same words for a login that is not there and one somebody may not see.
     if (!s.id && companyId && !access.has(companyId)) return miss('You do not have access to this client’s passwords');
-    const p = pick<Named & { secret: string; username: string; url: string; otp: string }>(db, user, 'passwords', 'password', s, companyId);
+    const p = await pick<Named & { secret: string; username: string; url: string; otp: string }>(db, user, 'passwords', 'password', s, companyId);
     if (!access.has(p.company_id)) return miss('The password chosen here is gone. Choose another');
     const part = PASSWORD_PARTS[s.part], record = { type: 'password' as const, id: p.id, name: p.name, companyId: p.company_id }, from = `${p.name} · ${part}`;
     if (s.part === 'otp') { const otp = parseOtp(decryptSecret(p.otp)); return { value: otp ? otpCode(otp).code : miss(`“${p.name}” has no one-time code`), secret, from, record }; }
     const value = s.part === 'password' ? decryptSecret(p.secret) : p[s.part];
     return { value: value || miss(`“${p.name}” has no ${part.toLowerCase()} yet`), secret, from, record, ...(s.part === 'password' ? { user: p.username } : {}) };
   }
-  const a = pick<Named & { layout_id: string }>(db, user, 'assets', 'asset', s, companyId, s.layout ? ' AND layout_id = ?' : '', s.layout ? [s.layout] : []);
+  const a = await pick<Named & { layout_id: string }>(db, user, 'assets', 'asset', s, companyId, s.layout ? ' AND layout_id = ?' : '', s.layout ? [s.layout] : []);
   if (!s.field) return { value: a.name, secret: false, from: `${a.name} · Name` };
-  const row = assetFields(db, a.id, a.layout_id).find((f) => String(f.l ?? '').toLowerCase() === s.field.toLowerCase()), from = `${a.name} · ${s.field}`;
+  const row = (await assetFields(db, a.id, a.layout_id)).find((f) => String(f.l ?? '').toLowerCase() === s.field.toLowerCase()), from = `${a.name} · ${s.field}`;
   if (!row) return miss(`“${a.name}” has no field “${s.field}”`);
   if (row.t === 'secret') {
-    if (!passwordAccess(db, user).has(a.company_id)) return miss('You do not have access to this client’s passwords');
-    const f = fieldsOf(db, a.layout_id).find((x) => x.id === row.f)!, value = decryptSecret(one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', a.id, f.id)?.value ?? '');
+    if (!(await passwordAccess(db, user)).has(a.company_id)) return miss('You do not have access to this client’s passwords');
+    const f = (await fieldsOf(db, a.layout_id)).find((x) => x.id === row.f)!, value = decryptSecret((await one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', a.id, f.id))?.value ?? '');
     return { value: value || miss(`“${a.name}” has no ${s.field} yet`), secret: true, from, record: { type: 'asset', id: a.id, name: a.name, companyId: a.company_id, field: f.label } };
   }
-  const v = row.t === 'asset' ? one<{ name: string }>(db, 'SELECT name FROM assets WHERE id = ?', String(row.v))?.name : row.html || row.t === 'rich' ? plainText(String(row.html ?? row.v)) : String(row.v);
+  const v = row.t === 'asset' ? (await one<{ name: string }>(db, 'SELECT name FROM assets WHERE id = ?', String(row.v)))?.name : row.html || row.t === 'rich' ? plainText(String(row.html ?? row.v)) : String(row.v);
   return { value: v || miss(`“${a.name}” has no ${s.field} yet`), secret: false, from };
 }
 
 /** Writes down that secrets were used, like opening them one by one. */
-export function logUse(db: DB, user: SessionUser, found: Found[], what: string): void {
+export async function logUse(db: DB, user: SessionUser, found: Found[], what: string): Promise<void> {
   const seen = new Set<string>();
   for (const f of found) {
     if (!f.secret || !f.record || seen.has(f.record.id + f.from)) continue;
     seen.add(f.record.id + f.from);
-    logActivity(db, { actorUserId: user.id, actorName: user.name, action: `${f.record.field ? `used ${f.record.field}` : 'used'} for “${what}”:`, title: f.record.name, record: { type: f.record.type, id: f.record.id }, companyId: f.record.companyId });
+    await logActivity(db, { actorUserId: user.id, actorName: user.name, action: `${f.record.field ? `used ${f.record.field}` : 'used'} for “${what}”:`, title: f.record.name, record: { type: f.record.type, id: f.record.id }, companyId: f.record.companyId });
   }
 }
 
@@ -118,23 +119,23 @@ export interface Fillable { type: RecordType; id: string; companyId: string | nu
 const HIDDEN = '••••••••';
 
 /** The text with its values, and how to start it. Without `reveal` secrets are dots, and nothing is written down. */
-export function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof fillSchema>) {
+export async function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof fillSchema>) {
   const user = req.user!, cid = r.companyId ?? b.companyId;
-  if (cid && !one(db, 'SELECT 1 FROM companies WHERE id = ?', cid)) throw ApiError.notFound('Client');
+  if (cid && !await one(db, 'SELECT 1 FROM companies WHERE id = ?', cid)) throw ApiError.notFound('Client');
   if (cid && user.scope && user.scope !== cid) throw ApiError.forbidden('This API key is limited to one client');
-  const saved = JSON.parse(one<{ choices: string }>(db, 'SELECT choices FROM fill_choices WHERE record_type = ? AND record_id = ? AND company_id = ?', r.type, r.id, cid ?? '')?.choices ?? '{}') as Record<string, Source>;
+  const saved = JSON.parse((await one<{ choices: string }>(db, 'SELECT choices FROM fill_choices WHERE record_type = ? AND record_id = ? AND company_id = ?', r.type, r.id, cid ?? ''))?.choices ?? '{}') as Record<string, Source>;
   const used: Found[] = [], values = new Map<string, Value>(), keep: Record<string, Source> = {};
-  const rows = r.params.map((p) => {
+  const rows = await mapSeq(r.params, async (p) => {
     const guarded = p.type === 'secret' || p.type === 'login', source = (p.name in b.values ? b.values[p.name] : null) ?? (p.name in b.values ? null : saved[p.name]) ?? p.source, row = { name: p.name, label: p.label, type: p.type, required: p.required, options: p.options, source, from: '', shown: '', secret: guarded, error: '', read: '' };
     const blank = !source || (source.from === 'text' && source.text === '');
     if (blank && p.type !== 'switch') return p.required ? { ...row, error: 'Still missing' } : row;
     try {
-      const found = blank ? { value: 'false', secret: false, from: '' } : find(db, user, source!, cid), secret = found.secret || guarded;
+      const found = blank ? { value: 'false', secret: false, from: '' } : await find(db, user, source!, cid), secret = found.secret || guarded;
       if (secret && r.open) return { ...row, error: 'This text goes to an AI provider. Leave passwords out of it' };
       if (p.type === 'login' && !(source!.from === 'password' && source!.part === 'password')) return { ...row, error: 'A login needs a password record' };
       if (p.type === 'choice' && !p.options.includes(found.value)) return { ...row, error: `Choose one of ${p.options.join(', ')}` };
       if (p.type === 'number' && !/^-?\d+(\.\d+)?$/.test(found.value.trim())) return { ...row, error: 'This is not a number' };
-      const record = (found as Found).record, field = b.ninja && found.secret && record && !(source!.from === 'password' && source!.part === 'otp') ? fieldFor(db, record) : null;
+      const record = (found as Found).record, field = b.ninja && found.secret && record && !(source!.from === 'password' && source!.part === 'otp') ? await fieldFor(db, record) : null;
       if (field?.error) return { ...row, secret: true, from: found.from, error: field.error };
       if (field) {
         values.set(p.name.toLowerCase(), { text: '', type: p.type === 'login' ? 'login' : 'text', read: field.name, ...((found as Found).user ? { user: (found as Found).user! } : {}) }); keep[p.name] = source!;
@@ -153,10 +154,10 @@ export function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<typeof
   const open = r.params.filter((p) => inBody.has(p.name.toLowerCase()) && !values.has(p.name.toLowerCase())).map((p) => p.name), ready = rows.every((x) => !x.error) && !problems.length && !open.length;
   if (b.reveal) {
     if (!ready) throw ApiError.badRequest(rows.find((x) => x.error) ? `${rows.find((x) => x.error)!.name}: ${rows.find((x) => x.error)!.error}` : problems[0]?.what ?? `${open[0]} is still empty`);
-    tx(db, () => {
-      logUse(db, user, used, r.name);
-      run(db, 'INSERT INTO fill_choices (record_type, record_id, company_id, choices) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET choices = excluded.choices', r.type, r.id, cid ?? '', JSON.stringify(keep));
-      logActivity(db, { actorUserId: user.id, actorName: user.name, action: cid && !r.companyId ? `filled in for ${one<{ name: string }>(db, 'SELECT name FROM companies WHERE id = ?', cid)!.name}` : 'filled in', title: r.name, record: { type: r.type, id: r.id }, companyId: r.companyId });
+    await tx(db, async () => {
+      await logUse(db, user, used, r.name);
+      await run(db, 'INSERT INTO fill_choices (record_type, record_id, company_id, choices) VALUES (?, ?, ?, ?) ON CONFLICT (record_type, record_id, company_id) DO UPDATE SET choices = excluded.choices', r.type, r.id, cid ?? '', JSON.stringify(keep));
+      await logActivity(db, { actorUserId: user.id, actorName: user.name, action: cid && !r.companyId ? `filled in for ${(await one<{ name: string }>(db, 'SELECT name FROM companies WHERE id = ?', cid))!.name}` : 'filled in', title: r.name, record: { type: r.type, id: r.id }, companyId: r.companyId });
     });
   }
   return { companyId: cid, values: rows, body: out.body, command, problems, open, ready, secrets: used.length };
@@ -171,12 +172,12 @@ const SECRET_NAME = /pass(word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|
 export const typedSecret = (s: Setting): boolean => s.source?.from === 'text' && s.source.text !== '' && !/^\$\{[\w:.-]+\}$/.test(s.source.text) && (SECRET_NAME.test(s.name) || findSecrets(`${s.name}="${s.source.text}"`).length > 0);
 
 /** For a copy that goes to another client: records are looked for there by name, instead of pointing back to the old one. */
-export function loosen<T extends { source: Source | null }>(db: DB, list: T[]): T[] {
+export async function loosen<T extends { source: Source | null }>(db: DB, list: T[]): Promise<T[]> {
   const TABLE = { password: 'passwords', asset: 'assets', network: 'networks' } as const;
-  return list.map((p) => {
+  return await mapSeq(list, async (p) => {
     const s = p.source;
     if (!s || s.from === 'text' || s.from === 'client' || !s.id) return p;
-    const { id: old, ...rest } = s, was = one<{ name: string }>(db, `SELECT name FROM ${TABLE[s.from]} WHERE id = ?`, old!)?.name ?? s.name;
+    const { id: old, ...rest } = s, was = (await one<{ name: string }>(db, `SELECT name FROM ${TABLE[s.from]} WHERE id = ?`, old!))?.name ?? s.name;
     return { ...p, source: was ? { ...rest, name: was } : null };
   });
 }

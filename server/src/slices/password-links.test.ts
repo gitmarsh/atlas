@@ -26,7 +26,7 @@ describe('password links', () => {
   const pub = (path: string, body: object) => as(null, 'POST', `/api/public/link${path}`, body);
 
   beforeAll(async () => {
-    t = await makeTestApp(); outsider = t.addUser('nobody@x.io');
+    t = await makeTestApp(); outsider = await t.addUser('nobody@x.io');
     id = (await admin('POST', '/api/companies/exampleco/passwords', { name: 'Router', username: 'root', password: 's3cret-value', notes: 'private note', otp: 'JBSWY3DPEHPK3PXP' })).body.id;
   });
   afterAll(async () => { await t.close(); });
@@ -35,14 +35,14 @@ describe('password links', () => {
     const r = await admin('GET', `/api/passwords/${id}`);
     expect(r.body).toMatchObject({ hasOtp: true, hasPassword: true });
     expect((await admin('GET', `/api/passwords/${id}/otp`)).body.code).toMatch(/^\d{6}$/);
-    expect(r.text + (await admin('GET', '/api/workspace')).text + JSON.stringify(t.db.prepare('SELECT * FROM passwords').all())).not.toContain('JBSWY3DP');
+    expect(r.text + (await admin('GET', '/api/workspace')).text + JSON.stringify(await t.db.prepare('SELECT * FROM passwords').all())).not.toContain('JBSWY3DP');
     expect((await admin('PUT', `/api/passwords/${id}`, { otp: 'nope' })).status).toBe(400);
     expect((await as(outsider, 'GET', `/api/passwords/${id}/otp`)).status).toBe(404);
   });
 
   it('dates a password change, and nothing else', async () => {
     const at = async () => (await admin('GET', `/api/passwords/${id}`)).body.passwordChanged;
-    t.db.prepare("UPDATE passwords SET password_changed_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(id);
+    await t.db.prepare("UPDATE passwords SET password_changed_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(id);
     await admin('PUT', `/api/passwords/${id}`, { notes: 'private note', password: 's3cret-value' });
     expect(await at()).toBe('2020-01-01T00:00:00.000Z');
     await admin('PUT', `/api/passwords/${id}`, { password: 's3cret-new' });
@@ -58,12 +58,12 @@ describe('password links', () => {
     expect(opened.body).toEqual({ name: 'Router', values: { username: 'root', password: 's3cret-new' } });
     expect([(await pub('/open', { token })).status, (await pub('', { token })).status]).toEqual([404, 404]);
     expect((await admin('GET', '/api/activity?action=viewed%20through%20a%20share%20link')).body.items).toHaveLength(1);
-    expect(JSON.stringify(t.db.prepare('SELECT * FROM password_shares').all())).not.toContain(token);
+    expect(JSON.stringify(await t.db.prepare('SELECT * FROM password_shares').all())).not.toContain(token);
   });
 
   it('gives the same answer for unknown, expired, deleted and wrong-kind links', async () => {
     const expired = await make(), deleted = await make(), request = await make({ kind: 'request' });
-    t.db.prepare("UPDATE password_shares SET expires_at = '2020-01-01' WHERE id = ?").run(expired.body.id);
+    await t.db.prepare("UPDATE password_shares SET expires_at = '2020-01-01' WHERE id = ?").run(expired.body.id);
     await admin('DELETE', `/api/passwords/${id}/links/${deleted.body.id}`);
     const answers = await Promise.all([expired.token, deleted.token, request.token, 'x'.repeat(43)].map((token) => pub('/open', { token })));
     expect(new Set(answers.map((a) => a.text)).size).toBe(1);
@@ -79,9 +79,9 @@ describe('password links', () => {
     expect((await pub('/submit', { token, password: 'again' })).status).toBe(404);
     expect((await admin('GET', `/api/passwords/${id}/reveal`)).body.password).toBe('s3cret-new');
     expect((await admin('GET', '/api/workspace')).body.passwords.find((p: { id: string }) => p.id === id).received).toBe(true);
-    expect(JSON.stringify(t.db.prepare('SELECT * FROM password_shares').all())).not.toContain('from-outside');
+    expect(JSON.stringify(await t.db.prepare('SELECT * FROM password_shares').all())).not.toContain('from-outside');
     // An unread answer outlives the link's expiry.
-    t.db.prepare("UPDATE password_shares SET expires_at = '2020-01-01' WHERE id = ?").run(body.id);
+    await t.db.prepare("UPDATE password_shares SET expires_at = '2020-01-01' WHERE id = ?").run(body.id);
     await admin('GET', `/api/passwords/${id}/links`);
     expect((await as(outsider, 'GET', `/api/passwords/${id}/links/${body.id}/submission`)).status).toBe(404);
     expect((await admin('GET', `/api/passwords/${id}/links/${body.id}/submission`)).body).toEqual({ username: 'vendor', password: 'from-outside' });

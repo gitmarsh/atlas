@@ -29,7 +29,7 @@ describe('museum', () => {
     expect(back.passwords).toEqual(before.passwords);
   });
   it('shows archived passwords only to those who may see them', async () => {
-    const id = (await ws()).passwords[0].id, user = t.addUser('m@ariat.local');
+    const id = (await ws()).passwords[0].id, user = await t.addUser('m@ariat.local');
     expect((await archive([{ type: 'password', id }], true, user)).statusCode).toBe(404);
     await archive([{ type: 'password', id }]);
     expect((await ws(user)).museum).toEqual([]);
@@ -60,12 +60,12 @@ describe('moving to another client', () => {
     expect(problem(await post(t, `/api/records/rack/${(await ws()).racks[0].id}/move`, { companyId: to }))).toContain('Take the devices out');
   });
   it('needs access to the passwords of both clients, and leaves synced records alone', async () => {
-    const to = (await post(t, '/api/companies', { name: 'Other' })).json().id, user = t.addUser('half@ariat.local'), id = (await ws()).passwords[0].id;
-    const uid = (t.db.prepare("SELECT id FROM users WHERE email = 'half@ariat.local'").get() as { id: string }).id;
+    const to = (await post(t, '/api/companies', { name: 'Other' })).json().id, user = await t.addUser('half@ariat.local'), id = (await ws()).passwords[0].id;
+    const uid = (await t.db.prepare("SELECT id FROM users WHERE email = 'half@ariat.local'").get() as { id: string }).id;
     await post(t, '/api/admin/groups', { name: 'Half', memberIds: [uid], clientIds: ['exampleco'] });
     expect((await t.as(user, { method: 'POST', url: `/api/records/password/${id}/move`, payload: { companyId: to } })).statusCode).toBe(403);
     const asset = (await ws()).assets[0].id;
-    t.db.prepare("INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES ('int-1', 'x', 'y', ?, '{}')").run(asset);
+    await t.db.prepare("INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES ('int-1', 'x', 'y', ?, '{}')").run(asset);
     expect(problem(await post(t, `/api/records/asset/${asset}/move`, { companyId: to }))).toContain('Ninja decides');
   });
 });
@@ -88,7 +88,7 @@ it('collects gold standards and forgets them with the record', async () => {
 });
 
 it('ranks people by what they wrote, not by what they looked at', async () => {
-  const user = t.addUser('writer@ariat.local');
+  const user = await t.addUser('writer@ariat.local');
   await t.as(user, { method: 'POST', url: '/api/companies', payload: { name: 'A' } });
   await t.as(user, { method: 'PUT', url: '/api/companies/exampleco', payload: { phone: '1' } });
   await get(t, `/api/passwords/${(await ws()).passwords[0].id}/reveal`);
@@ -101,5 +101,5 @@ it('keeps words, time zone, tools and expectations as settings', async () => {
   expect((await put(t, '/api/admin/settings/general', { timeZone: 'Moon/Base' })).statusCode).toBe(400);
   const rules = [{ kind: 'layout', layoutId: 'firewalls', min: 1, fields: [] }, { kind: 'passwords', min: 3, fields: [] }];
   expect((await put(t, '/api/admin/settings/standards', { rules })).json()).toEqual({ rules });
-  expect((await ws(t.addUser('x@ariat.local'))).standards).toEqual({ rules });
+  expect((await ws(await t.addUser('x@ariat.local'))).standards).toEqual({ rules });
 });

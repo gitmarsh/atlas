@@ -34,15 +34,15 @@ describe('record meta: flags, favorites, recents, relations, lookup, quality', (
     const r = await t.asAdmin({ method: 'POST', url: '/api/flags', payload: { type: 'asset', recordId: A, flagTypeId: 'needs-review', description: ' Check runtime ' } });
     expect(r.statusCode).toBe(201);
     expect(r.json()).toMatchObject({ type: 'asset', recordId: A, flagTypeId: 'needs-review', description: 'Check runtime', createdBy: 'Marshall Hearn', recordName: 'SRV-DC01 (Domain Controller)', companyName: 'ExampleCo' });
-    expect(t.db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'flagged' AND record_id = ?").get(A)).toMatchObject({ n: 1 });
+    expect(await t.db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'flagged' AND record_id = ?").get(A)).toMatchObject({ n: 1 });
 
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/flags/${r.json().id}` })).statusCode).toBe(204);
-    expect(t.db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'unflagged' AND record_id = ?").get(A)).toMatchObject({ n: 1 });
+    expect(await t.db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'unflagged' AND record_id = ?").get(A)).toMatchObject({ n: 1 });
     expect((await t.asAdmin({ method: 'DELETE', url: `/api/flags/${r.json().id}` })).statusCode).toBe(404);
   });
 
   it('manages flag types as admin', async () => {
-    const user = t.addUser('staff@ariat.local');
+    const user = await t.addUser('staff@ariat.local');
     expect((await t.as(user, { method: 'GET', url: '/api/admin/flag-types' })).statusCode).toBe(403);
     const list = await t.asAdmin({ method: 'GET', url: '/api/admin/flag-types' });
     expect(list.json().items.find((f: { id: string }) => f.id === 'critical').inUse).toBe(4);
@@ -66,7 +66,7 @@ describe('record meta: flags, favorites, recents, relations, lookup, quality', (
     const list = await t.asAdmin({ method: 'GET', url: '/api/favorites' });
     expect(list.json().items).toEqual([{ type: 'asset', id: A, name: 'SRV-DC01 (Domain Controller)', companyName: 'ExampleCo', createdAt: expect.any(String) }]);
 
-    const other = t.addUser('other@ariat.local');
+    const other = await t.addUser('other@ariat.local');
     expect((await t.as(other, { method: 'GET', url: '/api/favorites' })).json().items).toEqual([]);
     await t.as(other, { method: 'POST', url: '/api/favorites/company/exampleco' });
     expect((await t.as(other, { method: 'GET', url: '/api/favorites' })).json().items[0]).toMatchObject({ type: 'company', id: 'exampleco', name: 'ExampleCo' });
@@ -91,7 +91,7 @@ describe('record meta: flags, favorites, recents, relations, lookup, quality', (
     expect(again.json().visits).toBe(2);
     const list = await t.asAdmin({ method: 'GET', url: '/api/recents' });
     expect(list.json().items[0]).toMatchObject({ type: 'asset', id: A, visits: 2, name: 'SRV-DC01 (Domain Controller)', companyName: 'ExampleCo' });
-    const other = t.addUser('third@ariat.local');
+    const other = await t.addUser('third@ariat.local');
     expect((await t.as(other, { method: 'GET', url: '/api/recents' })).json().items).toEqual([]);
     expect((await t.asAdmin({ method: 'POST', url: '/api/recents', payload: { type: 'asset', id: 'nope' } })).statusCode).toBe(404);
   });

@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
+import { testDb } from './test/database.js';
 
 /* The page is public; nothing else in the repository is, least of all server/data/atlas.db. */
 describe('static files', () => {
   let app: FastifyInstance;
-  beforeAll(async () => { app = await buildApp({ dbPath: ':memory:', seed: false, noRoutes: true }); });
+  beforeAll(async () => { app = await buildApp({ database: (await testDb('tables')).url, seed: false, noRoutes: true }); });
   afterAll(async () => { await app.close(); });
   const status = async (url: string) => (await app.inject({ url })).statusCode;
 

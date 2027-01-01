@@ -1,14 +1,15 @@
 /* Runs the official Bitwarden CLI (`bw`), which is the only supported way to read vault items: they are end-to-end
    encrypted, so whoever reads them needs the account's master password. Works with Bitwarden and Vaultwarden.
 
-   - Each connection has its own CLI state directory next to the database, so it never touches the login of the
+   - Each connection has its own CLI state directory in the data folder, so it never touches the login of the
      person running the server. That directory holds only what Bitwarden itself keeps on disk (encrypted).
    - Secrets travel through the environment and stdin, never through arguments, which other users can list.
    - Calls for one connection run one at a time: the CLI's state file does not survive concurrent writers. */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { dataDir } from '../lib/files.js';
 import { ConnectError, type ConnectContext } from './types.js';
 
 const TIMEOUT_MS = 120_000;
@@ -18,7 +19,7 @@ const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR', 'NODE_EXTRA
 export type Bw = <T = unknown>(args: string[], input?: unknown) => Promise<T>;
 
 function stateDir(id: string): string {
-  const root = process.env.ATLAS_BW_DIR ?? join(dirname(resolve(process.env.ATLAS_DB_PATH ?? './data/atlas.db')), 'bitwarden');
+  const root = process.env.ATLAS_BW_DIR ?? join(dataDir(), 'bitwarden');
   return join(root, id.replace(/[^\w-]/g, '_'));
 }
 
@@ -58,7 +59,7 @@ export const vaultBusy = (id: string): boolean => queues.has(id);
 /** Logs in when needed, unlocks, and runs `fn` while no other call touches this connection's vault. `patience` is how
     long one command may take; somebody who presses Save waits for less than a sync does. */
 export function withVault<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience = TIMEOUT_MS): Promise<T> {
-  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(() => open(ctx, fn, patience));
+  const next = (queues.get(ctx.id) ?? Promise.resolve()).catch(() => {}).then(async () => await open(ctx, fn, patience));
   queues.set(ctx.id, next);
   void next.catch(() => {}).then(() => { if (queues.get(ctx.id) === next) queues.delete(ctx.id); });
   return next;
@@ -90,5 +91,5 @@ async function open<T>(ctx: ConnectContext, fn: (bw: Bw) => Promise<T>, patience
   const session = { ...env, BW_SESSION: unlocked.raw };
   const bw: Bw = (args, input) => exec(args, session, input, patience);
   await bw(['sync']); // the CLI otherwise answers from its local copy
-  return fn(bw);
+  return await fn(bw);
 }

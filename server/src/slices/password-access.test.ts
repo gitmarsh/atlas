@@ -12,18 +12,18 @@ describe('password access', () => {
 
   beforeAll(async () => {
     t = await makeTestApp();
-    tech = t.addUser('tech@x.io'); other = t.addUser('other@x.io');
-    techId = (t.db.prepare("SELECT id FROM users WHERE email = 'tech@x.io'").get() as { id: string }).id;
+    tech = await t.addUser('tech@x.io'); other = await t.addUser('other@x.io');
+    techId = (await t.db.prepare("SELECT id FROM users WHERE email = 'tech@x.io'").get() as { id: string }).id;
     assetId = 'b950cad05d1e';
     pw = (await admin('POST', '/api/companies/exampleco/passwords', { name: 'Zebra login', username: 'zebra-user', password: 'zebra-secret', notes: 'zebra-note' })).body.id;
     acme = (await admin('POST', '/api/companies', { name: 'Acme' })).body.id;
     acmePw = (await admin('POST', `/api/companies/${acme}/passwords`, { name: 'Acme login', password: 'acme-secret' })).body.id;
-    await admin('POST', '/api/flags', { type: 'password', recordId: pw, flagTypeId: (t.db.prepare('SELECT id FROM flag_types LIMIT 1').get() as { id: string }).id, description: 'zebra-flag' });
+    await admin('POST', '/api/flags', { type: 'password', recordId: pw, flagTypeId: (await t.db.prepare('SELECT id FROM flag_types LIMIT 1').get() as { id: string }).id, description: 'zebra-flag' });
     await admin('POST', '/api/relations', { a: { type: 'asset', id: assetId }, b: { type: 'password', id: pw } });
     await admin('GET', `/api/passwords/${pw}/reveal`);
     // Left over from before access was taken away.
-    t.db.prepare("INSERT INTO favorites (user_id, record_type, record_id, created_at) VALUES (?, 'password', ?, '2026-01-01')").run(techId, pw);
-    t.db.prepare("INSERT INTO recents (user_id, record_type, record_id, updated_at) VALUES (?, 'password', ?, '2026-01-01')").run(techId, pw);
+    await t.db.prepare("INSERT INTO favorites (user_id, record_type, record_id, created_at) VALUES (?, 'password', ?, '2026-01-01')").run(techId, pw);
+    await t.db.prepare("INSERT INTO recents (user_id, record_type, record_id, updated_at) VALUES (?, 'password', ?, '2026-01-01')").run(techId, pw);
   });
   afterAll(async () => { await t.close(); });
 

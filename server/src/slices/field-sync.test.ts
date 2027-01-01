@@ -4,6 +4,7 @@ import { docsProvider } from '../integrations/doc-providers.js';
 import { sendEdited } from '../integrations/doc-sync.js';
 import { sendPasswordFields } from '../integrations/password-fields.js';
 import { decryptSecret, resetSecretKey } from './crypto.js';
+import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -59,7 +60,7 @@ beforeEach(async () => {
     }
     return json({ message: 'nope' }, 404);
   });
-  t = await makeTestApp(); t.db.prepare('DELETE FROM articles').run();
+  t = await makeTestApp(); await t.db.prepare('DELETE FROM articles').run();
   id = (await call('POST', '/api/admin/integrations', { provider: 'ninjaone', name: 'Ninja', credentials: { clientId: `c-${Math.random()}`, clientSecret: 's' }, schedule: 'manual' })).body.id;
   await sync('devices');
   await call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: '10', companyId: 'exampleco' }] });
@@ -78,11 +79,11 @@ const asset = async (name: string) => ((await call('GET', '/api/workspace')).bod
 const cell = (a: Rec, label: string) => a.fields.find((x: Rec) => x.l === label) as Rec | undefined;
 const layoutOf = async (a: Rec) => ((await call('GET', '/api/asset-layouts')).body.items as Rec[]).find((l) => l.id === a.layout)!;
 /** What the page does: every field, and a secret only when it was typed. */
-const edit = async (name: string, changes: Rec) => { const a = await asset(name), l = await layoutOf(a); return call('PUT', `/api/assets/${a.id}`, { fields: l.fields.filter((f: Rec) => f.type !== 'secret' || f.label in changes).map((f: Rec) => ({ fieldId: f.id, value: changes[f.label] ?? cell(a, f.label)?.v ?? '' })) }); };
+const edit = async (name: string, changes: Rec) => { const a = await asset(name), l = await layoutOf(a); return await call('PUT', `/api/assets/${a.id}`, { fields: l.fields.filter((f: Rec) => f.type !== 'secret' || f.label in changes).map((f: Rec) => ({ fieldId: f.id, value: changes[f.label] ?? cell(a, f.label)?.v ?? '' })) }); };
 const revealed = async (name: string, label: string) => { const a = await asset(name), f = (await layoutOf(a)).fields.find((x: Rec) => x.label === label); return (await call('GET', `/api/assets/${a.id}/fields/${f.id}/reveal`)).body.value; };
 const map = (organization: string, companyId: string) => call('PUT', `/api/admin/integrations/${id}/sources`, { items: [{ kind: 'organization', id: organization, companyId }] });
-const newClient = async (name: string) => { await call('POST', '/api/companies', { name }); return (t.db.prepare('SELECT id FROM companies WHERE name = ?').get(name) as Rec).id as string; };
-const clientOf = (name: string) => (t.db.prepare('SELECT company_id AS c FROM assets WHERE name = ?').get(name) as Rec).c as string;
+const newClient = async (name: string) => { await call('POST', '/api/companies', { name }); return (await t.db.prepare('SELECT id FROM companies WHERE name = ?').get(name) as Rec).id as string; };
+const clientOf = async (name: string) => (await t.db.prepare('SELECT company_id AS c FROM assets WHERE name = ?').get(name) as Rec).c as string;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const ALL = 'assetTag,tier,bitlocker,alarm,wifi,serialNumber';
 
@@ -149,7 +150,7 @@ describe('custom fields', () => {
     await set({ customFields: 'tier', fields: 'both' }); await sync('fields'); expect((await asset('HQ')).doc).toBeNull();
     await tick(); await edit('HQ', { 'Alarm company': 'typed meanwhile' }); await sendEdited(t.db, docsProvider, new Set()); expect(values['LOCATION:100']!.alarm).toBe('Acme Alarms');
     await set({ customFields: ALL, fields: 'both' }); await sync('fields');
-    expect((t.db.prepare("SELECT id FROM assets WHERE name = 'HQ'").all() as Rec[]).map((r) => r.id)).toEqual([hq.id]); expect([values['LOCATION:100']!.alarm, (await asset('HQ')).doc.mode]).toEqual(['typed meanwhile', 'both']);
+    expect((await t.db.prepare("SELECT id FROM assets WHERE name = 'HQ'").all() as Rec[]).map((r) => r.id)).toEqual([hq.id]); expect([values['LOCATION:100']!.alarm, (await asset('HQ')).doc.mode]).toEqual(['typed meanwhile', 'both']);
   });
 
   it('are ordinary again as soon as none is chosen', async () => {
@@ -170,7 +171,7 @@ describe('passwords', () => {
   it('stay out until they are asked for', async () => {
     await set({ docs: 'both', customFields: ALL, fields: 'both' }); await sync('devices'); await sync('fields'); await sync('docs');
     const l = await layoutOf(await asset('Firewall')); expect(l.fields.map((f: Rec) => f.label)).toEqual(['Model']);
-    expect(JSON.stringify(t.db.prepare('SELECT value FROM asset_fields').all())).not.toContain(DOTS);
+    expect(JSON.stringify(await t.db.prepare('SELECT value FROM asset_fields').all())).not.toContain(DOTS);
   });
 
   it('are said to be missing while nobody is signed in, and everything else still syncs', async () => {
@@ -189,7 +190,7 @@ describe('passwords', () => {
     expect(JSON.stringify(await connection())).not.toMatch(/web-secret|r\d"/);
     await sync('devices'); await sync('fields'); await sync('docs');
     expect([await revealed('PC-1', 'BitLocker key'), await revealed('HQ', 'Wi-Fi password'), await revealed('Firewall', 'Admin password')]).toEqual(['111-222', 'guest1234', 'hunter2']);
-    const dump = JSON.stringify(['asset_fields', 'doc_links', 'integrations', 'integration_runs', 'activity_log'].map((x) => t.db.prepare(`SELECT * FROM ${x}`).all())) + JSON.stringify((await call('GET', '/api/workspace')).body);
+    const dump = JSON.stringify(await mapSeq(['asset_fields', 'doc_links', 'integrations', 'integration_runs', 'activity_log'], (x) => t.db.prepare(`SELECT * FROM ${x}`).all())) + JSON.stringify((await call('GET', '/api/workspace')).body);
     for (const s of ['hunter2', 'guest1234', '111-222', 'web-secret']) expect(dump).not.toContain(s);
     await tick(); await edit('Firewall', { 'Admin password': 'n3w  pass', Model: 'FG-80F' }); await edit('HQ', { 'Wi-Fi password': '' }); await sendEdited(t.db, docsProvider, new Set());
     expect(writes.map(([who, what, b]) => [who, what, JSON.stringify(b).includes('n3w  pass')])).toEqual(expect.arrayContaining([['app', 'PATCH /v2/organization/documents', false], ['person', 'PATCH /v2/organization/documents', true], ['person', 'PATCH /v2/organization/10/location/100/custom-fields', false]]));
@@ -258,7 +259,7 @@ describe('passwords', () => {
     await set({ docs: 'in', secrets: true }); await signIn(); refresh = 'r99';
     expect((await sync('docs')).note).toContain('has ended. Sign in again');
     expect((await call('DELETE', `/api/admin/integrations/${id}/signin`)).body.signedIn).toBe(false);
-    const stored = JSON.parse(decryptSecret(t.db.prepare('SELECT credentials FROM integrations WHERE id = ?').get(id)!.credentials as string)) as Rec; expect(Object.keys(stored).sort()).toEqual(['clientId', 'clientSecret', 'webClientId', 'webClientSecret']);
+    const stored = JSON.parse(decryptSecret((await t.db.prepare('SELECT credentials FROM integrations WHERE id = ?').get(id))!.credentials as string)) as Rec; expect(Object.keys(stored).sort()).toEqual(['clientId', 'clientSecret', 'webClientId', 'webClientSecret']);
   });
 });
 
@@ -268,12 +269,12 @@ describe('something that goes to another client', () => {
   it.each(['in', 'both'])('takes its organization and location details along (%s)', async (mode) => {
     await set({ customFields: ALL, fields: mode, secrets: true }); await sync('devices'); await sync('fields');
     const other = await newClient('Other'); await map('10', other); values['LOCATION:100']!.wifi = 'of the other'; await sync('fields');
-    expect([clientOf('ExampleCo'), clientOf('HQ'), await revealed('HQ', 'Wi-Fi password')]).toEqual([other, other, 'of the other']);
+    expect([await clientOf('ExampleCo'), await clientOf('HQ'), await revealed('HQ', 'Wi-Fi password')]).toEqual([other, other, 'of the other']);
   });
 
   it('takes a location along that moved to another organization', async () => {
     await set({ customFields: ALL, fields: 'both', secrets: true }); await sync('fields');
-    const other = await newClient('Other'); await map('20', other); home[100] = 20; await sync('fields'); expect([clientOf('HQ'), clientOf('ExampleCo')]).toEqual([other, 'exampleco']);
+    const other = await newClient('Other'); await map('20', other); home[100] = 20; await sync('fields'); expect([await clientOf('HQ'), await clientOf('ExampleCo')]).toEqual([other, 'exampleco']);
     await tick(); await edit('HQ', { 'Alarm company': 'New Alarms' }); await sendEdited(t.db, docsProvider, new Set()); expect(values['LOCATION:100']!.alarm).toBe('New Alarms');
   });
 
@@ -285,14 +286,14 @@ describe('something that goes to another client', () => {
     for (const n of ['HQ', 'Firewall', 'PC-1']) { const a = await asset(n); expect(a.doc.problem, n).toContain('another client'); expect((await call('GET', `/api/assets/${a.id}/sync`)).status, n).toBe(409); expect((await call('POST', `/api/assets/${a.id}/sync`, { keep: 'atlas' })).status, n).toBe(409); }
     expect(writes).toEqual([]);
     await sync('devices'); await sync('fields'); await sync('docs');
-    for (const n of ['HQ', 'Firewall', 'PC-1']) expect([clientOf(n), (await asset(n)).doc.problem], n).toEqual([other, '']);
+    for (const n of ['HQ', 'Firewall', 'PC-1']) expect([await clientOf(n), (await asset(n)).doc.problem], n).toEqual([other, '']);
   });
 
   it('never gets what was typed for the old client, not even after its asset moved', async () => {
     await set({ docs: 'both', customFields: ALL, fields: 'both', secrets: true }); await sync('devices'); await sync('fields'); await sync('docs'); await tick();
     await edit('PC-1', { 'BitLocker key': 'typed' }); await edit('HQ', { 'Wi-Fi password': 'typed' }); await edit('Firewall', { 'Admin password': 'typed' }); await edit('PC-2', { 'BitLocker key': 'typed first' });
     const other = await newClient('Other'); await map('10', other); writes = [];
-    for (const run of [1, 2]) { await sync('devices'); await sync('fields'); await sync('docs'); await sendEdited(t.db, docsProvider, new Set()); for (const n of ['PC-1', 'PC-2', 'HQ', 'Firewall']) expect([n, run, clientOf(n), (await asset(n)).doc.clash]).toEqual([n, run, other, 1]); }
+    for (const run of [1, 2]) { await sync('devices'); await sync('fields'); await sync('docs'); await sendEdited(t.db, docsProvider, new Set()); for (const n of ['PC-1', 'PC-2', 'HQ', 'Firewall']) expect([n, run, await clientOf(n), (await asset(n)).doc.clash]).toEqual([n, run, other, 1]); }
     expect(writes).toEqual([]);
     await call('POST', `/api/assets/${(await asset('PC-1')).id}/sync`, { keep: 'theirs' }); expect(await revealed('PC-1', 'BitLocker key')).toBe('111-222');
     await call('POST', `/api/assets/${(await asset('HQ')).id}/sync`, { keep: 'atlas' }); expect(values['LOCATION:100']!.wifi).toBe('typed'); // now somebody said so
@@ -303,7 +304,7 @@ describe('something that goes to another client', () => {
     const other = await newClient('Other'); await map('20', other); home[1] = 20; values['NODE:1']!.bitlocker = 'of the other'; writes = [];
     expect((await sync('fields')).note).toContain('1 left alone, with another client in NinjaOne'); expect(await revealed('PC-1', 'BitLocker key')).toBe('111-222');
     await edit('PC-1', { 'BitLocker key': 'ours' }); await sendEdited(t.db, docsProvider, new Set()); expect(writes).toEqual([]);
-    values['NODE:1']!.bitlocker = '111-222'; await sync('devices'); await sync('fields'); expect([clientOf('PC-1'), (await asset('PC-1')).doc.problem]).toEqual([other, '']);
+    values['NODE:1']!.bitlocker = '111-222'; await sync('devices'); await sync('fields'); expect([await clientOf('PC-1'), (await asset('PC-1')).doc.problem]).toEqual([other, '']);
   });
 });
 
@@ -337,7 +338,7 @@ describe('a password that is a field in NinjaOne too', () => {
     const past = (await call('GET', `/api/passwords/${pw.id}/history`)).body.items as Rec[]; expect([await now(), past[0]!.by]).toEqual(['rotated-3', 'Ninja']);
     expect((await call('GET', `/api/passwords/${pw.id}/history/${past[0]!.id}/reveal`)).body.password).toBe('second-2');
     writes = []; await sync('passwords'); await sendPasswordFields(t.db, new Set()); expect(writes).toEqual([]);
-    const dump = JSON.stringify(['password_fields', 'integrations', 'integration_runs', 'activity_log', 'provider_fields'].map((x) => t.db.prepare(`SELECT * FROM ${x}`).all())); for (const v of ['first-1', 'second-2', 'rotated-3']) expect(dump).not.toContain(v);
+    const dump = JSON.stringify(await mapSeq(['password_fields', 'integrations', 'integration_runs', 'activity_log', 'provider_fields'], (x) => t.db.prepare(`SELECT * FROM ${x}`).all())); for (const v of ['first-1', 'second-2', 'rotated-3']) expect(dump).not.toContain(v);
   });
 
   it('asks when both changed it or one side was emptied, and before it replaces what is there', async () => {
@@ -353,7 +354,7 @@ describe('a password that is a field in NinjaOne too', () => {
   it('says why it could not be kept the same', async () => {
     await signIn(); await add('organization:10', 'localAdmin'); await change('newer'); personSees = false; await sendPasswordFields(t.db, new Set());
     expect((await links())[0]!.problem).toContain('only dots'); expect(await now()).toBe('newer'); personSees = true; await sync('passwords'); expect([values['ORGANIZATION:10']!.localAdmin, (await links())[0]!.problem]).toEqual(['newer', '']);
-    const kim = t.addUser('kim@example.com'); expect((await t.as(kim, { method: 'POST', url: `/api/passwords/${pw.id}/fields`, payload: { integrationId: id, entity: 'node:1', field: 'localAdmin' } })).statusCode).toBe(403);
+    const kim = await t.addUser('kim@example.com'); expect((await t.as(kim, { method: 'POST', url: `/api/passwords/${pw.id}/fields`, payload: { integrationId: id, entity: 'node:1', field: 'localAdmin' } })).statusCode).toBe(403);
   });
 
   it.each(['node:1', 'location:100'])('stays with its client when %s moves to another one', async (entity) => {
@@ -409,6 +410,6 @@ describe('a password that is a field in NinjaOne too', () => {
     await tick(); await edit('HQ', { 'Wi-Fi password': 'ours' }); expect(await ask()).toEqual([false, expect.stringContaining('not the one in NinjaOne yet')]);
     values['LOCATION:100']!.wifi = 'theirs'; await sync('fields'); expect(await ask()).toEqual([false, expect.stringContaining('Decide')]);
     await call('POST', `/api/assets/${hq.id}/sync`, { keep: 'atlas' }); expect(await ask()).toEqual([true, '']);
-    t.db.prepare("UPDATE doc_links SET problem = 'Something is wrong' WHERE record_id = ?").run(hq.id); expect(await ask()).toEqual([false, 'Something is wrong']);
+    await t.db.prepare("UPDATE doc_links SET problem = 'Something is wrong' WHERE record_id = ?").run(hq.id); expect(await ask()).toEqual([false, 'Something is wrong']);
   });
 });

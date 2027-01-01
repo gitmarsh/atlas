@@ -43,7 +43,7 @@ export async function readOrg(ctx: Meraki, devices: Row[], extra: Extra): Promis
     has('appliance') ? extra<Row[] | null>('VPN with other firewalls', async () => listed(((await get(ctx, `${at}/appliance/vpn/thirdPartyVPNPeers`)) as Row | null)?.peers), null) : null,
     extra<Row[] | null>('administrators', async () => listed(await get(ctx, `${at}/admins`)), null),
   ]);
-  const objects = () => (names ??= extra<Map<string, string> | null>('policy objects', async () => {
+  const objects = async () => (names ??= extra<Map<string, string> | null>('policy objects', async () => {
     const [single, groups] = await Promise.all([list(ctx, `${at}/policyObjects`), list(ctx, `${at}/policyObjects/groups`)]), what = (o: Row) => text(o.cidr) || text(o.fqdn);
     return new Map([...single.map((o): [string, string] => [`OBJ[${o.id}]`, `${text(o.name)}${what(o) && ` (${what(o)})`}`]), ...groups.map((g): [string, string] => [`GRP[${g.id}]`, text(g.name)])]);
   }, null));

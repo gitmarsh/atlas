@@ -98,7 +98,7 @@ describe('slice A — identity & admin', () => {
   /* ---------- users ---------- */
 
   it('requires admin for /api/admin/*', async () => {
-    const user = t.addUser('bob@ariat.local');
+    const user = await t.addUser('bob@ariat.local');
     for (const url of ['/api/admin/users', '/api/admin/groups', '/api/admin/settings/general', '/api/admin/api-keys', '/api/admin/integrations', '/api/admin/lists']) {
       expect((await t.as(user, { method: 'GET', url })).statusCode, url).toBe(403);
     }
@@ -163,11 +163,11 @@ describe('slice A — identity & admin', () => {
 
   it('deletes a user, their sessions and group membership', async () => {
     const bob = (await t.asAdmin({ method: 'GET', url: '/api/admin/users' })).json().items.find((u: { email: string }) => u.email === 'bob@ariat.local');
-    const bobToken = (t.db.prepare('SELECT id FROM sessions WHERE user_id = ?').get(bob.id) as { id: string }).id;
+    const bobToken = (await t.db.prepare('SELECT id FROM sessions WHERE user_id = ?').get(bob.id) as { id: string }).id;
     const r = await t.asAdmin({ method: 'DELETE', url: `/api/admin/users/${bob.id}` });
     expect(r.statusCode).toBe(200);
     expect((await t.asAdmin({ method: 'GET', url: `/api/admin/users/${bob.id}` })).statusCode).toBe(404);
-    expect(t.db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(bobToken)).toBeUndefined();
+    expect(await t.db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(bobToken)).toBeUndefined();
     const dana = await t.asAdmin({ method: 'DELETE', url: `/api/admin/users/${danaId}` });
     expect(dana.statusCode).toBe(200);
     const left = (await t.asAdmin({ method: 'GET', url: '/api/admin/users' })).json().items;
@@ -261,7 +261,7 @@ describe('slice A — identity & admin', () => {
     const list = await t.asAdmin({ method: 'GET', url: '/api/admin/api-keys' });
     expect(list.json().items.length).toBe(1);
     expect(list.json().items[0].key).toBeUndefined();
-    expect(t.db.prepare('SELECT key_hash FROM api_keys WHERE id = ?').get(keyId)).not.toHaveProperty('key_hash', key);
+    expect(await t.db.prepare('SELECT key_hash FROM api_keys WHERE id = ?').get(keyId)).not.toHaveProperty('key_hash', key);
 
     const me = await t.app.inject({ method: 'GET', url: '/api/auth/me', headers: { 'x-api-key': key } });
     expect(me.statusCode).toBe(200);
@@ -310,7 +310,7 @@ describe('slice A — identity & admin', () => {
     expect(upd.json()).toMatchObject({ name: 'VPN Types', items: 3 });
     expect((await t.asAdmin({ method: 'PUT', url: '/api/admin/lists/list-nope', payload: { name: 'x' } })).statusCode).toBe(404);
     expect((await t.asAdmin({ method: 'DELETE', url: '/api/admin/lists/list-nope' })).statusCode).toBe(404);
-    t.db.prepare("INSERT INTO lists (id, name, created_at) VALUES ('spare', 'Spare', '2026-01-01')").run();
+    await t.db.prepare("INSERT INTO lists (id, name, created_at) VALUES ('spare', 'Spare', '2026-01-01')").run();
     const bulk = await t.asAdmin({ method: 'POST', url: '/api/admin/lists/bulk-delete', payload: { ids: [created.json().id, 'spare', 'list-missing'] } });
     expect(bulk.json().deleted).toBe(2);
     expect((await t.asAdmin({ method: 'GET', url: '/api/admin/lists' })).json().items.length).toBe(31);

@@ -35,13 +35,13 @@ describe('passwords', () => {
     expect(JSON.stringify(item)).not.toContain('s3cret!');
 
     // the value is encrypted at rest
-    const raw = t.db.prepare('SELECT secret FROM passwords WHERE id = ?').get(item.id) as { secret: string };
+    const raw = await t.db.prepare('SELECT secret FROM passwords WHERE id = ?').get(item.id) as { secret: string };
     expect(raw.secret).toMatch(/^v1:/);
     expect(raw.secret).not.toContain('s3cret!');
 
     const rev = await get(t, `/api/passwords/${item.id}/reveal`);
     expect(rev.json()).toEqual({ password: 's3cret!' });
-    const revealed = t.db.prepare("SELECT action, record_type, record_id FROM activity_log WHERE action = 'revealed'").all() as unknown[];
+    const revealed = await t.db.prepare("SELECT action, record_type, record_id FROM activity_log WHERE action = 'revealed'").all() as unknown[];
     expect(revealed).toEqual([
       { action: 'revealed', record_type: 'password', record_id: item.id },
     ]);

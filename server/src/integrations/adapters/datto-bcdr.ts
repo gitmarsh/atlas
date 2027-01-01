@@ -13,15 +13,15 @@ import { collect } from './paging.js';
 
 const PER_PAGE = 100;
 
-function get(ctx: ConnectContext, path: string, query: Record<string, number>) {
+async function get(ctx: ConnectContext, path: string, query: Record<string, number>) {
   const basic = Buffer.from(`${ctx.credentials.publicKey ?? ''}:${ctx.credentials.secretKey ?? ''}`).toString('base64');
-  return fetchJson(joinUrl(ctx.baseUrl, path), { headers: { Authorization: `Basic ${basic}` }, query });
+  return await fetchJson(joinUrl(ctx.baseUrl, path), { headers: { Authorization: `Basic ${basic}` }, query });
 }
 /** Lists come back as {pagination, items}. Some endpoints answer with a bare array that says nothing about pages: after a
     full one the next is asked for, until the same rows come again. For one row, `items` may be that row. */
-function list(ctx: ConnectContext, path: string, key = 'items'): Promise<Row[]> {
+async function list(ctx: ConnectContext, path: string, key = 'items'): Promise<Row[]> {
   let before = '';
-  return collect(async (n) => {
+  return await collect(async (n) => {
     const res = await get(ctx, path, { _page: n + 1, _perPage: PER_PAGE }), total = (x: unknown) => Number((x as Row | null)?.pagination?.totalPages ?? 1);
     if (Array.isArray(res)) {
       const got = rows(res) as Row[], same = JSON.stringify(got.map((r) => r.volume ?? r.name ?? r)), again = n > 0 && same === before; before = same;
@@ -148,7 +148,7 @@ const datto: Adapter = {
       }
     }
     const leave = (id: string) => unread.some((p) => id.startsWith(p)), done = await finish(db, row, D, [...sources].map(([id, name]) => source(id, name)), devices, notes, leave);
-    return { ...done, note: comma(done.note ?? '', linkBackups(db, row.id, backups, leave)) || null };
+    return { ...done, note: comma(done.note ?? '', await linkBackups(db, row.id, backups, leave)) || null };
   },
   async test(ctx) {
     await get(ctx, '/v1/bcdr/device', { _page: 1, _perPage: 1 });

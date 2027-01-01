@@ -134,11 +134,11 @@ async function sync(db: DB, row: IntegrationRow) {
         ] });
     }
   }
-  return finish(db, row, A, subs.map((s) => source(subId(s), s.displayName)), devices, notes, (id) => unread.some((u) => { const [at, type] = u.split('|') as [string, string]; return id.startsWith(at) && id.includes(type); }));
+  return await finish(db, row, A, subs.map((s) => source(subId(s), s.displayName)), devices, notes, (id) => unread.some((u) => { const [at, type] = u.split('|') as [string, string]; return id.startsWith(at) && id.includes(type); }));
 }
 
 const azure: Adapter = {
-  sync: async (db, row, key) => (key === 'assets' ? sync(db, row) : key === 'networks' ? syncAzureNetworks(db, row) : null),
+  sync: async (db, row, key) => (key === 'assets' ? await sync(db, row) : key === 'networks' ? await syncAzureNetworks(db, row) : null),
   async test(ctx) {
     await subscriptions(ctx);
   },

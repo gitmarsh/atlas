@@ -11,7 +11,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createGzip, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { openDb, type DB } from './db.js';
+import { isConstraint, openDb, type DB } from './db.js';
 import { ApiError, sendError } from './http.js';
 import { SESSION_COOKIE, tokenHash, userForToken, type SessionUser } from './auth.js';
 import { mustSetUp } from './identity/two-factor.js';
@@ -45,8 +45,8 @@ declare module 'fastify' {
 }
 
 export interface BuildOptions {
-  /** SQLite path or ':memory:'. Default: $ATLAS_DB_PATH or ./data/atlas.db */
-  dbPath?: string;
+  /** Where the Postgres database is. Default: $ATLAS_DATABASE_URL */
+  database?: string;
   /** What an empty database starts with: `true` a sample client and a sample administrator (tests and demos), 'base' only layouts, flags and settings. */
   seed?: boolean | 'base';
   /** Skip auto-discovering route plugins (used by foundation tests). Default false. */
@@ -88,12 +88,12 @@ function readSite(web: string): Site {
 }
 
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
-  const dbPath = opts.dbPath ?? process.env.ATLAS_DB_PATH ?? './data/atlas.db';
-  const db = openDb(dbPath);
+  const db = await openDb(opts.database);
   const ctx: RequestContext = { db, routes: [], publicPaths: new Set(['/api/health', '/api/auth/login']), setupCode: null };
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024, trustProxy: process.env.ATLAS_TRUST_PROXY || false });
   app.ctx = ctx;
+  app.addHook('onClose', () => db.close());
   app.addHook('onRoute', (r) => { for (const method of [r.method].flat()) if (method !== 'HEAD' && r.url.startsWith('/api/')) ctx.routes.push({ method, url: r.url }); });
   await app.register(cookie);
   if (opts.serveStatic !== false) {
@@ -132,7 +132,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     // By address, not by content type: a "304 Not Modified" has none, and the browser takes its headers over.
     if (opts.serveStatic !== false && (req.url.startsWith('/api/') || PAGES.has(req.url.split('?')[0]!))) reply.header('X-Atlas-Version', readSite(WEB).version);
     if (!PAGES.has(req.url.split('?')[0]!)) return;
-    const frames = (getSettings<{ frames?: string[] }>(db, 'security')?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
+    const frames = ((await getSettings<{ frames?: string[] }>(db, 'security'))?.frames ?? []).filter((f) => /^https:\/\/[^\s;,'"]+$/.test(f));
     reply.header('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src ${["'self'", ...frames].join(' ')}`);
   });
 
@@ -154,12 +154,12 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     req.user = null;
     const path = req.url.split('?')[0] ?? req.url;
     if (!path.startsWith('/api/')) return;
-    requireAllowedIp(db, req, path);
+    await requireAllowedIp(db, req, path);
     const token =
       req.cookies[SESSION_COOKIE] ??
       (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
-    if (token) req.user = userForToken(db, token, getSettings<{ idleMinutes?: number }>(db, 'security')?.idleMinutes ?? WEEK_MINUTES);
-    if (token && req.user && !path.startsWith('/api/auth/') && !ctx.publicPaths.has(path) && mustSetUp(db, tokenHash(token))) {
+    if (token) req.user = await userForToken(db, token, (await getSettings<{ idleMinutes?: number }>(db, 'security'))?.idleMinutes ?? WEEK_MINUTES);
+    if (token && req.user && !path.startsWith('/api/auth/') && !ctx.publicPaths.has(path) && await mustSetUp(db, tokenHash(token))) {
       throw new ApiError(403, 'two_factor_required', 'Your administrator requires two-factor sign-in. Sign in again to set it up');
     }
     if (!req.user && ctx.apiKeyAuth) req.user = await ctx.apiKeyAuth(req);
@@ -186,7 +186,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (anyErr?.statusCode && anyErr.statusCode >= 400 && anyErr.statusCode < 500) {
       return sendError(reply, new ApiError(anyErr.statusCode, 'bad_request', anyErr.message ?? 'Bad request'));
     }
-    if (anyErr?.code?.startsWith('SQLITE_CONSTRAINT')) {
+    if (isConstraint(err)) {
       return sendError(reply, ApiError.badRequest('The record conflicts with existing data'));
     }
     if (process.env.ATLAS_DEBUG) console.error(err);

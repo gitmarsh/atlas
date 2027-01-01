@@ -1,15 +1,17 @@
 /* Backups: the signature against AWS's published example, then a whole round against a stand-in bucket. */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
+import { Readable } from 'node:stream';
 import { gunzipSync } from 'node:zlib';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { backupIfDue, runBackup } from '../backup/backup.js';
+import { readDump } from '../backup/dump.js';
 import { list, sign } from '../backup/s3.js';
+import { Database } from '../database.js';
 import { filesDir } from '../lib/files.js';
+import { testDb } from '../test/database.js';
 import { makeTestApp, get, post, put, type TestApp } from './test-helpers.js';
 
 let t: TestApp, server: Server, base = '', deny = '';
@@ -41,23 +43,22 @@ it('signs like the example in the AWS documentation', () => {
 it('stores a database that opens, each file once, and only as many copies as wanted', async () => {
   const s = (await configure()).json();
   expect(s).toMatchObject({ hasSecret: true, schedule: 'daily' });
-  expect(JSON.stringify([s, t.db.prepare('SELECT * FROM settings').all()])).not.toContain('topsecret');
+  expect(JSON.stringify([s, await t.db.prepare('SELECT * FROM settings').all()])).not.toContain('topsecret');
   expect((await post(t, '/api/admin/backup/test', {})).statusCode).toBe(200);
   expect([...store.keys()]).toEqual([]);
   const f = (await t.asAdmin({ method: 'POST', url: '/api/records/company/exampleco/files?name=a.txt', payload: Buffer.from('hello'), headers: { 'content-type': 'application/octet-stream' } })).json();
   expect(await backupIfDue(t.db)).toBe(true);
   expect(await backupIfDue(t.db)).toBe(false); // not again today
   expect(store.get(`my/atlas/files/${f.id}`)!.toString()).toBe('hello');
-  const dir = mkdtempSync(join(tmpdir(), 'atlas-restore-')), [key] = [...store.keys()].filter((k) => k.endsWith('.db.gz'));
-  writeFileSync(join(dir, 'x.db'), gunzipSync(store.get(key!)!));
-  const copy = new DatabaseSync(join(dir, 'x.db'));
-  expect((copy.prepare('SELECT name FROM companies').get() as { name: string }).name).toBe('ExampleCo');
-  copy.close(); rmSync(dir, { recursive: true });
+  const [key] = [...store.keys()].filter((k) => k.endsWith('.jsonl.gz')), own = await testDb('nothing'), again = new Database(own.url);
+  await readDump(again, Readable.from([gunzipSync(store.get(key!)!)]));
+  expect(await again.prepare('SELECT name FROM companies').get()).toEqual({ name: 'ExampleCo' });
+  await again.close(); await own.drop();
   store.delete(`my/atlas/files/${f.id}`);
   for (const at of ['2026-01-01T00-00-00', '2026-01-02T00-00-00']) store.set(`my/atlas/atlas-${at}.db.gz`, Buffer.alloc(1));
   await runBackup(t.db);
   expect(store.has(`my/atlas/files/${f.id}`)).toBe(true); // it was gone from the bucket, so it was sent again
-  const left = [...store.keys()].filter((k) => k.endsWith('.db.gz'));
+  const left = [...store.keys()].filter((k) => /\.(db|jsonl)\.gz$/.test(k));
   expect([left.length, left.some((k) => k.includes('2026-01-01'))]).toEqual([2, false]);
 });
 
@@ -66,10 +67,10 @@ it('does not call a backup good when a file is missing, and keeps the older ones
   const up = async (name: string) => (await t.asAdmin({ method: 'POST', url: `/api/records/company/exampleco/files?name=${name}`, payload: Buffer.from(name), headers: { 'content-type': 'application/octet-stream' } })).json().id as string;
   await up('here.txt'); const lost = await up('lost.txt');
   store.set('my/atlas/atlas-2026-01-01T00-00-00.db.gz', Buffer.alloc(1));
-  rmSync(join(filesDir(t.db), lost));
+  rmSync(join(filesDir(), lost));
   const r = await runBackup(t.db);
   expect(r.status).toBe('error'); expect(r.error).toMatch(/1 file is missing.*lost\.txt.*Older backups are kept/);
-  expect([...store.keys()].filter((k) => k.endsWith('.db.gz'))).toHaveLength(2);
+  expect([...store.keys()].filter((k) => /\.(db|jsonl)\.gz$/.test(k))).toHaveLength(2);
   expect(await backupIfDue(t.db, Date.now() + 2 * 3600e3)).toBe(false); // stored all the same: not again every hour
 });
 
@@ -80,7 +81,7 @@ it('finds everything in a bucket with more than one page', async () => {
 });
 
 it('says what went wrong and tries again an hour later', async () => {
-  await configure(); deny = '.db.gz';
+  await configure(); deny = '.jsonl.gz';
   expect((await post(t, '/api/admin/backup/run', {})).json().error.message).toBe('The storage answered 403: Access Denied.');
   expect((await get(t, '/api/admin/backup')).json().runs[0]).toMatchObject({ status: 'error', error: expect.stringContaining('Access Denied') });
   deny = '';

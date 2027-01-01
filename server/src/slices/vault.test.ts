@@ -55,7 +55,7 @@ describe('vault', () => {
   });
 
   it('hides an entry from everyone but its owner', async () => {
-    const otherToken = t.addUser('someone@ariat.local');
+    const otherToken = await t.addUser('someone@ariat.local');
     const [mine] = (await get(t, '/api/vault')).json().items;
     expect((await get(t, '/api/vault')).json().items).toHaveLength(1);
     const asOther = await t.as(otherToken, { method: 'GET', url: '/api/vault' });
@@ -98,7 +98,7 @@ describe('vault folders, export and import', () => {
   });
 
   it('exports with passwords, only what is mine, and an import of that adds nothing', async () => {
-    const token = t.addUser('someone@ariat.local');
+    const token = await t.addUser('someone@ariat.local');
     await post(t, '/api/vault', { name: 'Not yours', password: 'someone-else-5' }, token);
     const out = await post(t, '/api/vault/export', {});
     expect(out.headers['cache-control']).toBe('no-store');

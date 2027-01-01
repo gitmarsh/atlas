@@ -10,8 +10,8 @@ const URL_BASE = 'https://api.pwnedpasswords.com/range/';
 const PER_ROUND = 20;
 const AGAIN_AFTER_DAYS = 7;
 
-export function pwnedCheckOn(db: DB): boolean {
-  return getSettings<{ pwnedCheck?: boolean }>(db, 'security')?.pwnedCheck === true;
+export async function pwnedCheckOn(db: DB): Promise<boolean> {
+  return (await getSettings<{ pwnedCheck?: boolean }>(db, 'security'))?.pwnedCheck === true;
 }
 
 export async function timesPwned(password: string): Promise<number> {
@@ -27,13 +27,13 @@ export async function timesPwned(password: string): Promise<number> {
 
 /** Checks a few of the passwords that were never checked or not lately; the scheduler calls this every minute. */
 export async function checkSomePasswords(db: DB): Promise<number> {
-  if (!pwnedCheckOn(db)) return 0;
+  if (!await pwnedCheckOn(db)) return 0;
   const before = new Date(Date.now() - AGAIN_AFTER_DAYS * 86400e3).toISOString();
-  const rows = all<{ id: string; secret: string }>(db, "SELECT id, secret FROM passwords WHERE secret <> '' AND archived_at IS NULL AND (pwned_checked_at IS NULL OR pwned_checked_at < ?) ORDER BY pwned_checked_at LIMIT ?", before, PER_ROUND);
+  const rows = await all<{ id: string; secret: string }>(db, "SELECT id, secret FROM passwords WHERE secret <> '' AND archived_at IS NULL AND (pwned_checked_at IS NULL OR pwned_checked_at < ?) ORDER BY pwned_checked_at NULLS FIRST LIMIT ?", before, PER_ROUND);
   for (const r of rows) {
     const password = decryptSecret(r.secret), n = password ? await timesPwned(password) : null;
     // `secret` in the condition: a password changed during the lookup keeps its place in the queue.
-    run(db, 'UPDATE passwords SET pwned_count = ?, pwned_checked_at = ? WHERE id = ? AND secret = ?', n, nowIso(), r.id, r.secret);
+    await run(db, 'UPDATE passwords SET pwned_count = ?, pwned_checked_at = ? WHERE id = ? AND secret = ?', n, nowIso(), r.id, r.secret);
   }
   return rows.length;
 }

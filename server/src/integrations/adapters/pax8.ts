@@ -13,7 +13,7 @@ const AT_ONCE = 4, DAY = 86400e3;
 
 async function get(ctx: ConnectContext, path: string, query: Record<string, string | number> = {}) {
   const token = await clientCredentialsToken(ctx, joinUrl(ctx.baseUrl, '/v1/token'), { audience: 'https://api.pax8.com' }, 'json');
-  return fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), query });
+  return await fetchJson(joinUrl(ctx.baseUrl, path), { headers: bearer(token), query });
 }
 
 /** The day as Pax8 writes it; converting it to another time zone could move it. */
@@ -77,13 +77,13 @@ const pax8: Adapter = {
     if (key !== 'assets') return null;
     const ctx = contextFor(row), notes: string[] = [], extra = optional(notes), today = new Date().toISOString().slice(0, 10);
     const companies = await pax8.pull(ctx, 'companies'), subscriptions = await pax8.pull(ctx, 'subscriptions');
-    const clients = new Map(sources(db, row.id).map((s) => [s.external_id, s.client_id])), mine = subscriptions.map((s) => s.data as Row).filter((s) => text(s.productId) && (clients.get(String(s.companyId)) ?? row.company_id) && !/^(cancelled|converted)$/i.test(text(s.status)));
+    const clients = new Map((await sources(db, row.id)).map((s) => [s.external_id, s.client_id])), mine = subscriptions.map((s) => s.data as Row).filter((s) => text(s.productId) && (clients.get(String(s.companyId)) ?? row.company_id) && !/^(cancelled|converted)$/i.test(text(s.status)));
     // Asked anew in every run: Pax8 calls these rules dynamic.
     const products = new Map<string, Row>(), rules = new Map<string, Row[]>(), path = (id: string) => `/v1/products/${encodeURIComponent(id)}`;
     await extra('vendors and SKUs', () => each(new Set(mine.map((s) => text(s.productId))), async (id) => products.set(id, (await get(ctx, path(id))) as Row)), undefined);
     await extra('commitment rules', () => each(new Set(mine.filter((s) => s.commitmentTerm).map((s) => text(s.productId))), async (id) => rules.set(id, rows(await get(ctx, `${path(id)}/dependencies`), 'commitmentDependencies'))), undefined);
     const devices = subscriptions.map(({ externalId, data }) => { const s = data as Row, product = text(s.productId); return toDevice(externalId, s, products.get(product), rules.get(product), today); });
-    return finish(db, row, 'Pax8', companies.map((c) => source(c.externalId, c.name)), devices, notes);
+    return await finish(db, row, 'Pax8', companies.map((c) => source(c.externalId, c.name)), devices, notes);
   },
   async pull(ctx, syncKey) {
     const companies = syncKey === 'companies';

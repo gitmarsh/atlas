@@ -113,7 +113,7 @@ async function eachOf<T>(items: T[], work: (item: T) => Promise<void>): Promise<
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 async function sync(db: DB, row: IntegrationRow) {
-  const ctx = contextFor(row), all = await tenants(ctx), cache = await cached(ctx), before = remembered(ctx, cache), clients = new Map(sources(db, row.id).map((s) => [s.external_id, s.client_id])), clientOf = (t: Tenant) => clients.get(t.id) ?? row.company_id;
+  const ctx = contextFor(row), all = await tenants(ctx), cache = await cached(ctx), before = remembered(ctx, cache), clients = new Map((await sources(db, row.id)).map((s) => [s.external_id, s.client_id])), clientOf = (t: Tenant) => clients.get(t.id) ?? row.company_id;
   const mine = all.filter(clientOf), out: Device[] = [], missing = new Map<Collection, { names: string[]; why: string }>(), old = { types: new Set<Collection>(), names: new Set<string>() }, unread = new Set<string>();
   // One question each for all tenants.
   const extras: string[] = [], extra = optional(extras), [analysed, partners] = mine.length ? await Promise.all([
@@ -137,7 +137,7 @@ async function sync(db: DB, row: IntegrationRow) {
     if (got.ManagedDevices) out.push(...devices(t, got.ManagedDevices)); else unread.add(`${t.id}:device:`);
     if (got.Apps) out.push(...appSecrets(t, got.Apps, false)); else unread.add(`${t.id}:app:`);
     if (got.ServicePrincipals) out.push(...appSecrets(t, got.ServicePrincipals, true)); else unread.add(`${t.id}:sso:`);
-    out.push(tenantAsset(t, got, admins, partners), emailRecord(t, got, analysed, emailRecordOf(db, clientOf(t)!)));
+    out.push(tenantAsset(t, got, admins, partners), emailRecord(t, got, analysed, await emailRecordOf(db, clientOf(t)!)));
   });
   const core = (['Users', 'LicenseOverview', 'ManagedDevices'] as const).map((k) => missing.get(k));
   if (mine.length && core.every((m) => m?.names.length === mine.length)) throw new ConnectError(core[0]!.why);
@@ -146,14 +146,14 @@ async function sync(db: DB, row: IntegrationRow) {
   const notes = [waiting ? `${many(waiting, 'tenant')} not mapped to a client` : '', ...[...missing].map(([type, m]) => `${WORDS[type]} unavailable for ${few(m.names)} (${m.why})`), old.types.size ? `not collected by CIPP lately: ${TYPES.filter((x) => old.types.has(x)).map((x) => WORDS[x]).join(', ')} (${few([...old.names])})` : '', ...extras].filter(Boolean);
   const counted = all.map((t) => ({ ...source(t.id, t.name), items: (['Users', 'ManagedDevices', 'LicenseOverview'] as const).reduce((n, type) => n + (cache.get(cacheKey(t.domain, type))?.count ?? 0), 0) }));
   // Left alone: tenants without a client, and parts that did not answer. A tenant that left CIPP is marked as gone.
-  return finish(db, row, CIPP, counted, out, notes, (id) => { const t = id.split(':')[0]!; return (here.has(t) && !read.has(t)) || [...unread].some((p) => id.startsWith(p)); });
+  return await finish(db, row, CIPP, counted, out, notes, (id) => { const t = id.split(':')[0]!; return (here.has(t) && !read.has(t)) || [...unread].some((p) => id.startsWith(p)); });
 }
 
 const cipp: Adapter = {
   async test(ctx) {
     if (!(await tenants(ctx)).length) throw new ConnectError('Connected, but this API client sees no tenants. Check its role in CIPP');
   },
-  sync: async (db, row, key) => (key === 'assets' ? sync(db, row) : null),
+  sync: async (db, row, key) => (key === 'assets' ? await sync(db, row) : null),
   pull: async () => [],
 };
 export default cipp;

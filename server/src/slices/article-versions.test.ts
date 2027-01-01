@@ -9,20 +9,20 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 describe('writing in an article', () => {
   let t: TestApp, dana: string, id: string;
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object, token?: string) => {
-    const o = { method, url, ...(payload ? { payload } : {}) }, r = await (token ? t.as(token, o) : t.asAdmin(o));
+    const o = { method, url, ...(payload ? { payload } : {}) }, r = await (token ? await t.as(token, o) : await t.asAdmin(o));
     return { status: r.statusCode, body: r.json() as Rec };
   };
   const save = (body: Rec, token?: string) => call('PUT', `/api/articles/${id}`, body, token);
   const versions = async () => (await call('GET', `/api/articles/${id}/versions`)).body.items as Rec[];
   /** As if the last save had been some minutes ago. */
-  const later = (minutes: number) => { const at = new Date(Date.now() - minutes * 60_000).toISOString(); run(t.db, 'UPDATE articles SET text_at = ?, run_at = ? WHERE id = ?', at, at, id); };
+  const later = async (minutes: number) => { const at = new Date(Date.now() - minutes * 60_000).toISOString(); await run(t.db, 'UPDATE articles SET text_at = ?, run_at = ? WHERE id = ?', at, at, id); };
   const upload = async (bytes = PNG, type = 'application/octet-stream') => t.asAdmin({ method: 'POST', url: `/api/articles/${id}/pictures?name=rack.png`, payload: bytes, headers: { 'content-type': type } });
 
   beforeEach(async () => {
-    t = await makeTestApp(); dana = t.addUser('dana@example.com');
+    t = await makeTestApp(); dana = await t.addUser('dana@example.com');
     id = (await call('POST', '/api/companies/exampleco/articles', { name: 'VPN', html: '<p>one</p>' })).body.id;
   });
-  afterEach(() => t.close());
+  afterEach(async () => await t.close());
 
   it('keeps what the text was before each save, and gives it back', async () => {
     expect(await versions()).toEqual([]);
@@ -35,7 +35,7 @@ describe('writing in an article', () => {
 
   it('knows from the start who wrote an imported article, and keeps that text on the first change', async () => {
     expect((await call('POST', '/api/companies/exampleco/articles/import', { csv: 'name,content\nBackups,Every night\n' }, dana)).body).toEqual({ imported: 1 });
-    id = one<{ id: string }>(t.db, "SELECT id FROM articles WHERE name = 'Backups'")!.id;
+    id = (await one<{ id: string }>(t.db, "SELECT id FROM articles WHERE name = 'Backups'"))!.id;
     expect((await call('GET', `/api/articles/${id}`)).body).toMatchObject({ rev: 1, textBy: 'dana' });
     await save({ html: '<p>Every hour</p>', rev: 1 });
     const [v] = await versions();
@@ -50,21 +50,21 @@ describe('writing in an article', () => {
   });
 
   it('counts the automatic saves of one sitting as one version and one entry in the activity log', async () => {
-    const entries = () => one<{ n: number }>(t.db, "SELECT COUNT(*) n FROM activity_log WHERE record_id = ? AND action = 'updated'", id)!.n;
-    later(60);
+    const entries = async () => (await one<{ n: number }>(t.db, "SELECT COUNT(*) n FROM activity_log WHERE record_id = ? AND action = 'updated'", id))!.n;
+    await later(60);
     for (const n of [1, 2, 3]) await save({ html: `<p>draft ${n}</p>`, auto: true });
     expect((await versions()).length).toBe(1);
-    expect(entries()).toBe(1);
-    later(11); await save({ html: '<p>after lunch</p>', auto: true });
+    expect(await entries()).toBe(1);
+    await later(11); await save({ html: '<p>after lunch</p>', auto: true });
     expect((await versions()).length).toBe(2);
     await save({ html: '<p>dana goes on</p>', auto: true }, dana);
     expect((await versions()).length).toBe(3);
-    expect(entries()).toBe(3);
+    expect(await entries()).toBe(3);
   });
 
   it('starts a new version now and then in a long sitting', async () => {
-    later(60); await save({ html: '<p>a</p>', auto: true });
-    run(t.db, 'UPDATE articles SET run_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), id);
+    await later(60); await save({ html: '<p>a</p>', auto: true });
+    await run(t.db, 'UPDATE articles SET run_at = ? WHERE id = ?', new Date(Date.now() - 31 * 60_000).toISOString(), id);
     await save({ html: '<p>b</p>', auto: true });
     expect((await versions()).length).toBe(2);
   });
@@ -94,14 +94,14 @@ describe('writing in an article', () => {
   });
 
   it('keeps a picture as long as the text or an earlier version shows it', async () => {
-    const files = () => all<{ id: string }>(t.db, "SELECT id FROM files WHERE record_id = ? AND kind = 'inline'", id).length;
+    const files = async () => (await all<{ id: string }>(t.db, "SELECT id FROM files WHERE record_id = ? AND kind = 'inline'", id)).length;
     const url = (await upload()).json().url as string;
     expect(url).toMatch(/^\/api\/files\/file_/);
-    await save({ html: '<p>not placed yet</p>', auto: true }); expect(files()).toBe(1); // still on its way into the text
+    await save({ html: '<p>not placed yet</p>', auto: true }); expect(await files()).toBe(1); // still on its way into the text
     await save({ html: `<p><img src="${url}"></p>` }); await save({ html: '<p>gone</p>' });
-    run(t.db, "UPDATE files SET created_at = '2020-01-01T00:00:00.000Z'");
-    await save({ html: '<p>still gone</p>' }); expect(files()).toBe(1); // an earlier version shows it
-    run(t.db, 'DELETE FROM article_versions'); await save({ html: '<p>nobody needs it</p>' }); expect(files()).toBe(0);
+    await run(t.db, "UPDATE files SET created_at = '2020-01-01T00:00:00.000Z'");
+    await save({ html: '<p>still gone</p>' }); expect(await files()).toBe(1); // an earlier version shows it
+    await run(t.db, 'DELETE FROM article_versions'); await save({ html: '<p>nobody needs it</p>' }); expect(await files()).toBe(0);
   });
 
   it('takes only pictures', async () => {
@@ -123,6 +123,6 @@ describe('writing in an article', () => {
     await call('POST', `/api/records/article/${id}/move`, { companyId: null });
     expect((await versions()).length).toBe(1);
     await call('DELETE', `/api/articles/${id}`);
-    expect(all(t.db, 'SELECT id FROM article_versions')).toEqual([]);
+    expect(await all(t.db, 'SELECT id FROM article_versions')).toEqual([]);
   });
 });

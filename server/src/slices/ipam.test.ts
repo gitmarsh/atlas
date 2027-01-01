@@ -25,7 +25,7 @@ describe('ipam', () => {
   });
 
   it('adds subnets inside the parent only and counts their addresses', async () => {
-    const id = c0(t);
+    const id = await c0(t);
     const s = await post(t, `/api/networks/${id}/subnets`, { cidr: '10.10.10.72/30', name: 'printers' });
     expect(s.statusCode).toBe(201);
     expect(s.json()).toMatchObject({ cidr: '10.10.10.72/30', name: 'printers', createdBy: 'Marshall Hearn' });
@@ -44,7 +44,7 @@ describe('ipam', () => {
   });
 
   it('refuses to shrink a network below its subnets and deletes with them', async () => {
-    const id = c0(t);
+    const id = await c0(t);
     const s = (await post(t, `/api/networks/${id}/subnets`, { cidr: '10.10.10.72/30' })).json();
     const shrink = await put(t, `/api/networks/${id}`, { cidr: '10.10.10.64/30' });
     expect(shrink.statusCode).toBe(400);
@@ -53,7 +53,7 @@ describe('ipam', () => {
     expect(ok.json()).toMatchObject({ name: 'DMZ VLAN', notes: 'changed', assigned: 7 });
     expect((await del(t, `/api/networks/${id}`)).statusCode).toBe(200);
     expect((await get(t, `/api/networks/${id}`)).statusCode).toBe(404);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM networks WHERE id = ?').get(s.id)).toEqual({ n: 0 });
+    expect(await t.db.prepare('SELECT COUNT(*) n FROM networks WHERE id = ?').get(s.id)).toEqual({ n: 0 });
     expect((await get(t, '/api/companies/exampleco/networks')).json().items).toHaveLength(1);
   });
 
@@ -76,8 +76,8 @@ describe('ipam', () => {
 });
 
 /** The network created by the "creates networks" test (which runs first). */
-function c0(t: TestApp): string {
-  const row = t.db.prepare("SELECT id FROM networks WHERE name = 'DMZ'").get() as { id: string } | undefined;
+async function c0(t: TestApp): Promise<string> {
+  const row = await t.db.prepare("SELECT id FROM networks WHERE name = 'DMZ'").get() as { id: string } | undefined;
   if (!row) throw new Error('DMZ network missing; run the create test first');
   return row.id;
 }

@@ -33,25 +33,25 @@ const sso: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
   ctx.publicPaths.add('/api/auth/sso/callback');
 
   /** The account behind an identity: the linked one, else the one with the same address, else a new one if allowed. */
-  const account = (s: SsoSettings, who: Identity): Found => {
-    const linked = one<Found>(db, 'SELECT id, name, oidc_subject FROM users WHERE oidc_subject = ?', who.subject);
+  const account = async (s: SsoSettings, who: Identity): Promise<Found> => {
+    const linked = await one<Found>(db, 'SELECT id, name, oidc_subject FROM users WHERE oidc_subject = ?', who.subject);
     if (linked) return linked;
     if (!z.string().email().safeParse(who.email).success || !(who.emailVerified || s.trustEmail)) throw new SsoError('email');
-    const known = one<Found>(db, 'SELECT id, name, oidc_subject FROM users WHERE lower(email) = ?', who.email);
+    const known = await one<Found>(db, 'SELECT id, name, oidc_subject FROM users WHERE lower(email) = ?', who.email);
     if (known) {
       if (known.oidc_subject) throw new SsoError('unknown_user', 'That address belongs to somebody else at the provider');
-      run(db, 'UPDATE users SET oidc_subject = ?, updated_at = ? WHERE id = ?', who.subject, nowIso(), known.id);
+      await run(db, 'UPDATE users SET oidc_subject = ?, updated_at = ? WHERE id = ?', who.subject, nowIso(), known.id);
       return known;
     }
     if (!s.autoCreate) throw new SsoError('unknown_user');
     const id = newId('usr'), name = who.name || who.email, now = nowIso();
-    run(db, "INSERT INTO users (id, email, name, role, password_hash, oidc_subject, created_at, updated_at) VALUES (?, ?, ?, 'user', '!', ?, ?, ?)", id, who.email, name, who.subject, now, now);
-    logActivity(db, { actorUserId: id, actorName: name, action: 'created user', title: name });
+    await run(db, "INSERT INTO users (id, email, name, role, password_hash, oidc_subject, created_at, updated_at) VALUES (?, ?, ?, 'user', '!', ?, ?, ?)", id, who.email, name, who.subject, now, now);
+    await logActivity(db, { actorUserId: id, actorName: name, action: 'created user', title: name });
     return { id, name, oidc_subject: who.subject };
   };
 
   app.get('/api/auth/sso/start', async (req, reply) => {
-    const s = ssoSettings(db);
+    const s = await ssoSettings(db);
     if (!s.enabled) throw ApiError.notFound('Single sign-on');
     try {
       const { url, browser } = await flow.start(s);
@@ -60,22 +60,22 @@ const sso: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
   });
 
   app.get('/api/auth/sso/callback', async (req, reply) => {
-    const s = ssoSettings(db), q = req.query as { code?: string; state?: string };
+    const s = await ssoSettings(db), q = req.query as { code?: string; state?: string };
     if (!s.enabled) throw ApiError.notFound('Single sign-on');
     reply.clearCookie(COOKIE, { path: '/api/auth/sso' });
     try {
       const who = await flow.finish(s, { code: String(q.code ?? ''), state: String(q.state ?? '') }, req.cookies[COOKIE]);
-      const token = tx(db, () => {
-        const user = account(s, who);
-        run(db, 'UPDATE users SET last_login_at = ? WHERE id = ?', nowIso(), user.id);
-        logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
-        return createSession(db, user.id, 'sso');
+      const token = await tx(db, async () => {
+        const user = await account(s, who);
+        await run(db, 'UPDATE users SET last_login_at = ? WHERE id = ?', nowIso(), user.id);
+        await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'signed in', title: user.name });
+        return await createSession(db, user.id, 'sso');
       });
       setSessionCookie(reply, token, req.protocol === 'https');
       return reply.redirect('/#/login?sso=ok');
     } catch (e) {
       const reason = e instanceof SsoError ? e.reason : 'provider';
-      logActivity(db, { action: 'refused a single sign-on', title: e instanceof Error ? e.message.slice(0, 200) : reason });
+      await logActivity(db, { action: 'refused a single sign-on', title: e instanceof Error ? e.message.slice(0, 200) : reason });
       return reply.redirect(`/#/login?sso=${reason}`);
     }
   });
@@ -84,10 +84,10 @@ const sso: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
     requireAdmin(admin);
     const out = (s: SsoSettings) => ({ ...s, clientSecret: undefined, hasSecret: s.clientSecret !== '', callback: s.publicUrl ? callbackUrl(s) : '' });
 
-    admin.get('/api/admin/sso', async () => out(ssoSettings(db)));
+    admin.get('/api/admin/sso', async () => out(await ssoSettings(db)));
 
     admin.put('/api/admin/sso', async (req) => {
-      const body = parse(settingsSchema, req.body), before = ssoSettings(db);
+      const body = parse(settingsSchema, req.body), before = await ssoSettings(db);
       const next: SsoSettings = { ...before, ...body, clientSecret: body.clientSecret ? encryptSecret(body.clientSecret) : before.clientSecret };
       // A stored secret goes only to the provider it was entered for.
       if (next.issuer !== before.issuer && before.issuer && !body.clientSecret) next.clientSecret = '';
@@ -96,9 +96,9 @@ const sso: (app: FastifyInstance, ctx: RequestContext) => void = (app, ctx) => {
         if (missing.length) throw ApiError.badRequest('Validation failed', Object.fromEntries(missing));
         await discover(next.issuer).catch((e: Error) => { throw ApiError.badRequest('Validation failed', { issuer: e.message }); });
       }
-      tx(db, () => {
-        saveSso(db, next, req.user!.id);
-        logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'updated settings', title: 'Admin › single sign-on' });
+      await tx(db, async () => {
+        await saveSso(db, next, req.user!.id);
+        await logActivity(db, { actorUserId: req.user!.id, actorName: req.user!.name, action: 'updated settings', title: 'Admin › single sign-on' });
       });
       return out(next);
     });

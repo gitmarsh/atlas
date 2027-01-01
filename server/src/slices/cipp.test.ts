@@ -13,7 +13,7 @@ let t: TestApp, seen: { path: string; q: URLSearchParams; auth: string | null }[
 const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => { const r = await t.asAdmin({ method, url, ...(payload ? { payload } : {}) }); return { status: r.statusCode, body: r.body ? r.json() : null }; };
 
 beforeEach(async () => {
-  t = await makeTestApp(); t.db.prepare("DELETE FROM assets WHERE layout_id = 'email'").run(); seen = []; tokens = []; refuse = () => undefined;
+  t = await makeTestApp(); await t.db.prepare("DELETE FROM assets WHERE layout_id = 'email'").run(); seen = []; tokens = []; refuse = () => undefined;
   const one = {
     Users: [
       user('ada', 'Ada Lovelace', { jobTitle: 'Engineer', department: 'Research', mobilePhone: '+1 555 0100', businessPhones: ['+1 555 0101'], officeLocation: 'HQ', manager: { displayName: 'Grace Hopper' }, assignedLicenses: [{ skuId: BP }, { skuId: FREE }] }),
@@ -137,11 +137,11 @@ it('follows changes, marks what is gone, and leaves a tenant alone that does not
 
 it('shares a device with the connection that already has it, and neither overwrites the other', async () => {
   const at = new Date().toISOString();
-  t.db.prepare("INSERT INTO integrations (id, name, provider, status, config, credentials, schedule, created_at) VALUES ('rmm', 'Our RMM', 'ninjaone', 'active', '{}', '', 'manual', ?)").run(at);
+  await t.db.prepare("INSERT INTO integrations (id, name, provider, status, config, credentials, schedule, created_at) VALUES ('rmm', 'Our RMM', 'ninjaone', 'active', '{}', '', 'manual', ?)").run(at);
   const made = (await call('POST', '/api/companies/exampleco/assets', { layoutId: 'computer-assets', name: 'ADA-LT', fields: [] })).body.id as string;
   const layout = (await call('GET', '/api/asset-layouts')).body.items.find((l: Rec) => l.id === 'computer-assets'), field = (label: string) => layout.fields.find((f: Rec) => f.label === label).id;
   await call('PUT', `/api/assets/${made}`, { fields: [{ fieldId: field('Service tag'), value: 'pf3abcde' }, { fieldId: field('Operating system'), value: 'Windows 11 Pro' }] });
-  t.db.prepare("INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES ('rmm', '7', '1', ?, ?)").run(made, JSON.stringify({ '': 'ADA-LT', 'service tag': 'pf3abcde', 'operating system': 'Windows 11 Pro' }));
+  await t.db.prepare("INSERT INTO asset_links (integration_id, external_id, source_id, asset_id, synced) VALUES ('rmm', '7', '1', ?, ?)").run(made, JSON.stringify({ '': 'ADA-LT', 'service tag': 'pf3abcde', 'operating system': 'Windows 11 Pro' }));
   const { id, run } = await ready();
   expect(run.note).toMatch(/6 added, 1 matched to existing assets/);
   const both = (await assets()).filter((a) => a['Service tag']);

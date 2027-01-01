@@ -68,7 +68,7 @@ export async function send(target: URL, req: Request, redirects = REDIRECTS): Pr
   if (!redirects) throw new Error('too many redirects');
   const to = new URL(next, target), headers = { ...req.headers };
   if (!keepsKey(target, to)) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'authorization') delete headers[k];
-  return send(to, { ...req, headers }, redirects - 1);
+  return await send(to, { ...req, headers }, redirects - 1);
 }
 
 async function through(proxy: URL, target: URL, req: Request): Promise<Response> {

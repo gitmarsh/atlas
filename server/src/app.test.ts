@@ -1,17 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { makeTestApp, type TestApp } from './test/app.js';
 import { buildApp } from './app.js';
+import { testDb } from './test/database.js';
 
 describe('foundation', () => {
   let t: TestApp;
   beforeAll(async () => { t = await makeTestApp(); });
   afterAll(async () => { await t.close(); });
 
-  it('seeds the admin user and flag types', () => {
-    const u = t.db.prepare('SELECT name, role FROM users LIMIT 1').get() as { name: string; role: string };
+  it('seeds the admin user and flag types', async () => {
+    const u = await t.db.prepare('SELECT name, role FROM users LIMIT 1').get() as { name: string; role: string };
     expect(u.name).toBe('Marshall Hearn');
     expect(u.role).toBe('admin');
-    expect((t.db.prepare('SELECT COUNT(*) n FROM flag_types').get() as { n: number }).n).toBe(4);
+    expect((await t.db.prepare('SELECT COUNT(*) n FROM flag_types').get() as { n: number }).n).toBe(4);
   });
 
   it('serves health without a session', async () => {
@@ -43,8 +44,8 @@ describe('foundation', () => {
   });
 
   it('does not seed twice', async () => {
-    const app = await buildApp({ dbPath: ':memory:', seed: true, noRoutes: false });
-    const n = (app.ctx.db.prepare('SELECT COUNT(*) n FROM users').get() as { n: number }).n;
+    const app = await buildApp({ database: (await testDb('sample')).url, seed: true, noRoutes: false });
+    const n = (await app.ctx.db.prepare('SELECT COUNT(*) n FROM users').get() as { n: number }).n;
     expect(n).toBe(1);
     await app.close();
   });

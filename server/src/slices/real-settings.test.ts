@@ -6,6 +6,7 @@ import { ipListed, validIp } from '../identity/ip.js';
 import { SESSION_COOKIE } from '../auth.js';
 import { checkSomePasswords } from './pwned.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
+import { testDb } from '../test/database.js';
 
 describe('settings that do what they say', () => {
   let t: TestApp;
@@ -43,8 +44,8 @@ describe('settings that do what they say', () => {
   });
 
   it('sends a content policy with the listed frame sources and no way to smuggle a directive in', async () => {
-    const app = await buildApp({ dbPath: ':memory:', seed: false, noRoutes: true });
-    app.ctx.db.prepare("INSERT INTO settings (section, value, updated_at) VALUES ('security', ?, '')").run(JSON.stringify({ frames: ['https://www.youtube.com', "https://x.io; script-src *"] }));
+    const app = await buildApp({ database: (await testDb('tables')).url, seed: false, noRoutes: true });
+    await app.ctx.db.prepare("INSERT INTO settings (section, value, updated_at) VALUES ('security', ?, '')").run(JSON.stringify({ frames: ['https://www.youtube.com', "https://x.io; script-src *"] }));
     const csp = String((await app.inject({ url: '/' })).headers['content-security-policy']);
     expect(csp).toContain("frame-src 'self' https://www.youtube.com");
     expect(csp).toContain("script-src 'self';");
@@ -78,7 +79,7 @@ describe('settings that do what they say', () => {
     const tpl = await t.asAdmin({ method: 'POST', url: '/api/admin/process-templates', payload: { name: 'Offboarding', tasks: [{ name: 'Accounts', subs: ['Disable'] }] } });
     expect(tpl.statusCode).toBe(201);
     await t.asAdmin({ method: 'PUT', url: `/api/admin/process-templates/${tpl.json().id}`, payload: { ...(tpl.json() as object), name: 'Leavers' } });
-    const user = t.addUser('u@x.io');
+    const user = await t.addUser('u@x.io');
     expect((await t.as(user, { method: 'GET', url: '/api/workspace' })).json().templates).toEqual([expect.objectContaining({ name: 'Leavers', tasks: [{ name: 'Accounts', desc: '', subs: ['Disable'] }] })]);
     expect((await t.as(user, { method: 'DELETE', url: `/api/admin/process-templates/${tpl.json().id}` })).statusCode).toBe(403);
     await t.asAdmin({ method: 'DELETE', url: `/api/admin/process-templates/${tpl.json().id}` });
@@ -95,14 +96,14 @@ describe('idle sign-out and the sharing switch', () => {
   const status = async () => (await t.asAdmin({ method: 'GET', url: '/api/workspace' })).statusCode;
 
   it('ends a session that was not used for the chosen time, and only then', async () => {
-    idleFor(6 * 24 * 60);
+    await idleFor(6 * 24 * 60);
     expect(await status()).toBe(200); // a week unless set otherwise
     expect((await set({ idleMinutes: 15 })).statusCode).toBe(200);
-    idleFor(14);
+    await idleFor(14);
     expect(await status()).toBe(200);
-    idleFor(14); // the request above counted as use
+    await idleFor(14); // the request above counted as use
     expect(await status()).toBe(200);
-    idleFor(16);
+    await idleFor(16);
     expect([await status(), await status()]).toEqual([401, 401]);
   });
 

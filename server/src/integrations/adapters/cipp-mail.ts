@@ -27,9 +27,9 @@ function protection(d: Row): string {
 }
 
 /** The Email record the client has already: the only one, and not for mail somewhere else. */
-export function emailRecordOf(db: DB, client: string): string[] {
-  const own = all<{ name: string; host: string | null }>(db, `SELECT a.name, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND LOWER(f.label) = 'email host' LIMIT 1) AS host FROM assets a
-    WHERE a.company_id = ? AND a.layout_id = 'email' AND a.archived_at IS NULL AND a.id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)`, client).filter((r) => !r.host || /microsoft|office ?365|exchange online/i.test(r.host));
+export async function emailRecordOf(db: DB, client: string): Promise<string[]> {
+  const own = (await all<{ name: string; host: string | null }>(db, `SELECT a.name, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND LOWER(f.label) = 'email host' LIMIT 1) AS host FROM assets a
+    WHERE a.company_id = ? AND a.layout_id = 'email' AND a.archived_at IS NULL AND a.id NOT IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)`, client)).filter((r) => !r.host || /microsoft|office ?365|exchange online/i.test(r.host));
   return own.length === 1 ? [own[0]!.name] : [];
 }
 

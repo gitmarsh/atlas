@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { resetSecretKey } from './crypto.js';
+import { mapSeq } from '../lib/seq.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
 
 type Rec = Record<string, any>;
@@ -154,7 +155,7 @@ describe('Bitwarden: what the account cannot read stays', () => {
   });
 
   it('protects links from before the place was remembered', async () => {
-    fill(4); await sync(); t.db.prepare("UPDATE password_links SET places = ''").run();
+    fill(4); await sync(); await t.db.prepare("UPDATE password_links SET places = ''").run();
     drop('c1-0', 'c1-1', 'c1-2', 'c1-3');
     expect((await sync()).note).toContain('“ExampleCo”: 4 of 6 logins vanished at once');
     expect((await sync()).note).toContain('4 of 6'); expect(await synced()).toHaveLength(6);
@@ -182,8 +183,8 @@ describe('Bitwarden: what the account cannot read stays', () => {
       v.items.push({ ...login('k', 'Deploy key', 'c1'), type: 5, login: undefined, sshKey: { privateKey: 'ssh-secret', publicKey: 'ssh-ed25519 A', keyFingerprint: 'SHA256:x' } }, { ...login('k2', 'Not mapped', 'c2'), type: 5, login: undefined, sshKey: { privateKey: 'ssh-secret' } });
     });
     expect((await sync()).note).toBe('1 with custom fields that are not copied, 1 SSH key not copied');
-    const tables = t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
-    expect(tables.map(({ name }) => JSON.stringify(t.db.prepare(`SELECT * FROM "${name}"`).all())).join()).not.toMatch(/field-secret|ssh-secret|Deploy key/);
+    const tables = await t.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'").all() as { name: string }[];
+    expect((await mapSeq(tables, async ({ name }) => JSON.stringify(await t.db.prepare(`SELECT * FROM "${name}"`).all()))).join()).not.toMatch(/field-secret|ssh-secret|Deploy key/);
   });
 
   it('says which CLI it uses and when that is too old, and offers the EU cloud', async () => {
