@@ -14,6 +14,7 @@ import { filesDir } from '../lib/files.js';
 import { testDb } from '../test/database.js';
 import { makeTestApp, get, post, put, type TestApp } from './test-helpers.js';
 
+vi.setConfig({ testTimeout: 20_000 }); // two whole backups and a restore
 let t: TestApp, server: Server, base = '', deny = '';
 const store = new Map<string, Buffer>();
 beforeAll(async () => {

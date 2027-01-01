@@ -67,9 +67,9 @@
     var dark = A.dark(), notes = A.remote && db.settings.sharing !== false;
     var exp = expiringSoon().map(function (e) { var a = expOf(e); return a ? '<a class="menu__item" href="' + expHref(e) + '">' + icon('calendar') + '<span class="grow">' + esc(a.name) + '<span class="sub">' + esc(e.type) + ' · ' + A.daysHtml(e.date) + '</span></span></a>' : ''; }).join('');
     return '<header class="header">' +
-      '<button type="button" class="skip" data-act="skip">Skip to the content</button><button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
+      '<button type="button" class="skip" data-act="skip">Skip to the content</button><div class="header__side"><button type="button" class="tool-btn header__menu-btn" data-act="mobile-nav" aria-label="Toggle navigation">' + icon('menu') + '</button>' +
       '<a class="header__logo" href="#/dashboard" aria-label="' + esc(db.instance) + ' dashboard">' + brand('header', 127, 54) + '</a>' +
-      '<nav class="header__nav" aria-label="Documentation">' + navLinks(false) + '</nav>' +
+      '<nav class="header__nav" aria-label="Documentation">' + navLinks(false) + '</nav></div>' +
       '<div class="header__search" id="hsearch">' +
         '<div class="search-bar">' +
           A.menu('scope', icon(s.scope ? sc[2] : 'search') + icon('chev', 'icon--sm'), 'class="scope-btn" aria-label="Search scope: ' + esc(W(sc[1])) + '"',
@@ -78,7 +78,7 @@
         '</div>' +
         '<div class="search-panel" id="hpanel" hidden></div>' +
       '</div>' +
-      '<nav class="header__nav header__nav--end" aria-label="Tools">' + navLinks(true) + '</nav>' +
+      '<div class="header__side"><nav class="header__nav header__nav--end" aria-label="Tools">' + navLinks(true) + '</nav>' +
       '<div class="header__tools">' +
         A.menu('recents', icon('clock'), 'class="tool-btn tool-btn--opt" aria-label="Recent" title="Recent"', '<h3>Recent</h3>' + recordItems(db.recents, 'Nothing viewed yet')) +
         A.menu('favs', icon('heart'), 'class="tool-btn tool-btn--opt" aria-label="Favorites" title="Favorites"', '<h3>Favorites</h3>' + recordItems(db.favorites, 'No favorites yet')) +
@@ -94,7 +94,7 @@
           '<div class="menu__sep"></div>' +
           '<button type="button" class="menu__item" data-act="signout">' + icon('logout') + 'Sign out</button>' +
           (A.remote ? '' : '<p class="menu__foot">Prototype · data stays in this browser</p>')) +
-      '</div></header>' +
+      '</div></div></header>' +
       '<nav class="mobile-nav' + (UI.mobileNav ? ' is-open' : '') + '" aria-label="Sections">' + navLinks() + (UI.mobileNav ? '<div class="mobile-nav__more">' + (notes ? '<button type="button" class="btn" data-act="note-new">' + icon('send', 'icon--sm') + 'New secure note</button>' : '') + '<details><summary>' + icon('calendar', 'icon--sm') + 'Overdue and expiring soon</summary>' + (exp || '<p class="menu__empty">Nothing in the next 30 days</p>') + '</details><details><summary>' + icon('heart', 'icon--sm') + 'My favorites</summary>' + recordItems(db.favorites, 'No favorites yet') + '</details><details open><summary>' + icon('clock', 'icon--sm') + 'My recents</summary>' + recordItems(db.recents, 'Nothing viewed yet') + '</details></div>' : '') + '</nav>';
   };
 
@@ -116,7 +116,7 @@
     var old = A.remote && s.q.trim() && (s.museum || !total) ? A.searchMuseum(s.q) : [];
     if (old.length) body += '<section class="search-group" role="rowgroup" aria-label="Archived"><h3 role="presentation">' + icon('folder', 'icon--sm') + 'Archived (' + old.length + ')</h3>' + old.slice(0, 6).map(function (i) { return searchHit(n++, i, i.companyName, true); }).join('') + '</section>';
     total += old.length;
-    var blank = !s.q.trim() ? '<div class="search-panel__blank"><p>' + W('Type a name, a serial number, an IP address or a word from a note') + '</p></div>' : total ? '' : '<div class="search-panel__blank"><p>Nothing found for “' + esc(s.q.trim()) + '”' + (s.scope ? ' in ' + esc(W(A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0][1])) : '') + '</p>' + (s.scope ? '<button type="button" class="btn" data-act="scope" data-key="">Search everything</button>' : '<p class="small muted">' + LOOKED + '</p>') + '</div>', rows = s.q.trim() ? body : recentHits();
+    var blank = !s.q.trim() ? '<div class="search-panel__blank search-panel__blank--hint"><p>' + W('Type a name, a serial number, an IP address or a word from a note') + '</p></div>' : total ? '' : '<div class="search-panel__blank"><p>Nothing found for “' + esc(s.q.trim()) + '”' + (s.scope ? ' in ' + esc(W(A.SCOPES.filter(function (x) { return x[0] === s.scope; })[0][1])) : '') + '</p>' + (s.scope ? '<button type="button" class="btn" data-act="scope" data-key="">Search everything</button>' : '<p class="small muted">' + LOOKED + '</p>') + '</div>', rows = s.q.trim() ? body : recentHits();
     return '<div class="search-panel__top"><span class="small" role="status">' + (s.q.trim() ? total + (total === 1 ? ' result' : ' results') : 'Search') + '</span>' +
       '<span class="btn-group"><button type="button" class="chip" data-act="s-chip" data-key="museum" aria-pressed="' + s.museum + '">Archived too</button><a class="small" href="#/search" data-act="s-adv">Advanced search</a></span></div>' +
       '<div class="search-panel__body">' + blank + '<div id="hits"' + (rows ? ' role="grid" aria-label="Results"' : '') + '>' + rows + '</div></div>' +
