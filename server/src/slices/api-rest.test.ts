@@ -88,7 +88,7 @@ describe('Pax8', () => {
     for (const l of await t.db.prepare('SELECT asset_id, synced FROM asset_links').all() as { asset_id: string; synced: string }[]) {
       await t.db.prepare('UPDATE asset_links SET synced = ? WHERE asset_id = ?').run(JSON.stringify({ ...JSON.parse(l.synced), cost: '22.00 USD per seat', 'start date': '2026-06-01' }), l.asset_id);
       await t.db.prepare("DELETE FROM asset_fields WHERE asset_id = ? AND label IN ('Cost', 'Start date')").run(l.asset_id);
-      for (const [label, value] of [['Cost', '22.00 USD per seat'], ['Start date', '2026-06-01']]) await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES (?, ?, 90, ?, ?, 0)').run(`${l.asset_id}-${label}`, l.asset_id, label!, value!);
+      for (const [label, value] of [['Cost', '22.00 USD per seat'], ['Start date', '2026-06-01']]) await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, "full") VALUES (?, ?, 90, ?, ?, 0)').run(`${l.asset_id}-${label}`, l.asset_id, label!, value!);
     }
     await t.db.prepare("UPDATE asset_fields SET value = 'agreed: 20' WHERE label = 'Cost' AND asset_id = ?").run(a.Mail.id);
     await syncOf(id); const b = await assets();

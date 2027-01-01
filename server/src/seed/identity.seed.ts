@@ -27,7 +27,7 @@ export default async function seedIdentity({ db, seed, adminUserId, demo }: Seed
   // Admin > Lists (ids list-0 … as in the prototype).
   // Their items come from migration 122.
   await eachSeq((more.lists ?? []), async (l, i) => {
-    await db.prepare('INSERT OR IGNORE INTO lists (id, name, items, created_at) VALUES (?, ?, 0, ?)').run(`list-${i}`, l.name, '2026-05-30T00:00:00.000Z');
+    await db.prepare('INSERT INTO lists (id, name, items, created_at) VALUES (?, ?, 0, ?) ON CONFLICT DO NOTHING').run(`list-${i}`, l.name, '2026-05-30T00:00:00.000Z');
   });
 
   if (!demo) return;

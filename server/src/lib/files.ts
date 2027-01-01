@@ -1,7 +1,6 @@
-/* Uploaded files: bytes in a folder next to the database (or $ATLAS_FILES_DIR), everything else in the table `files`. */
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type ReadStream } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+/* Uploaded files: bytes in the folder `files` of $ATLAS_DATA_DIR (or in $ATLAS_FILES_DIR), everything else in the table `files`. */
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, type ReadStream } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { all, newId, nowIso, one, run, type DB } from '../db.js';
@@ -11,22 +10,14 @@ export type FileKind = 'file' | 'photo' | 'inline';
 export interface FileRow { id: string; kind: FileKind; record_type: string; record_id: string; folder_id: string | null; name: string; type: string; size: number; created_at: string; created_by: string | null }
 export const MAX_BYTES = (Number(process.env.ATLAS_MAX_FILE_MB) || 100) * 1024 * 1024;
 
-const dirs = new WeakMap<DB, string>();
-export async function filesDir(db: DB): Promise<string> {
-  let dir = dirs.get(db);
-  if (!dir) {
-    const file = (await db.prepare('PRAGMA database_list').all() as { name: string; file: string }[]).find((d) => d.name === 'main')?.file;
-    dir = process.env.ATLAS_FILES_DIR || (file ? join(dirname(resolve(file)), 'files') : '');
-    if (!dir) { // a database in memory: its files go with the process
-      const temp = (dir = mkdtempSync(join(tmpdir(), 'atlas-files-')));
-      process.on('exit', () => rmSync(temp, { recursive: true, force: true }));
-    }
-    mkdirSync(dir, { recursive: true });
-    dirs.set(db, dir);
-  }
+/** Where Atlas keeps what is not in the database: uploaded files and the state of the Bitwarden CLI. */
+export const dataDir = (): string => resolve(process.env.ATLAS_DATA_DIR || './data');
+export function filesDir(): string {
+  const dir = process.env.ATLAS_FILES_DIR || join(dataDir(), 'files');
+  mkdirSync(dir, { recursive: true });
   return dir;
 }
-const pathOf = async (db: DB, id: string) => join(await filesDir(db), id.replace(/[^\w-]/g, ''));
+const pathOf = (id: string) => join(filesDir(), id.replace(/[^\w-]/g, ''));
 
 /** What the first bytes are. Only these types are ever shown in the page; everything else is a download. */
 export function sniff(b: Buffer): string {
@@ -49,7 +40,7 @@ async function insert(db: DB, id: string, m: Meta, type: string, size: number): 
 
 /** Writes an upload to disk as it arrives; nothing is kept when it is too large, empty or cut off. */
 export async function storeUpload(db: DB, body: Readable, m: Meta, imagesOnly = false): Promise<FileRow> {
-  const id = newId('file'), path = await pathOf(db, id);
+  const id = newId('file'), path = pathOf(id);
   let size = 0, head = Buffer.alloc(0);
   const count = new Transform({
     transform(chunk: Buffer, _enc, done) {
@@ -71,19 +62,19 @@ export async function storeUpload(db: DB, body: Readable, m: Meta, imagesOnly = 
 }
 export async function storeBytes(db: DB, bytes: Buffer, m: Meta): Promise<FileRow> {
   const id = newId('file');
-  writeFileSync(await pathOf(db, id), bytes, { mode: 0o600 });
+  writeFileSync(pathOf(id), bytes, { mode: 0o600 });
   return await insert(db, id, m, sniff(bytes), bytes.length);
 }
 
 export async function openFile(db: DB, f: FileRow): Promise<ReadStream> {
-  const path = await pathOf(db, f.id);
+  const path = pathOf(f.id);
   if (!existsSync(path)) throw new ApiError(410, 'gone', 'The file is missing on the server');
   return createReadStream(path);
 }
-export const readFile = async (db: DB, id: string) => readFileSync(await pathOf(db, id));
+export const readFile = async (db: DB, id: string) => readFileSync(pathOf(id));
 export async function deleteFile(db: DB, id: string): Promise<void> {
   await run(db, 'DELETE FROM files WHERE id = ?', id);
-  rmSync(await pathOf(db, id), { force: true });
+  rmSync(pathOf(id), { force: true });
 }
 export async function deleteFilesOf(db: DB, type: string, id: string): Promise<void> {
   for (const f of await all<{ id: string }>(db, 'SELECT id FROM files WHERE record_type = ? AND record_id = ?', type, id)) await deleteFile(db, f.id);

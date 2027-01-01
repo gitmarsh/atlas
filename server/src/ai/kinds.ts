@@ -59,7 +59,7 @@ export const secretInUrl = (t: string) => /[?&](?:api[_-]?key|token|access_token
 export interface Part { id: string; name: string; company_id: string | null; kind: Kind | 'script'; description: string }
 export const part = async (db: DB, id: string): Promise<Part | null> => await one<Part>(db, 'SELECT id, name, company_id, kind, description FROM ai_assets WHERE id = ? AND archived_at IS NULL', id) ?? await one<Part>(db, "SELECT id, name, company_id, 'script' AS kind, description FROM scripts WHERE id = ? AND archived_at IS NULL", id);
 /** Who uses it, for the page and before it is deleted. */
-export const usedBy = async (db: DB, id: string) => (await all<AiRow>(db, "SELECT * FROM ai_assets WHERE kind IN ('agent', 'plugin') AND archived_at IS NULL AND instr(data, ?) > 0", `"${id}"`)).map((r) => r.id);
+export const usedBy = async (db: DB, id: string) => (await all<AiRow>(db, "SELECT * FROM ai_assets WHERE kind IN ('agent', 'plugin') AND archived_at IS NULL AND strpos(data, ?) > 0", `"${id}"`)).map((r) => r.id);
 
 export const aiParams = (r: AiRow): Param[] => paramsOf(r.params);
 export const aiFind = async (db: DB, user: SessionUser, s: Source, companyId: string | null): Promise<Found> => await find(db, user, s, companyId);

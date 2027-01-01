@@ -1,17 +1,17 @@
-/* A backup is a consistent copy of the database, compressed, plus the uploaded files that are not in the bucket yet.
+/* A backup is the whole database as it is at one moment (dump.ts), compressed, plus the uploaded files that are not in the bucket yet.
    What the database holds encrypted stays encrypted, so ATLAS_SECRET is needed to use it. */
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { all, nowIso, one, run, type DB } from '../db.js';
 import { getSettings } from '../identity/shared.js';
 import { filesDir } from '../lib/files.js';
 import { decryptSecret } from '../slices/crypto.js';
+import { writeDump } from './dump.js';
 import { list, putFile, putText, remove, type S3Target } from './s3.js';
 
 export interface BackupSettings { schedule: 'off' | 'daily' | 'weekly'; endpoint: string; region: string; bucket: string; prefix: string; accessKey: string; secretKey: string; keep: number }
@@ -36,25 +36,23 @@ export async function runBackup(db: DB): Promise<{ status: string; error: string
   const dir = await mkdtemp(join(tmpdir(), 'atlas-backup-'));
   let error = '', object = '', size = 0, files = 0;
   try {
-    const plain = join(dir, 'atlas.db'), packed = `${plain}.gz`;
-    await db.prepare('VACUUM INTO ?').run(plain);
-    await pipeline(createReadStream(plain), createGzip({ level: 6 }), createWriteStream(packed));
+    const packed = join(dir, 'atlas.jsonl.gz'), out = createGzip({ level: 6 }), written = pipeline(out, createWriteStream(packed));
     // What the saved database names, compared with what really lies in the bucket: a list kept here could be wrong.
-    const copy = new DatabaseSync(plain, { readOnly: true }), named = copy.prepare('SELECT id, name FROM files ORDER BY id').all() as { id: string; name: string }[];
-    copy.close();
+    const { also: named } = await writeDump(db, out, () => all<{ id: string; name: string }>(db, 'SELECT id, name FROM files ORDER BY id')).catch((e: Error) => { out.destroy(e); void written.catch(() => {}); throw e; });
+    out.end(); await written;
     // Files first: a database that names files the bucket lacks would be the worse half.
     const there = new Set(await list(t, under(s, 'files/'))), missing: string[] = [];
     for (const f of named) {
-      const key = under(s, `files/${f.id}`), path = join(await filesDir(db), f.id);
+      const key = under(s, `files/${f.id}`), path = join(filesDir(), f.id);
       if (there.has(key)) continue;
       if (existsSync(path)) { await putFile(t, key, path); files++; }
       else if (await one(db, 'SELECT 1 AS x FROM files WHERE id = ?', f.id)) missing.push(f.name); // not one somebody deleted a moment ago
     }
-    const name = under(s, `atlas-${started.slice(0, 19).replace(/:/g, '-')}.db.gz`);
+    const name = under(s, `atlas-${started.slice(0, 19).replace(/:/g, '-')}.jsonl.gz`);
     size = await putFile(t, name, packed);
     object = name;
     if (missing.length) throw new Error(`The database was saved, but ${missing.length} ${missing.length === 1 ? 'file is' : 'files are'} missing on this server and in the bucket: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ' …' : ''}. Older backups are kept`);
-    const old = (await list(t, under(s, 'atlas-'))).filter((k) => /atlas-\d{4}-\d\d-\d\dT[\d-]+\.db\.gz$/.test(k)).sort();
+    const old = (await list(t, under(s, 'atlas-'))).filter((k) => /atlas-\d{4}-\d\d-\d\dT[\d-]+\.(db|jsonl)\.gz$/.test(k)).sort();
     for (const key of old.slice(0, Math.max(0, old.length - s.keep))) await remove(t, key);
   } catch (e) { error = (e as Error).message.slice(0, 500); }
   finally {

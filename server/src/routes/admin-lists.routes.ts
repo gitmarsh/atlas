@@ -45,7 +45,7 @@ async function setItems(db: DB, listId: string, entries: { id?: string; name: st
     if (listId === 'list-ipam-status') { await run(db, 'UPDATE networks SET status = ? WHERE status = ?', e.name, old); await run(db, 'UPDATE ip_addresses SET status = ? WHERE status = ?', e.name, old); }
     if (listId === 'list-ipam-role') await run(db, 'UPDATE networks SET role = ? WHERE role = ?', e.name, old);
     if (listId === 'list-rack-role') await run(db, 'UPDATE racks SET role = ? WHERE role = ?', e.name, old);
-    if (listId === 'list-website-purpose') await run(db, "UPDATE websites SET info = json_set(info, '$.purpose', ?) WHERE json_extract(info, '$.purpose') = ?", e.name, old);
+    if (listId === 'list-website-purpose') await run(db, "UPDATE websites SET info = jsonb_set(info::jsonb, '{purpose}', to_jsonb(?::text))::text WHERE info::jsonb ->> 'purpose' = ?", e.name, old);
     if (listId === 'list-script-category') await run(db, 'UPDATE scripts SET category = ? WHERE category = ?', e.name, old);
     if (listId === 'list-ai-category') await run(db, 'UPDATE ai_assets SET category = ? WHERE category = ?', e.name, old);
   });

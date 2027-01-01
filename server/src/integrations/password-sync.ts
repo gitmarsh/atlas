@@ -367,7 +367,7 @@ async function apply(db: DB, integration: IntegrationRow, { items, unsure, sshKe
 /** An unlinked record that is this login is linked instead of duplicated. By default only when no value would be lost;
     `meet`: also when values differ, which then waits for a decision. */
 async function findTwin(db: DB, companyId: string, f: Fields, meet: boolean): Promise<PasswordRow | undefined> {
-  const rows = await all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.company_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?))`, companyId, f.name);
+  const rows = await all<PasswordRow>(db, `SELECT ${COLS} FROM passwords p LEFT JOIN password_links l ON l.password_id = p.id WHERE l.password_id IS NULL AND p.atlas_only = 0 AND p.company_id = ? AND LOWER(TRIM(p.name)) = LOWER(TRIM(?)) ORDER BY p.created_at, p.id`, companyId, f.name);
   const fits = (k: Key, mine: string) => mine === '' || same(k, mine, f[k]);
   const exact = rows.find((r) => { const m = local(r); return KEYS.every((k) => k === 'name' || (k === 'otp' && !f.otp) || fits(k, m[k])); });
   if (exact || !meet) return exact;
@@ -437,11 +437,16 @@ const clientsOf = async (db: DB, link: PasswordLink): Promise<string[]> => [...n
 
 /** `clients` is how many of them a change reaches; `clash` names the fields somebody has to decide on, `gone` says that
     Bitwarden no longer has the login; `waiting` that a change made here is not there yet, and `problem` why. */
-export async function linkJson(db: DB, passwordId: string) {
-  const l = await linkOf(db, passwordId);
-  if (!l) return null;
-  const r = (await one<LinkRow>(db, 'SELECT * FROM password_links WHERE password_id = ?', passwordId))!, clash = clashOf(r);
-  return { name: l.integration.name, writable: l.writable, clients: (await clientsOf(db, l)).length, waiting: r.waiting > 0, problem: r.problem, clash: clash?.keys ?? [], gone: !!clash?.gone };
+export const linkJson = async (db: DB, passwordId: string) => (await linksJson(db, [passwordId])).get(passwordId) ?? null;
+/** For many at once; those that are not synced are left out. */
+export async function linksJson(db: DB, passwordIds: string[]) {
+  const connected = new Map((await all<IntegrationRow>(db, 'SELECT * FROM integrations')).map((i) => [i.id, i]));
+  const rows = await all<LinkRow & { clients: number }>(db, `SELECT l.*, (SELECT COUNT(DISTINCT p.company_id) FROM password_links o JOIN passwords p ON p.id = o.password_id WHERE o.integration_id = l.integration_id AND o.item_id = l.item_id) AS clients
+    FROM password_links l WHERE l.password_id IN (SELECT jsonb_array_elements_text(?::jsonb))`, JSON.stringify(passwordIds));
+  return new Map(rows.map((r) => {
+    const i = connected.get(r.integration_id)!, clash = clashOf(r);
+    return [r.password_id, { name: i.name, writable: both(i), clients: r.clients, waiting: r.waiting > 0, problem: r.problem, clash: clash?.keys ?? [], gone: !!clash?.gone }];
+  }));
 }
 /** For the list of connections: how many changes wait, and which records need a decision. */
 export async function syncState(db: DB, integrationId: string) {
@@ -449,7 +454,7 @@ export async function syncState(db: DB, integrationId: string) {
   return {
     waiting: await n('password_links WHERE integration_id = ? AND waiting = 1') + await n('password_deletes WHERE integration_id = ?'),
     refused: await n('password_links WHERE integration_id = ? AND waiting = 2'),
-    clashes: await all<{ id: string; name: string; client: string }>(db, "SELECT p.id, p.name, c.name AS client FROM password_links l JOIN passwords p ON p.id = l.password_id JOIN companies c ON c.id = p.company_id WHERE l.integration_id = ? AND (l.clash <> '' OR l.waiting = 2) GROUP BY l.item_id ORDER BY p.name COLLATE NOCASE LIMIT 200", integrationId),
+    clashes: await all<{ id: string; name: string; client: string }>(db, "SELECT id, name, client FROM (SELECT DISTINCT ON (l.item_id) p.id, p.name, c.name AS client FROM password_links l JOIN passwords p ON p.id = l.password_id JOIN companies c ON c.id = p.company_id WHERE l.integration_id = ? AND (l.clash <> '' OR l.waiting = 2) ORDER BY l.item_id, p.id) x ORDER BY name COLLATE NOCASE LIMIT 200", integrationId),
   };
 }
 
@@ -506,7 +511,7 @@ export async function pushDelete(db: DB, link: PasswordLink): Promise<void> {
   const { integration, itemId } = link;
   const removeHere = (tellLater: boolean) => tx(db, async () => {
     const rows = await linksOf(db, integration.id, itemId);
-    if (tellLater && rows[0]) await run(db, 'INSERT OR REPLACE INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?)', integration.id, itemId, rows[0].revision, rows[0].name, rows[0].company_id);
+    if (tellLater && rows[0]) await run(db, 'INSERT INTO password_deletes (integration_id, item_id, revision, name, company_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT (integration_id, item_id) DO UPDATE SET revision = excluded.revision, name = excluded.name, company_id = excluded.company_id', integration.id, itemId, rows[0].revision, rows[0].name, rows[0].company_id);
     for (const r of rows) await removeCopy(db, r.password_id);
   });
   if (vaultBusy(integration.id)) { await removeHere(true); soon(db, integration.id); return; }

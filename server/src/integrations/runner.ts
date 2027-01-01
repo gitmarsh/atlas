@@ -102,12 +102,14 @@ const AT_ONCE = 1000;
 /** Keeps what one sync brought, and drops what the provider no longer has. Others have their turn in between. */
 export async function storeObjects(db: DB, integrationId: string, kind: string, objects: (PulledObject & { companyId?: string | null })[]): Promise<number> {
   const seen = nowIso(), before = await all<{ id: string; external_id: string }>(db, 'SELECT id, external_id FROM integration_objects WHERE integration_id = ? AND kind = ?', integrationId, kind), now = new Set(objects.map((o) => o.externalId));
-  const insert = db.prepare(`INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`), drop = db.prepare('DELETE FROM integration_objects WHERE id = ?');
-  const inTurns = async <T>(list: T[], each: (x: T) => Promise<unknown>) => { for (let i = 0; i < list.length; i += AT_ONCE) { await tx(db, () => eachSeq(list.slice(i, i + AT_ONCE), each)); if (i + AT_ONCE < list.length) await new Promise((next) => setImmediate(next)); } };
-  await inTurns(objects, (o) => insert.run(newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen));
-  await inTurns(before.filter((o) => !now.has(o.external_id)), (o) => drop.run(o.id));
+  // One entry per record: two rows of one statement cannot be the same one. The last of them counts.
+  const rows = [...new Map(objects.map((o) => [o.externalId, o])).values()], gone = before.filter((o) => !now.has(o.external_id)).map((o) => o.id);
+  const inTurns = async <T>(list: T[], store: (part: T[]) => Promise<unknown>) => { for (let i = 0; i < list.length; i += AT_ONCE) await store(list.slice(i, i + AT_ONCE)); };
+  await inTurns(rows, (part) => run(db, `INSERT INTO integration_objects (id, integration_id, kind, external_id, company_id, name, data, first_seen_at, last_seen_at)
+    VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
+    ON CONFLICT (integration_id, kind, external_id) DO UPDATE SET company_id = excluded.company_id, name = excluded.name, data = excluded.data, last_seen_at = excluded.last_seen_at`,
+  ...part.flatMap((o) => [newId('obj'), integrationId, kind, o.externalId, o.companyId ?? null, o.name, JSON.stringify(o.data), seen, seen])));
+  await inTurns(gone, (part) => run(db, `DELETE FROM integration_objects WHERE id IN (${part.map(() => '?').join(', ')})`, ...part));
   return objects.length;
 }
 

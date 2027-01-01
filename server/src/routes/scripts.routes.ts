@@ -97,7 +97,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
       const source = b.current && row.from_id ? await one<ScriptRow>(db, 'SELECT * FROM scripts WHERE id = ?', row.from_id) : null;
       if (b.body !== undefined && b.body !== row.body && row.body.trim()) {
         await run(db, 'INSERT INTO script_versions (id, script_id, body, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)', newId('sv'), row.id, row.body, row.updated_at, row.updated_by);
-        await run(db, 'DELETE FROM script_versions WHERE script_id = ? AND id NOT IN (SELECT id FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', row.id, row.id, KEEP);
+        await run(db, 'DELETE FROM script_versions WHERE script_id = ? AND id NOT IN (SELECT id FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, seq DESC LIMIT ?)', row.id, row.id, KEEP);
       }
       await run(db, 'UPDATE scripts SET name = ?, language = ?, category = ?, description = ?, body = ?, params = ?, from_at = ?, updated_at = ?, updated_by = ? WHERE id = ?',
         b.name ?? row.name, b.language ?? row.language, b.category ?? row.category, b.description ?? row.description, b.body ?? row.body, b.params ? JSON.stringify(b.params) : row.params, source?.updated_at ?? row.from_at, nowIso(), user.name, row.id);
@@ -127,7 +127,7 @@ const scripts: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db 
     return reply.code(201).send(await scriptJson(db, made));
   });
 
-  app.get('/api/scripts/:id/versions', async (req) => ({ items: (await all<VersionRow & { lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, char(10), '')) + 1 AS lines FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, rowid DESC", (await load(params(req).id)).id)).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
+  app.get('/api/scripts/:id/versions', async (req) => ({ items: (await all<VersionRow & { lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, chr(10), '')) + 1 AS lines FROM script_versions WHERE script_id = ? ORDER BY saved_at DESC, seq DESC", (await load(params(req).id)).id)).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
   app.get('/api/scripts/:id/versions/:vid', async (req) => {
     const v = await one<VersionRow>(db, 'SELECT * FROM script_versions WHERE id = ? AND script_id = ?', (req.params as { vid: string }).vid, (await load(params(req).id)).id);
     if (!v) throw ApiError.notFound('Version');

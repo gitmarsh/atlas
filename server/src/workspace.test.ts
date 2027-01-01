@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { makeTestApp, type TestApp } from './slices/test-helpers.js';
+import { testDb } from './test/database.js';
 
 describe('workspace, search and dashboard', () => {
   let t: TestApp;
@@ -48,7 +49,7 @@ describe('workspace, search and dashboard', () => {
 
   it('serves the prototype at / unless disabled', async () => {
     const { buildApp } = await import('./app.js');
-    const app = await buildApp({ dbPath: ':memory:', seed: true });
+    const app = await buildApp({ database: (await testDb('sample')).url, seed: true });
     const idx = await app.inject({ method: 'GET', url: '/' });
     expect(idx.statusCode).toBe(200);
     expect(idx.body).toContain('Sign in to your account');

@@ -20,7 +20,7 @@ beforeEach(async () => {
   return () => t.close();
 });
 const fill = async (o: object = {}, id = script.id) => { const r = await post(t, `/api/scripts/${id}/fill`, { companyId: C, ...o }); return { code: r.statusCode, head: r.headers, ...(r.json() as Rec) } as Rec; };
-const used = async () => (await t.db.prepare("SELECT action, title FROM activity_log WHERE action LIKE '%“Join”%' OR (title = 'Join' AND action LIKE 'filled%') ORDER BY rowid").all() as Rec[]).map((r) => `${r.action} ${r.title}`);
+const used = async () => (await t.db.prepare("SELECT action, title FROM activity_log WHERE action ILIKE '%“Join”%' OR (title = 'Join' AND action ILIKE 'filled%') ORDER BY seq").all() as Rec[]).map((r) => `${r.action} ${r.title}`);
 
 it('takes values from the documentation, and shows no secret before it is asked for', async () => {
   const r = await fill();

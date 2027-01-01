@@ -103,7 +103,7 @@ it('stops when told to, and goes on later with the links between assets intact',
   expect(await bring()).toMatchObject({ status: 'error', error: expect.stringContaining('again and again') });
   h.before = () => undefined;
   expect(await bring()).toMatchObject({ status: 'ok', counts: { Assets: 1, Passwords: 3 } });
-  const [one, two] = (await rows("SELECT asset_id AS id FROM asset_fields WHERE label = 'Serial' AND value LIKE 'SN-%' ORDER BY value")).map((x) => x.id as string) as [string, string];
+  const [one, two] = (await rows("SELECT asset_id AS id FROM asset_fields WHERE label = 'Serial' AND value ILIKE 'SN-%' ORDER BY value")).map((x) => x.id as string) as [string, string];
   expect((await field(one, 'Backup printer')).value).toBe(two);
   expect(await rows("SELECT 1 FROM import_links WHERE kind = 'wanted'")).toEqual([]);
 }, 20_000);
@@ -142,7 +142,7 @@ it('checks the key first, never follows a redirect, and never stores the key', a
   expect((await check({})).statusCode).toBe(400); expect(other.asked).toEqual([]); other.close();
   h.before = () => undefined;
   await bring();
-  for (const { name } of await rows("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'")) expect(JSON.stringify(await rows(`SELECT * FROM "${name}"`), (_, v) => (v instanceof Uint8Array ? '' : v))).not.toContain(h.key);
+  for (const { name } of await rows("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'")) expect(JSON.stringify(await rows(`SELECT * FROM "${name}"`), (_, v) => (v instanceof Uint8Array ? '' : v))).not.toContain(h.key);
 }, 20_000);
 
 it('starts from the admin screen, once at a time, for admins only', async () => {

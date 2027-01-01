@@ -156,7 +156,7 @@ export async function fill(db: DB, req: FastifyRequest, r: Fillable, b: z.infer<
     if (!ready) throw ApiError.badRequest(rows.find((x) => x.error) ? `${rows.find((x) => x.error)!.name}: ${rows.find((x) => x.error)!.error}` : problems[0]?.what ?? `${open[0]} is still empty`);
     await tx(db, async () => {
       await logUse(db, user, used, r.name);
-      await run(db, 'INSERT INTO fill_choices (record_type, record_id, company_id, choices) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET choices = excluded.choices', r.type, r.id, cid ?? '', JSON.stringify(keep));
+      await run(db, 'INSERT INTO fill_choices (record_type, record_id, company_id, choices) VALUES (?, ?, ?, ?) ON CONFLICT (record_type, record_id, company_id) DO UPDATE SET choices = excluded.choices', r.type, r.id, cid ?? '', JSON.stringify(keep));
       await logActivity(db, { actorUserId: user.id, actorName: user.name, action: cid && !r.companyId ? `filled in for ${(await one<{ name: string }>(db, 'SELECT name FROM companies WHERE id = ?', cid))!.name}` : 'filled in', title: r.name, record: { type: r.type, id: r.id }, companyId: r.companyId });
     });
   }

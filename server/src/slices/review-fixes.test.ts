@@ -14,6 +14,7 @@ import { fakeDocs } from '../test/fake-documentation.js';
 import { decryptSecret } from './crypto.js';
 import { checkSomePasswords } from './pwned.js';
 import { get, makeTestApp, post, put, type TestApp } from './test-helpers.js';
+import { testDb } from '../test/database.js';
 
 let t: TestApp;
 type Row = Record<string, any>;
@@ -90,7 +91,7 @@ it('changes a login shared by several clients only for people who may see all of
 
 it('keeps confidential values confidential, and every character of a password', async () => {
   const h = await fakeDocs(), by = { id: (await row('SELECT id FROM users LIMIT 1')).id, name: 'Ada' };
-  await t.db.prepare("INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at) VALUES ('fleet', 'Printer Fleet', 'circle', '', 99, '[]', ?, 'x', 'x')").run(JSON.stringify([{ id: 'plain-pin', label: 'PIN', section: null, type: 'text', wide: false, expiry: false }]));
+  await t.db.prepare(`INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, created_at, updated_at) VALUES ('fleet', 'Printer Fleet', 'circle', '', 99, '[]', ?, 'x', 'x')`).run(JSON.stringify([{ id: 'plain-pin', label: 'PIN', section: null, type: 'text', wide: false, expiry: false }]));
   const old = (await post(t, '/api/companies/exampleco/assets', { layoutId: 'fleet', name: 'Old printer', fields: [{ fieldId: 'plain-pin', value: 'typed-before' }] })).json().id;
   h.data.asset_passwords![0]!.password = '  spaces matter ';
   await startImport(t.db, { url: h.url, key: h.key, files: false, by }, async () => undefined); h.close();
@@ -120,7 +121,7 @@ it('leaves archived passwords out of the leaked-password check', async () => {
 });
 
 it('starts a new installation without a known password, and lets only somebody with the code in', async () => {
-  const app = await buildApp({ dbPath: ':memory:', seed: 'base', serveStatic: false }), send = (payload: object) => app.inject({ method: 'POST', url: '/api/auth/setup', payload });
+  const app = await buildApp({ database: (await testDb('base')).url, seed: 'base', serveStatic: false }), send = (payload: object) => app.inject({ method: 'POST', url: '/api/auth/setup', payload });
   const count = async (table: string) => (await app.ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
   expect(await mapSeq(['users', 'companies', 'assets', 'passwords', 'integrations'], count)).toEqual([0, 0, 0, 0, 0]);
   expect(await count('asset_layouts')).toBeGreaterThan(30); expect(await count('list_items')).toBeGreaterThan(30);
@@ -136,8 +137,8 @@ it('starts a new installation without a known password, and lets only somebody w
 });
 
 it('starts the way package.json says, but not without a key', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'atlas-start-')), run = (env: Record<string, string>) => new Promise<string>((done) => {
-    const { ATLAS_SECRET: _, ATLAS_DEMO: __, ...clean } = process.env, p = spawn('npm', ['start', '--silent'], { env: { ...clean, ATLAS_DB_PATH: join(dir, 'a.db'), PORT: '0', ...env }, detached: true });
+  const own = await testDb('nothing'), dir = mkdtempSync(join(tmpdir(), 'atlas-start-')), run = (env: Record<string, string>) => new Promise<string>((done) => {
+    const { ATLAS_SECRET: _, ATLAS_DEMO: __, ...clean } = process.env, p = spawn('npm', ['start', '--silent'], { env: { ...clean, ATLAS_DATABASE_URL: own.url, ATLAS_DATA_DIR: dir, PORT: '0', ...env }, detached: true });
     let out = ''; const seen = (b: Buffer) => { out += String(b); if (/create the first administrator/.test(out)) process.kill(-p.pid!); };
     p.stdout.on('data', seen); p.stderr.on('data', seen); p.on('exit', () => done(out));
   });
@@ -147,7 +148,7 @@ it('starts the way package.json says, but not without a key', async () => {
 }, 30_000);
 
 it('sends pages and scripts compressed to those who can read it', async () => {
-  const app = await buildApp({ dbPath: ':memory:' }), ask = (gzip: boolean) => app.inject({ url: '/assets/app-core.js', headers: gzip ? { 'accept-encoding': 'gzip, br' } : {} });
+  const app = await buildApp({ database: (await testDb('sample')).url }), ask = (gzip: boolean) => app.inject({ url: '/assets/app-core.js', headers: gzip ? { 'accept-encoding': 'gzip, br' } : {} });
   const small = await ask(true), whole = await ask(false);
   expect(small.headers['content-encoding']).toBe('gzip'); expect(whole.headers['content-encoding']).toBeUndefined();
   expect(gunzipSync(small.rawPayload).equals(whole.rawPayload)).toBe(true);
@@ -170,7 +171,7 @@ it('keeps what a password was before, for people who may see it', async () => {
 
 it('offers no address as free that an asset already names', async () => {
   const net = (await row("SELECT id FROM networks LIMIT 1")).id, n = (await get(t, `/api/networks/${net}`)).json();
-  expect((await row("SELECT COUNT(*) AS n FROM asset_fields WHERE value LIKE '%192.168.1.5%'")).n).toBeGreaterThan(0);
+  expect((await row("SELECT COUNT(*) AS n FROM asset_fields WHERE value ILIKE '%192.168.1.5%'")).n).toBeGreaterThan(0);
   expect(n).toMatchObject({ assigned: 4 }); expect(n.firstFree).not.toBe('192.168.1.5'); expect(n.firstFree).toMatch(/^192\.168\.1\.\d+$/);
 });
 
@@ -202,15 +203,15 @@ it('brings a removed flag back as it was', async () => {
 
 it('does not run a migration again because its file has a new name', async () => {
   const names = async () => (await t.db.prepare('SELECT name FROM _migrations ORDER BY name').all() as { name: string }[]).map((r) => r.name);
-  const before = await names(), at = await row('SELECT applied_at FROM _migrations WHERE name = ?', '110_layouts_matched.sql');
-  await t.db.prepare("UPDATE _migrations SET name = '110_former_name.sql' WHERE name = '110_layouts_matched.sql'").run();
+  const before = await names(), at = await row('SELECT applied_at FROM _migrations WHERE name = ?', '001_start.sql');
+  await t.db.prepare("UPDATE _migrations SET name = '001_former_name.sql' WHERE name = '001_start.sql'").run();
   await migrate(t.db);
   expect(await names()).toEqual(before);
-  expect(await row('SELECT applied_at FROM _migrations WHERE name = ?', '110_layouts_matched.sql')).toEqual(at);
+  expect(await row('SELECT applied_at FROM _migrations WHERE name = ?', '001_start.sql')).toEqual(at);
 });
 
 it('names the version of the page with every answer, so an open tab notices an update', async () => {
-  const app = await buildApp({ dbPath: ':memory:', seed: false });
+  const app = await buildApp({ database: (await testDb('tables')).url, seed: false });
   const seen = (await Promise.all(['/api/health', '/index.html'].map((u) => app.inject(u)))).map((r) => r.headers['x-atlas-version']);
   expect(seen[0]).toMatch(/^[0-9a-f]{12}$/);
   expect(seen[1]).toBe(seen[0]);

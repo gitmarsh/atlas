@@ -56,7 +56,7 @@ const ai: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db }) =>
   };
   const remember = async (r: AiRow) => {
     await run(db, 'INSERT INTO ai_versions (id, ai_id, body, data, saved_at, saved_by) VALUES (?, ?, ?, ?, ?, ?)', newId('av'), r.id, r.body, r.data, r.updated_at, r.updated_by);
-    await run(db, 'DELETE FROM ai_versions WHERE ai_id = ? AND id NOT IN (SELECT id FROM ai_versions WHERE ai_id = ? ORDER BY saved_at DESC, rowid DESC LIMIT ?)', r.id, r.id, KEEP);
+    await run(db, 'DELETE FROM ai_versions WHERE ai_id = ? AND id NOT IN (SELECT id FROM ai_versions WHERE ai_id = ? ORDER BY saved_at DESC, seq DESC LIMIT ?)', r.id, r.id, KEEP);
   };
   const noSecretParams = (kind: Kind, list: { type: string; name: string; source: { from: string; part?: string } | null }[]) => {
     const p = kind === 'prompt' && list.find((x) => x.type === 'secret' || x.type === 'login' || (x.source?.from === 'password' && x.source.part !== 'username' && x.source.part !== 'url'));
@@ -120,7 +120,7 @@ const ai: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db }) =>
     return reply.code(201).send(await aiJson(db, made));
   });
 
-  app.get('/api/ai/:id/versions', async (req) => ({ items: (await all<{ id: string; saved_at: string; saved_by: string; lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, char(10), '')) + 1 AS lines FROM ai_versions WHERE ai_id = ? ORDER BY saved_at DESC, rowid DESC", (await load(params(req).id)).id)).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
+  app.get('/api/ai/:id/versions', async (req) => ({ items: (await all<{ id: string; saved_at: string; saved_by: string; lines: number }>(db, "SELECT id, saved_at, saved_by, length(body) - length(replace(body, chr(10), '')) + 1 AS lines FROM ai_versions WHERE ai_id = ? ORDER BY saved_at DESC, seq DESC", (await load(params(req).id)).id)).map((v) => ({ id: v.id, at: v.saved_at, by: v.saved_by, lines: v.lines })) }));
   app.get('/api/ai/:id/versions/:vid', async (req) => {
     const v = await one<{ id: string; saved_at: string; saved_by: string; body: string }>(db, 'SELECT * FROM ai_versions WHERE id = ? AND ai_id = ?', (req.params as { vid: string }).vid, (await load(params(req).id)).id);
     if (!v) throw ApiError.notFound('Version');
@@ -197,7 +197,7 @@ const ai: (app: FastifyInstance, ctx: RequestContext) => void = (app, { db }) =>
   app.post('/api/ai/import', LARGE, async (req, reply) => {
     const b = parse(importSchema, req.body), companyId = b.companyId ? (await requireCompany(db, b.companyId)).id : null;
     let read; try { read = readFiles(b.files.map((f) => ({ path: f.path.replace(/\\/g, '/').replace(/^\/+/, ''), bytes: Buffer.from(f.data, 'base64') })), b.kind); } catch (e) { throw ApiError.badRequest((e as Error).message); }
-    const there = async (i: Item) => await one<{ id: string }>(db, 'SELECT id FROM ai_assets WHERE kind = ? AND slug = ? AND company_id IS ? AND archived_at IS NULL', i.kind, i.slug, companyId) !== null;
+    const there = async (i: Item) => await one<{ id: string }>(db, 'SELECT id FROM ai_assets WHERE kind = ? AND slug = ? AND company_id IS NOT DISTINCT FROM ? AND archived_at IS NULL', i.kind, i.slug, companyId) !== null;
     if (b.dry) return { items: await mapSeq(read.items, async (i) => ({ ref: i.ref, kind: i.kind, name: i.name, description: i.description, files: i.data.files?.length ?? 0, uses: i.uses, notes: i.notes, exists: await there(i) })), left: read.left.slice(0, 50), leftOut: read.left.length };
     const chosen = read.items.filter((i) => !b.only || b.only.includes(i.ref)), ids = new Map<string, string>();
     if (!chosen.length) throw ApiError.badRequest('Choose at least one');

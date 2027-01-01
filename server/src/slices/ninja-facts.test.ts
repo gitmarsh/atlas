@@ -214,7 +214,7 @@ it('keeps contacts and devices out of each other’s way', async () => {
 
 const doc = (n: number, organizationId = 10) => ({ documentId: n, organizationId, documentTemplateId: 7, documentName: `Doc ${n}`, documentUpdateTime: 1, fields: [{ name: 'model', value: 'x' }] });
 const tie = (entityType: string, entityId: number, relEntityType: string, relEntityId: number, more: Rec = {}) => ({ id: 1, type: 'ENTITY', entityType, entityId, relEntityType, relEntityId, ...more });
-const ties = async () => (await t.db.prepare("SELECT x.name AS a, y.name AS b FROM relations r JOIN assets x ON x.id = r.a_id JOIN assets y ON y.id = r.b_id WHERE r.a_type = 'asset' AND r.b_type = 'asset' AND (x.name LIKE 'Doc %' OR y.name LIKE 'Doc %')").all() as { a: string; b: string }[]).map((r) => [r.a, r.b].sort().join(' + ')).sort();
+const ties = async () => (await t.db.prepare("SELECT x.name AS a, y.name AS b FROM relations r JOIN assets x ON x.id = r.a_id JOIN assets y ON y.id = r.b_id WHERE r.a_type = 'asset' AND r.b_type = 'asset' AND (x.name ILIKE 'Doc %' OR y.name ILIKE 'Doc %')").all() as { a: string; b: string }[]).map((r) => [r.a, r.b].sort().join(' + ')).sort();
 const withDocs = async () => { api.places = [{ id: 5, organizationId: 10, name: 'HQ' }]; api.docs = [doc(50), doc(51), doc(52), doc(60, 20)]; await set({ docs: 'in' }); await sync(); await sync('docs'); };
 const relate = async (a: string, b: string) => call('POST', '/api/relations', { a: { type: 'asset', id: (await named(a))[0]!.id }, b: { type: 'asset', id: (await named(b))[0]!.id } });
 
@@ -231,7 +231,7 @@ it('ties the records that both came from there, once, and nothing else', async (
 it('never takes away a relation somebody made, nor brings back one somebody deleted', async () => {
   await withDocs(); expect((await relate('Doc 51', 'Doc 50')).status).toBe(201);
   api.related = [tie('DOCUMENT', 50, 'DOCUMENT', 51), tie('DOCUMENT', 50, 'NODE', 1), tie('DOCUMENT', 52, 'NODE', 1)]; await sync('relations'); expect(await ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1', 'Doc 52 + PC-1']);
-  const own = await t.db.prepare('SELECT relation_id AS id FROM relation_links WHERE made = 1 AND pair LIKE ?').get(`%${(await named('Doc 52'))[0]!.id}%`) as { id: string };
+  const own = await t.db.prepare('SELECT relation_id AS id FROM relation_links WHERE made = 1 AND pair ILIKE ?').get(`%${(await named('Doc 52'))[0]!.id}%`) as { id: string };
   expect((await call('DELETE', `/api/relations/${own.id}`)).status).toBe(204);
   expect((await sync('relations')).upserted).toBe(0); expect(await ties()).toEqual(['Doc 50 + Doc 51', 'Doc 50 + PC-1']);
   api.related = [tie('DOCUMENT', 52, 'NODE', 1)]; expect((await sync('relations')).note).toBe('1 no longer in NinjaOne'); expect(await ties()).toEqual(['Doc 50 + Doc 51']);

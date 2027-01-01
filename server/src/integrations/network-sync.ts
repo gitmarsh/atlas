@@ -89,7 +89,7 @@ export async function syncNetworks(db: DB, integration: IntegrationRow, provider
       let m = macs.get(client);
       if (!m) {
         macs.set(client, (m = new Map()));
-        for (const f of await all<{ asset: string; value: string }>(db, "SELECT f.asset_id AS asset, f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.label LIKE '%mac%' AND f.value <> '' AND f.value NOT LIKE 'v1:%'", client))
+        for (const f of await all<{ asset: string; value: string }>(db, "SELECT f.asset_id AS asset, f.value FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE a.company_id = ? AND a.archived_at IS NULL AND f.label ILIKE '%mac%' AND f.value <> '' AND f.value NOT ILIKE 'v1:%'", client))
           for (const x of f.value.match(MAC) ?? []) { const p = plainMac(x), known = m.get(p); m.set(p, known === undefined || known === f.asset ? f.asset : ''); } // two assets with the same one: neither
       }
       return m.get(plainMac(mac)) ?? '';
@@ -98,7 +98,7 @@ export async function syncNetworks(db: DB, integration: IntegrationRow, provider
 
     for (const n of mapped) {
       const l = links.get(n.id); rest.delete(n.id);
-      const own = l ? [] : await filterSeq((await all<NetworkRow>(db, 'SELECT * FROM networks WHERE company_id = ? AND cidr = ? AND archived_at IS NULL', n.client, n.cidr)), async (r) => !await linked(r.id));
+      const own = l ? [] : await filterSeq((await all<NetworkRow>(db, 'SELECT * FROM networks WHERE company_id = ? AND cidr = ? AND archived_at IS NULL ORDER BY created_at, id', n.client, n.cidr)), async (r) => !await linked(r.id));
       let row = l ? await one<NetworkRow>(db, 'SELECT * FROM networks WHERE id = ?', l.record_id) : own.length === 1 ? own[0]! : null;
       if (l && !row) { count.deleted++; for (const k of rest.keys()) if (k.startsWith(`${n.id}@`)) rest.delete(k); continue; }
       const synced: Fields = l ? JSON.parse(l.synced) as Fields : {}, isNew = !row;

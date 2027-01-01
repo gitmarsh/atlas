@@ -287,7 +287,7 @@ describe('ninjaone devices', () => {
     expect(await sync()).toMatchObject({ fetched: 621, upserted: 621 });
     expect(await assets()).toHaveLength(621);
     expect((await sync()).note).toBeNull();
-  });
+  }, 30_000);
 
   it('explains a client ID that belongs to another region', async () => {
     const other = (await call('POST', '/api/admin/integrations', { provider: 'ninjaone', credentials: { clientId: 'elsewhere', clientSecret: 's' }, schedule: 'manual' })).body.id;

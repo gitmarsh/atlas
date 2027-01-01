@@ -42,7 +42,7 @@ const writeField = (db: DB, row: IntegrationRow, s: Spot, value: string) => asUs
 export async function rememberFields(db: DB, integrationId: string, fields: Pick<CustomField, 'name' | 'label' | 'scopes' | 'script'>[]): Promise<void> {
   await tx(db, async () => {
     await run(db, 'DELETE FROM provider_fields WHERE integration_id = ?', integrationId);
-    for (const f of fields) await run(db, 'INSERT OR REPLACE INTO provider_fields (integration_id, name, label, scopes, script) VALUES (?, ?, ?, ?, ?)', integrationId, f.name, f.label, JSON.stringify(f.scopes), f.script ? 1 : 0);
+    for (const f of fields) await run(db, 'INSERT INTO provider_fields (integration_id, name, label, scopes, script) VALUES (?, ?, ?, ?, ?) ON CONFLICT (integration_id, name) DO UPDATE SET label = excluded.label, scopes = excluded.scopes, script = excluded.script', integrationId, f.name, f.label, JSON.stringify(f.scopes), f.script ? 1 : 0);
   });
 }
 async function loadFields(db: DB, row: IntegrationRow): Promise<CustomField[]> {
@@ -65,7 +65,7 @@ export async function fieldTargets(db: DB, companyId: string) {
     if (!signedIn(row)) return { id: row.id, name: row.name, signedIn: false, fields: [], places: [] as Place[] };
     const fields = await loadFields(db, row), orgs = await orgsOf(db, row, companyId), ids = new Set(orgs.map((o) => o.external_id));
     const locations = fields.some((f) => f.scopes.includes('location')) ? (await list(contextFor(row), '/v2/locations')).filter((l) => ids.has(String(l.organizationId))) : [];
-    const devices = await all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'%:%\' ORDER BY a.name COLLATE NOCASE', row.id, companyId);
+    const devices = await all<{ id: string; source: string; name: string }>(db, 'SELECT l.external_id AS id, l.source_id AS source, a.name FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.company_id = ? AND a.archived_at IS NULL AND l.external_id NOT ILIKE \'%:%\' ORDER BY a.name COLLATE NOCASE', row.id, companyId);
     const places: Place[] = [...orgs.map((o) => ({ id: `organization:${o.external_id}`, scope: 'organization', name: o.name, source: o.external_id })), ...locations.map((l) => ({ id: `location:${l.id}`, scope: 'location', name: String(l.name ?? ''), source: String(l.organizationId) })), ...devices.map((d) => ({ id: `node:${d.id}`, scope: 'node', name: d.name, source: d.source }))];
     return { id: row.id, name: row.name, signedIn: true, fields: fields.map((f) => ({ name: f.name, label: f.label, scopes: f.scopes, script: f.script })), places };
   }));
@@ -186,7 +186,7 @@ interface Hit { entity: string; name: string; place: string; label: string | nul
     a script never gets the plain password instead. */
 async function assetHit(db: DB, assetId: string, label?: string): Promise<Hit[]> {
   const l = await one<{ integration_id: string; entity: string; place: string; map: string; layout: string; base: string; clash: string; problem: string }>(db, `SELECT l.integration_id, l.base, l.clash, l.problem, l.external_id AS entity, a.name AS place, d.fields AS map, y.fields AS layout FROM doc_links l JOIN assets a ON a.id = l.record_id
-    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id AND d.template_id NOT GLOB '[0-9]*' JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && await rowOf(db, l.integration_id);
+    JOIN doc_layouts d ON d.integration_id = l.integration_id AND d.layout_id = a.layout_id AND d.template_id !~ '^[0-9]' JOIN asset_layouts y ON y.id = a.layout_id WHERE l.record_type = 'asset' AND l.record_id = ? AND l.kind = 'fields' AND l.resting = 0`, assetId), row = l && await rowOf(db, l.integration_id);
   const id = l && (JSON.parse(l.layout) as { id: string; label: string }[]).find((f) => f.label === label)?.id, key = l && Object.entries(JSON.parse(l.map) as Record<string, string>).find(([k, v]) => k.startsWith('s:') && v === id)?.[0];
   if (!l || !key || !fieldsMode(row!) || !wantsSecrets(row!)) return [];
   const here = decryptSecret((await one<{ value: string }>(db, 'SELECT value FROM asset_fields WHERE asset_id = ? AND field_id = ?', assetId, id!))?.value ?? '');

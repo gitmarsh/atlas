@@ -24,7 +24,7 @@ export interface LayoutRow {
   singular: string;
 }
 
-export const COLS = 'id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category, singular';
+export const COLS = 'id, name, icon, "desc", position, list_columns, fields, created_at, updated_at, created_by, category, singular';
 
 export function layoutJson(row: LayoutRow, assetCount?: number) {
   return {
@@ -111,7 +111,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const now = nowIso();
     const pos = (await one<{ p: number }>(db, 'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM asset_layouts'))!.p;
     await tx(db, async () => {
-      await db.prepare('INSERT INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, created_at, updated_at, created_by, category, singular) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      await db.prepare('INSERT INTO asset_layouts (id, name, icon, "desc", position, list_columns, fields, created_at, updated_at, created_by, category, singular) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(id, body.name, body.icon || 'circle', body.desc, pos, JSON.stringify(body.listColumns), JSON.stringify(body.fields), now, now, user.name, body.category ?? '', body.singular ?? '');
       await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'created', title: body.name });
     });
@@ -130,7 +130,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
     const before = JSON.parse((await getLayout(db, id)).fields) as LayoutField[];
     await checkFields(db, body.fields, before);
     await encryptNewSecrets(db, body.fields, before);
-    await db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, desc = ?, list_columns = ?, fields = ?, updated_at = ?, category = COALESCE(?, category), singular = COALESCE(?, singular) WHERE id = ?')
+    await db.prepare('UPDATE asset_layouts SET name = ?, icon = ?, "desc" = ?, list_columns = ?, fields = ?, updated_at = ?, category = COALESCE(?, category), singular = COALESCE(?, singular) WHERE id = ?')
       .run(body.name, body.icon || 'circle', body.desc, JSON.stringify(body.listColumns), JSON.stringify(body.fields), nowIso(), body.category ?? null, body.singular ?? null, id);
     await followExpiry(db, id, body.fields, before);
     await logActivity(db, { actorUserId: user.id, actorName: user.name, action: 'updated', title: body.name });

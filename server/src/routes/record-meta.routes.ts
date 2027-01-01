@@ -2,12 +2,12 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { RequestContext } from '../app.js';
-import { all, newId, nowIso, one, run, tx, type DB } from '../db.js';
+import { attempt, all, type DB, isConstraint, newId, nowIso, one, run, tx } from '../db.js';
 import { ApiError, parse } from '../http.js';
 import { recordFilter } from '../identity/access.js';
 import { filterSeq, flatMapSeq, mapSeq } from '../lib/seq.js';
 import { logActivity, RECORD_TYPES, type RecordType } from '../records.js';
-import { recordInfo, requireAdmin, requireRecord, tableExists } from '../lib/record-lookup.js';
+import { recordInfo, requireAdmin, requireRecord } from '../lib/record-lookup.js';
 
 const typeSchema = z.enum(RECORD_TYPES as [RecordType, ...RecordType[]], { errorMap: () => ({ message: 'Unknown record type' }) });
 const ref = z.object({ type: typeSchema, id: z.string().min(1) });
@@ -108,7 +108,7 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   app.post('/api/flags/:id/restore', async (req) => tx(db, async () => {
     const { id } = req.params as { id: string }, r = removed.get(id)?.row;
     if (!r || !(await recordFilter(db, req.user!))(r.record_type!, r.record_id!) || !await recordInfo(db, r.record_type as RecordType, r.record_id!) || !await one(db, 'SELECT id FROM flag_types WHERE id = ?', r.flag_type_id!)) throw ApiError.notFound('Flag');
-    await run(db, 'INSERT OR IGNORE INTO flags (id, record_type, record_id, flag_type_id, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, r.record_type!, r.record_id!, r.flag_type_id!, r.description!, r.created_by!, r.created_at!);
+    await run(db, 'INSERT INTO flags (id, record_type, record_id, flag_type_id, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, r.record_type!, r.record_id!, r.flag_type_id!, r.description!, r.created_by!, r.created_at!);
     removed.delete(id);
     return await flagJson(db, (await one<FlagRow>(db, `${FLAG_SQL} WHERE f.id = ?`, id))!);
   }));
@@ -227,9 +227,9 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
       const dup = await one(db, 'SELECT id FROM relations WHERE (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?) OR (a_type = ? AND a_id = ? AND b_type = ? AND b_id = ?)', a.type, a.id, b.type, b.id, b.type, b.id, a.type, a.id);
       if (dup) throw new ApiError(409, 'conflict', 'These records are already related');
       try {
-        await db.prepare('INSERT INTO relations (id, a_type, a_id, b_type, b_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, a.type, a.id, b.type, b.id, now);
+        await attempt(db, () => run(db, 'INSERT INTO relations (id, a_type, a_id, b_type, b_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, a.type, a.id, b.type, b.id, now));
       } catch (e) {
-        if ((e as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT')) throw new ApiError(409, 'conflict', 'These records are already related');
+        if (isConstraint(e)) throw new ApiError(409, 'conflict', 'These records are already related');
         throw e;
       }
       // The title names both records, so the entry belongs to the one fewer people may see.
@@ -258,7 +258,6 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
 
   /* ---------- documentation quality ---------- */
   app.get('/api/global/documentation-quality', async () => {
-    if (!await tableExists(db, 'companies')) return { layouts: [], items: [] };
     const layouts = await all<{ id: string; name: string }>(db, 'SELECT id, name FROM asset_layouts ORDER BY name COLLATE NOCASE');
     const counts = await all<{ company_id: string; layout_id: string; n: number }>(db, 'SELECT company_id, layout_id, COUNT(*) n FROM assets WHERE archived_at IS NULL GROUP BY company_id, layout_id');
     const byCompany = new Map<string, Map<string, number>>();

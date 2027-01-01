@@ -27,4 +27,4 @@ export async function leaveClient(db: DB, type: RecordType, id: string): Promise
 }
 
 /** Whether an asset holds the value of a secret field, which only people with access to the client's passwords may see. */
-export const holdsSecrets = async (db: DB, assetId: string): Promise<boolean> => await one(db, "SELECT 1 AS x FROM asset_fields WHERE asset_id = ? AND value LIKE 'v1:%' LIMIT 1", assetId) !== null;
+export const holdsSecrets = async (db: DB, assetId: string): Promise<boolean> => await one(db, "SELECT 1 AS x FROM asset_fields WHERE asset_id = ? AND value ILIKE 'v1:%' LIMIT 1", assetId) !== null;

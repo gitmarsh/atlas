@@ -320,7 +320,7 @@ async function plan(w: Work, { found, files, left }: Awaited<ReturnType<Provider
     unless this connection knows only one of them, or only one runs the agent: the same server is also listed as a guest or a host. */
 async function machines(db: DB, integrationId: string) {
   const byName = new Map<string, { id: string; own: boolean; outside: boolean }[]>(), key = (client: string | null, name: string) => `${client}|${name.trim().toLowerCase()}`;
-  for (const r of await all<{ id: string; name: string; company_id: string | null; own: number; type: string | null }>(db, `SELECT a.id, a.name, a.company_id, MAX(k.integration_id = ?) AS own, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND f.label = 'Device type') AS type FROM assets a JOIN asset_links k ON k.asset_id = a.id JOIN asset_layouts y ON y.id = a.layout_id WHERE a.archived_at IS NULL AND y.category IN ('Devices', 'Network')
+  for (const r of await all<{ id: string; name: string; company_id: string | null; own: number; type: string | null }>(db, `SELECT a.id, a.name, a.company_id, MAX(CASE WHEN k.integration_id = ? THEN 1 ELSE 0 END) AS own, (SELECT f.value FROM asset_fields f WHERE f.asset_id = a.id AND f.label = 'Device type') AS type FROM assets a JOIN asset_links k ON k.asset_id = a.id JOIN asset_layouts y ON y.id = a.layout_id WHERE a.archived_at IS NULL AND y.category IN ('Devices', 'Network')
     AND NOT EXISTS (SELECT 1 FROM doc_links l WHERE l.record_type = 'asset' AND l.record_id = a.id AND l.kind = 'document') GROUP BY a.id`, integrationId)) { const k = key(r.company_id, r.name); byName.set(k, [...(byName.get(k) ?? []), { id: r.id, own: r.own === 1, outside: /virtual machine$|\bhost$/i.test(r.type ?? '') }]); }
   const gone = new Set<string>();
   const find = (client: string | null, name: string) => { const hits = (byName.get(key(client, name)) ?? []).filter((h) => !gone.has(h.id)), own = hits.filter((h) => h.own), agent = own.filter((h) => !h.outside); return [hits, own, agent].find((l) => l.length === 1)?.[0]!.id; };
@@ -347,7 +347,7 @@ async function arrange(db: DB, row: IntegrationRow, p: Provider, mode: Mode, got
   await run(db, "UPDATE doc_links SET guest = 1 WHERE integration_id = ? AND kind = 'document' AND guest = 0 AND record_id IN (SELECT asset_id FROM asset_links WHERE asset_id IS NOT NULL)", row.id);
   for (const t of got.templates) if (layouts.of(t.id) || (mode !== 'out' && used.has(t.id))) shared = await layouts.ensure(t) || shared;
   // Records others made stand next to the documents now. Whether those are sent too is asked anew.
-  if (shared) await run(db, "UPDATE integrations SET config = json_remove(config, '$.docsNew') WHERE id = ?", row.id);
+  if (shared) await run(db, "UPDATE integrations SET config = (config::json::jsonb - 'docsNew')::text WHERE id = ?", row.id);
   got.found = got.found.map((r) => veiled(layouts, r));
   return { db, row: await one<IntegrationRow>(db, 'SELECT * FROM integrations WHERE id = ?', row.id) ?? row, mode, p: veil(p, layouts), layouts };
 }

@@ -45,7 +45,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
   /* devices: the asset is there already */
   const forDevices = mode === 'in' ? got.fields.node.filter((f) => isSecret(f.key)) : got.fields.node;
   if (forDevices.length) {
-    const devices = await all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT LIKE \'%:%\'', row.id);
+    const devices = await all<{ external_id: string; asset_id: string; layout_id: string; company_id: string | null }>(db, 'SELECT l.external_id, l.asset_id, a.layout_id, a.company_id FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id NOT ILIKE \'%:%\'', row.id);
     await tx(db, async () => { for (const layout of new Set(devices.map((d) => d.layout_id))) await w.layouts.adopt(layout, forDevices); });
     for (const d of devices) {
       const id = `node:${d.external_id}`, l = links.get(id), source = got.devices.get(d.external_id); seen.add(id);
@@ -61,7 +61,7 @@ export async function syncFields(db: DB, row: IntegrationRow, p: Provider): Prom
   /* organizations and locations: an asset of their own */
   const places = [...got.organizations.map((o) => ({ scope: 'organization' as const, id: o.id, source: o.id, name: o.name })), ...got.locations.map((l) => ({ scope: 'location' as const, ...l }))];
   await tx(db, async () => { for (const s of ['organization', 'location'] as const) if (w.layouts.of(s)) await w.layouts.ensure({ id: s, ...KINDS[s], fields: got.fields[s] }); });
-  const records = new Map((await all<{ id: string; asset: string; layout: string; client: string | null }>(db, "SELECT l.external_id AS id, a.id AS asset, a.layout_id AS layout, a.company_id AS client FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id LIKE 'location:%'", row.id)).map((r) => [r.id, r]));
+  const records = new Map((await all<{ id: string; asset: string; layout: string; client: string | null }>(db, "SELECT l.external_id AS id, a.id AS asset, a.layout_id AS layout, a.company_id AS client FROM asset_links l JOIN assets a ON a.id = l.asset_id WHERE l.integration_id = ? AND a.archived_at IS NULL AND l.external_id ILIKE 'location:%'", row.id)).map((r) => [r.id, r]));
   await tx(db, async () => { if (got.fields.location.length) for (const layout of new Set([...records.values()].filter((r) => links.has(r.id)).map((r) => r.layout))) await w.layouts.adopt(layout, got.fields.location); });
   for (const x of places) {
     const id = `${x.scope}:${x.id}`, client = clientOf(x.source), l = links.get(id); if (!client) continue;

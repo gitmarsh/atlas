@@ -5,6 +5,7 @@ import { buildApp } from '../app.js';
 import { createSession, SESSION_COOKIE } from '../auth.js';
 import { newId, nowIso } from '../db.js';
 import type { DB } from '../db.js';
+import { testDb } from './database.js';
 import { type MaybePromise } from '../lib/seq.js';
 
 export interface TestApp {
@@ -26,7 +27,7 @@ export interface TestApp {
 type InjectResponse = LightMyRequestResponse;
 
 export async function makeTestApp(seed = true): Promise<TestApp> {
-  const app = await buildApp({ dbPath: ':memory:', seed, serveStatic: false });
+  const own = await testDb(seed ? 'sample' : 'tables'), app = await buildApp({ database: own.url, seed, serveStatic: false });
   const db = app.ctx.db;
   const admin = await db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string };
   const token = await createSession(db, admin.id);
@@ -45,6 +46,6 @@ export async function makeTestApp(seed = true): Promise<TestApp> {
         .run(id, email, email.split('@')[0] ?? email, role, '!', now, now);
       return await createSession(db, id);
     },
-    close: () => app.close(),
+    close: async () => { await app.close(); await own.drop(); },
   };
 }

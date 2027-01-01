@@ -6,6 +6,7 @@ import { ipListed, validIp } from '../identity/ip.js';
 import { SESSION_COOKIE } from '../auth.js';
 import { checkSomePasswords } from './pwned.js';
 import { makeTestApp, type TestApp } from './test-helpers.js';
+import { testDb } from '../test/database.js';
 
 describe('settings that do what they say', () => {
   let t: TestApp;
@@ -43,7 +44,7 @@ describe('settings that do what they say', () => {
   });
 
   it('sends a content policy with the listed frame sources and no way to smuggle a directive in', async () => {
-    const app = await buildApp({ dbPath: ':memory:', seed: false, noRoutes: true });
+    const app = await buildApp({ database: (await testDb('tables')).url, seed: false, noRoutes: true });
     await app.ctx.db.prepare("INSERT INTO settings (section, value, updated_at) VALUES ('security', ?, '')").run(JSON.stringify({ frames: ['https://www.youtube.com', "https://x.io; script-src *"] }));
     const csp = String((await app.inject({ url: '/' })).headers['content-security-policy']);
     expect(csp).toContain("frame-src 'self' https://www.youtube.com");

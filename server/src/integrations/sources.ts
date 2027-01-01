@@ -31,8 +31,8 @@ export async function refreshSources(db: DB, integrationId: string, now: SourceI
     An unmapped source named like a client ("Clients/Acme") carries that as a suggestion. */
 export async function sourcesJson(db: DB, integrationId: string, perThing = false) {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const companies = (await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies')).map((c) => ({ id: c.id, key: norm(c.name) }));
-  const spaced = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `, inside = perThing ? (await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies WHERE archived = 0')).filter((c) => spaced(c.name).trim().length > 3).sort((a, b) => b.name.length - a.name.length) : [];
+  const companies = (await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies ORDER BY created_at, id')).map((c) => ({ id: c.id, key: norm(c.name) }));
+  const spaced = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `, inside = perThing ? (await all<{ id: string; name: string }>(db, 'SELECT id, name FROM companies WHERE archived = 0 ORDER BY created_at, id')).filter((c) => spaced(c.name).trim().length > 3).sort((a, b) => b.name.length - a.name.length) : [];
   const list = await sources(db, integrationId), alone = new Set(list.map((s) => s.organization_id).filter(Boolean)).size < 2;
   return list.map((s) => {
     // The innermost name counts first. One organization that holds everything says nothing about whose a collection is.

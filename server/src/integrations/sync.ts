@@ -82,7 +82,7 @@ async function runOne(db: DB, row: IntegrationRow, key: string): Promise<Record<
 /** Runs every connection whose next run has come. One at a time: they share one database and one process. */
 export async function runDue(db: DB, now = Date.now()): Promise<number> {
   let n = 0;
-  for (const row of await all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at')) {
+  for (const row of await all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY last_run_at NULLS FIRST')) {
     const at = nextRun(row);
     // A connection that never ran is due at once; comparing two readings of the clock could say "not yet".
     if (!at || (row.last_run_at && Date.parse(at) > now && !wantsRun(row.id)) || running.has(row.id)) continue;

@@ -80,9 +80,9 @@ export const MONITOR = 'Monitoring';
 interface LogRow { n: number; created_at: string; actor_name: string; action: string; title: string; record_type: string | null; record_id: string | null; company_id: string | null }
 async function fromLog(db: DB): Promise<AtlasEvent[]> {
   const last = await one<{ value: string }>(db, "SELECT value FROM settings WHERE section = 'automation'");
-  const newest = (await one<{ n: number | null }>(db, 'SELECT MAX(rowid) n FROM activity_log'))!.n ?? 0;
+  const newest = (await one<{ n: number | null }>(db, 'SELECT MAX(seq) n FROM activity_log'))!.n ?? 0;
   const cursor = last ? (JSON.parse(last.value) as { cursor: number }).cursor : newest; // migration 124 set the start
-  const rows = await all<LogRow>(db, 'SELECT rowid n, actor_name, action, title, record_type, record_id, company_id, created_at FROM activity_log WHERE rowid > ? ORDER BY rowid LIMIT 1000', cursor);
+  const rows = await all<LogRow>(db, 'SELECT seq n, actor_name, action, title, record_type, record_id, company_id, created_at FROM activity_log WHERE seq > ? ORDER BY seq LIMIT 1000', cursor);
   const next = rows.length ? rows[rows.length - 1]!.n : cursor;
   if (!last || next !== cursor) await run(db, "INSERT INTO settings (section, value, updated_at) VALUES ('automation', ?, ?) ON CONFLICT(section) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify({ cursor: next }), nowIso());
   return rows.filter((r) => !r.actor_name.startsWith(BY_WORKFLOW)).map((r) => ({
@@ -94,8 +94,8 @@ async function fromLog(db: DB): Promise<AtlasEvent[]> {
 const DAY = 86400e3;
 export async function expirations(db: DB): Promise<{ type: 'asset' | 'website'; id: string; name: string; companyId: string | null; label: string; date: string }[]> {
   return [
-    ...(await all<{ id: string; name: string; companyId: string | null; label: string; date: string }>(db, 'SELECT a.id, a.name, a.company_id AS companyId, f.label, f.expiry_date AS date FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE f.expiry_date IS NOT NULL AND a.archived_at IS NULL')).map((x) => ({ type: 'asset' as const, ...x })),
-    ...(await all<{ id: string; name: string; companyId: string; domain: string | null; ssl: string | null }>(db, 'SELECT id, name, company_id AS companyId, domain_expires AS domain, ssl_expires AS ssl FROM websites WHERE archived_at IS NULL')).flatMap((w) =>
+    ...(await all<{ id: string; name: string; companyId: string | null; label: string; date: string }>(db, 'SELECT a.id, a.name, a.company_id AS "companyId", f.label, f.expiry_date AS date FROM asset_fields f JOIN assets a ON a.id = f.asset_id WHERE f.expiry_date IS NOT NULL AND a.archived_at IS NULL')).map((x) => ({ type: 'asset' as const, ...x })),
+    ...(await all<{ id: string; name: string; companyId: string; domain: string | null; ssl: string | null }>(db, 'SELECT id, name, company_id AS "companyId", domain_expires AS domain, ssl_expires AS ssl FROM websites WHERE archived_at IS NULL')).flatMap((w) =>
       ([['Domain', w.domain], ['SSL certificate', w.ssl]] as const).filter(([, d]) => d).map(([label, date]) => ({ type: 'website' as const, id: w.id, name: w.name, companyId: w.companyId, label, date: date! }))),
   ];
 }
@@ -153,7 +153,7 @@ async function onRecord(db: DB, rule: RuleRow, a: Extract<Action, { do: 'flag' |
     await logActivity(db, { ...actor, action: 'flagged', title: e.title, record, companyId: e.companyId });
   } else {
     if (!await one(db, 'SELECT id FROM labels WHERE id = ?', a.labelId)) throw new Error('The label was deleted');
-    await run(db, 'INSERT OR IGNORE INTO record_labels (label_id, record_type, record_id) VALUES (?, ?, ?)', a.labelId, record.type, record.id);
+    await run(db, 'INSERT INTO record_labels (label_id, record_type, record_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', a.labelId, record.type, record.id);
     await logActivity(db, { ...actor, action: 'labelled', title: e.title, record, companyId: e.companyId });
   }
 }
@@ -177,7 +177,7 @@ export async function carryOut(db: DB, rule: RuleRow, events: AtlasEvent[]): Pro
 
 /** One round over all rules. Returns how many of them had something to do. */
 export async function runRules(db: DB, now = Date.now()): Promise<number> {
-  const log = await fromLog(db), rules = await all<RuleRow>(db, 'SELECT * FROM rules WHERE active = 1');
+  const log = await fromLog(db), rules = await all<RuleRow>(db, 'SELECT * FROM rules WHERE active = 1 ORDER BY created_at, id');
   if (!rules.length) return 0;
   const parsed = rules.map((rule) => ({ rule, t: triggerSchema.parse(JSON.parse(rule.trigger)) })), wanted = new Set(parsed.map((p) => p.t.event));
   const events = [...log, ...(wanted.has('expiration') ? await fromDates(db, now) : []), ...(wanted.has('integration') ? await fromConnections(db) : []), ...(wanted.has('leaked') ? await fromLeaks(db) : [])];
@@ -188,7 +188,7 @@ export async function runRules(db: DB, now = Date.now()): Promise<number> {
       // Of several day marks the nearest one counts: a date found five days ahead is not announced for 30, too.
       const mark = e.event === 'expiration' ? [...t.days].sort((a, b) => a - b).find((d) => e.days! <= d) : undefined;
       if (e.event === 'expiration' && mark === undefined) return false;
-      return await run(db, 'INSERT OR IGNORE INTO rule_seen (rule_id, key) VALUES (?, ?)', rule.id, mark === undefined ? e.key : `${e.key}:${mark}`) > 0;
+      return await run(db, 'INSERT INTO rule_seen (rule_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING', rule.id, mark === undefined ? e.key : `${e.key}:${mark}`) > 0;
     });
     if (!due.length) continue;
     busy++;

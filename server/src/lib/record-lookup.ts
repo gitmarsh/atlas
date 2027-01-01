@@ -1,5 +1,4 @@
-/* Record lookups that work across slices: tables owned by another slice may not exist yet in a
-   given checkout, so every cross-table read first checks `sqlite_master`. */
+/* Finds a record of any type, for what hangs on records: flags, favorites, relations, labels. */
 import type { FastifyRequest } from 'fastify';
 import type { SessionUser } from '../auth.js';
 import { ApiError } from '../http.js';
@@ -15,23 +14,14 @@ export interface RecordInfo {
   companyName: string;
 }
 
-export async function tableExists(db: DB, table: string): Promise<boolean> {
-  return await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
-}
-
-export async function recordTableExists(db: DB, type: RecordType): Promise<boolean> {
-  return await tableExists(db, RECORD_TABLES[type]);
-}
-
 export async function companyName(db: DB, companyId: string | null): Promise<string> {
-  if (!companyId || !await tableExists(db, 'companies')) return '';
+  if (!companyId) return '';
   const row = await db.prepare('SELECT name FROM companies WHERE id = ?').get(companyId) as { name: string } | undefined;
   return row?.name ?? '';
 }
 
 /** Name + company of any addressable record, or null when the record (or its slice's table) does not exist. */
 export async function recordInfo(db: DB, type: RecordType, id: string): Promise<RecordInfo | null> {
-  if (!await recordTableExists(db, type)) return null;
   const row = await db.prepare(`SELECT id, company_id, name FROM ${RECORD_TABLES[type]} WHERE id = ?`).get(id) as
     | { id: string; company_id: string | null; name: string }
     | undefined;

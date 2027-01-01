@@ -15,7 +15,7 @@ const client = async (name: string, website = '') => (await call('POST', '/api/c
 async function asset(company: string, layout: string, fields: Rec): Promise<string> {
   const id = newId('ast'); let n = 0;
   await t.db.prepare("INSERT INTO assets (id, company_id, layout_id, name, created_at, updated_at) VALUES (?, ?, ?, 'x', '2026-01-01', '2026-01-01')").run(id, company, layout);
-  for (const [label, value] of Object.entries(fields)) await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, full) VALUES (?, ?, ?, ?, ?, 0)').run(newId('af'), id, n++, label, value);
+  for (const [label, value] of Object.entries(fields)) await t.db.prepare('INSERT INTO asset_fields (id, asset_id, position, label, value, "full") VALUES (?, ?, ?, ?, ?, 0)').run(newId('af'), id, n++, label, value);
   return id;
 }
 const tenant = (company: string, main: string, all: string[] = [main]) => asset(company, 'cloud-accounts', { 'Default domain': main, Domains: all.join('\n') });

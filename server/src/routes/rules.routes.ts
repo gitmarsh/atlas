@@ -57,7 +57,7 @@ const routes: RoutePlugin = (app, ctx) => {
     const r = await load((req.params as { id: string }).id), actions = (JSON.parse(r.actions) as Action[]).filter((a) => a.do === 'email' || a.do === 'webhook');
     if (!actions.length) throw ApiError.badRequest('This workflow sends no email or webhook, so there is nothing to test');
     await carryOut(db, { ...r, actions: JSON.stringify(actions) }, [{ event: 'record', title: 'Test', text: 'This is a test, nothing happened', type: null, id: null, companyId: null }]);
-    void flushMail(db);
+    void flushMail(db).catch((e: Error) => console.error('Mail:', e.message));
     const last = (await out(await load(r.id))).runs[0]!;
     if (last.error) throw ApiError.badRequest(last.error);
     return { ok: true };

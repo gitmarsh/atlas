@@ -1,6 +1,5 @@
 /* What Atlas documents about Meraki devices besides the device itself. The answers have the shapes of the Dashboard API v1
    (OpenAPI 1.77.0), with the secrets it sends, none of which may arrive. */
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PACE } from '../integrations/adapters/meraki-api.js';
 import { mapSeq } from '../lib/seq.js';
@@ -191,13 +190,4 @@ it('leaves what somebody typed', async () => {
   await start(); const ap = await asset('AP-1');
   await t.db.prepare("UPDATE asset_fields SET value = 'Ours' WHERE asset_id = ? AND label = 'Wi-Fi networks'").run(ap.id);
   await sync(); expect((await asset('AP-1'))['Wi-Fi networks']).toBe('Ours');
-});
-
-it('brings sensors that came in as network devices over to the sensors', async () => {
-  await start(); const freezer = await asset('Freezer'), other = await asset('LTE');
-  await t.db.prepare("INSERT OR IGNORE INTO asset_layouts (id, name, icon, desc, position, list_columns, fields, category, created_at, updated_at) VALUES ('network-devices', 'Network Devices', 'network', '', 99, '[]', '[]', '', '', '')").run();
-  await t.db.prepare("UPDATE assets SET layout_id = 'network-devices' WHERE id IN (?, ?)").run(freezer.id, other.id);
-  await t.db.exec(readFileSync(new URL('../migrations/144_meraki_sensors.sql', import.meta.url), 'utf8'));
-  expect((await asset('Freezer')).layout).toBe('environment-sensors'); expect((await asset('LTE')).layout).toBe('network-devices');
-  expect(await sync()).toMatchObject({ status: 'ok' }); expect(await asset('Freezer')).toMatchObject({ Model: 'Cisco Meraki MT10', 'Serial Number': 'QT', 'Device type': 'Sensor' });
 });

@@ -57,7 +57,7 @@ const shared: Collector = async (db, user) => {
     portal: { layouts: ((await getSettings<{ layouts?: string[] }>(db, 'portal'))?.layouts ?? []), records: (await all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records')).filter((r) => visible(r.type, r.id)) },
     assistant: (await aiSettings(db)).provider !== 'off',
     labels: await all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
-    recordLabels: (await all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels')).filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
+    recordLabels: (await all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels ORDER BY label_id')).filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
     files: (await all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE")).filter((f) => visible(f.record_type, f.record_id)).map(fileJson),
     photos: (await all<FileRow>(db, "SELECT * FROM files WHERE kind = 'photo' ORDER BY name COLLATE NOCASE")).map((f) => ({ ...fileJson(f), company: f.record_id, folder: f.folder_id ?? '' })),
     photoFolders: await all(db, 'SELECT id, company_id AS company, name FROM photo_folders ORDER BY name COLLATE NOCASE'),
@@ -68,7 +68,7 @@ const shared: Collector = async (db, user) => {
     recents: (await all<{ record_type: string; record_id: string }>(db, 'SELECT record_type, record_id FROM recents WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10', userId))
       .filter((r) => visible(r.record_type, r.record_id))
       .map((r) => ({ type: r.record_type, id: r.record_id })),
-    activity: (await all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, rowid DESC LIMIT 300'))
+    activity: (await all<{ actor_name: string; title: string; action: string; record_type: string | null; record_id: string | null; company_id: string | null; created_at: string }>(db, 'SELECT * FROM activity_log ORDER BY created_at DESC, seq DESC LIMIT 300'))
       .filter((e) => visible(e.record_type, e.record_id, e.company_id)).slice(0, 60)
       .map((e) => ({ who: e.actor_name, title: e.title, action: e.action, at: e.created_at, ...(e.record_type && e.record_id ? { type: e.record_type, id: e.record_id, company: e.company_id ?? undefined } : {}) })),
     integrations: (await all<IntegrationRow>(db, 'SELECT * FROM integrations ORDER BY name')).map((i) => ({ id: i.id, name: i.name, provider: i.provider, status: i.status, next: nextRun(i) ?? '', error: i.last_error ?? '' })),

@@ -23,10 +23,6 @@ export function query(req: FastifyRequest): Record<string, string | undefined> {
   return req.query as Record<string, string | undefined>;
 }
 
-export async function tableExists(db: DB, name: string): Promise<boolean> {
-  return await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
-}
-
 /** Returns the company row or throws 404. */
 export async function requireCompany(db: DB, id: string): Promise<{ id: string; name: string }> {
   const row = await db.prepare('SELECT id, name FROM companies WHERE id = ?').get(id) as { id: string; name: string } | undefined;
@@ -40,7 +36,7 @@ export async function companyName(db: DB, id: string | null): Promise<string | n
 }
 
 export async function assetName(db: DB, id: string | null): Promise<string | null> {
-  if (!id || !await tableExists(db, 'assets')) return null;
+  if (!id) return null;
   return (await db.prepare('SELECT name FROM assets WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
 }
 
