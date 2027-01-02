@@ -7,7 +7,7 @@
   var A = window.App, V = A.views, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn;
   var talks = [], cur = fresh(), folds = {}, S = null;
   /* One conversation. It joins the list with its first question. */
-  function fresh() { return { turns: [], busy: false, draft: '' }; }
+  function fresh() { return { turns: [], busy: false, draft: '', files: [] }; }
   function titleOf(t) { return t.turns.length ? t.turns[0].text : 'New conversation'; }
   var HREF = { company: '#/c/', asset: '#/a/', password: '#/passwords/', article: '#/kba/', process: '#/processes/', website: '#/websites/', network: '#/networks/', rack: '#/racks/', script: '#/scripts/', ai: '#/ai/' }, ICON = { company: 'store', asset: 'circle', password: 'key', article: 'book', process: 'check', website: 'globe', network: 'network', rack: 'rack', script: 'code', ai: 'sparkle' };
   /* Plain text with the little formatting models like to use. Everything is escaped first; links and pictures stay text. */
@@ -43,7 +43,7 @@
     shell.innerHTML = '<button type="button" class="orb" id="orb" data-act="aide" aria-controls="aide-card" aria-describedby="orb-how">' + icon('c:assistant', 'orb__still') + '<canvas aria-hidden="true"></canvas></button><span id="orb-how" class="sr-only"></span>' +
       '<div class="aide__strip">' + tool('aide', 'panel', 'Open the assistant') + tool('aide-new', 'plus', 'New conversation') + '</div>' +
       '<section class="aide__card" id="aide-card" aria-label="Assistant" hidden><div class="aide__head"><div class="aide__switch" id="aide-switch"></div><span class="aide__tools">' + tool('aide-new', 'plus', 'New conversation') + '<button type="button" class="aide__btn" data-act="aide-close" aria-label="Close the assistant" title="Close the assistant">' + icon('panel', 'icon--sm aide__fold') + icon('x', 'icon--sm aide__x') + '</button></span></div>' +
-      '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span id="aide-about"></span><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>' +
+      '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span id="aide-about"></span><span id="aide-files"></span><button type="button" class="aide__btn" id="aide-clip" data-act="aide-clip" aria-label="Attach a file" title="Attach a file" hidden>' + icon('clip', 'icon--sm') + '</button><input type="file" id="aide-pick" multiple hidden><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>' +
       '<button type="button" class="aide__rail" data-act="aide" tabindex="-1" aria-hidden="true" title="Open or close the assistant"></button>';
     D.body.insertBefore(shell, el('modal-root'));
     orb = A.orb(shell, el('orb'), { side: saved.side, at: saved.at, docked: function () { return !small(); }, moved: function (side, at) { saved.side = side; saved.at = at; keep(); place(); } });
@@ -51,7 +51,7 @@
     matchMedia('(max-width: 760px)').addEventListener('change', function () { place(); orb.settle(true); });
     el('ai-text').addEventListener('input', mood); el('ai-text').addEventListener('blur', mood); el('ai-text').addEventListener('focus', mood);
     /* A reload, also the one after an update, keeps the conversation. It never outlives the tab or the session. */
-    try { var k = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); if (k && A.db.user && k.of === A.db.user.id) { talks = (k.talks || [k.turns || []]).filter(function (t) { return t.length; }).map(function (t) { return { turns: t, busy: false, draft: '' }; }); cur = (k.talks ? talks[k.at] : talks[0]) || cur; el('ai-text').value = k.draft; } } catch (e) {}
+    try { var k = JSON.parse(sessionStorage.getItem(KEPT)); sessionStorage.removeItem(KEPT); if (k && A.db.user && k.of === A.db.user.id) { talks = (k.talks || [k.turns || []]).filter(function (t) { return t.length; }).map(function (t) { return { turns: t, busy: false, draft: '', files: [] }; }); cur = (k.talks ? talks[k.at] : talks[0]) || cur; el('ai-text').value = k.draft; } } catch (e) {}
     log();
   }
   /* What the orb shows: it thinks while a question is out, speaks for as long as the answer takes to look over, and listens while one is typed. */
@@ -74,25 +74,42 @@
   }
   /* What the provider has to know about its own answer: what was done, and what became of the proposals. */
   function told(t) {
-    var of = function (x) { return x.title + (x.lines.length ? ' (' + x.lines.join('; ').slice(0, 300) + ')' : ''); }, l = (t.done || []).map(function (d) { return 'Done: ' + of(d); }).concat((t.proposals || []).map(function (p) { return (p.state === 'done' ? 'The person clicked, done: ' : p.state === 'no' ? 'The person refused: ' : p.error ? 'The person clicked, it failed (' + p.error + '): ' : 'Not clicked yet: ') + of(p) + (p.made ? ', id ' + p.made : ''); }));
+    var of = function (x) { return x.title + (x.lines.length ? ' (' + x.lines.join('; ').slice(0, 300) + ')' : ''); }, l = (t.done || []).map(function (d) { return 'Done: ' + of(d); }).concat((t.proposals || []).map(function (p) { return (p.state === 'done' ? (p.auto ? 'Done: ' : 'The person clicked, done: ') : p.state === 'no' ? 'The person refused: ' : p.error ? 'The person clicked, it failed (' + p.error + '): ' : 'Not clicked yet: ') + of(p) + (p.made ? ', id ' + p.made : ''); }));
     return t.text + (l.length ? '\n\n[Atlas: ' + l.join('\n') + ']' : '');
   }
   /* The page shows what changed, unless somebody is in the middle of something there. */
   function refresh() { return A.loadRemote().then(function (ok) { if (!ok) return; if (A.unsaved && A.unsaved() || A.modalDirty && A.modalDirty() || D.getElementById('modal-root').firstChild) A.toast('The assistant changed something. Reload when you are done here'); else A.render(); }); }
-  function send(p) {
-    if (p.text === undefined) return Api.request(p.method, p.url, p.body);
-    return fetch(p.url, { method: p.method, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: p.text }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error.message); return d; }); });
+  function fileOf(t, ref) { var f = t.files.filter(function (x) { return x.ref === ref; })[0]; if (!f) throw new Error('The file is no longer here. Attach it again'); return f.file; }
+  /* The contents of attached files go in here, in the browser: as text, or as Base64 where the field is called data. */
+  function filled(t, v, key) {
+    var m = typeof v === 'string' && /^«(file-\d+)»$/.exec(v);
+    if (m) return key !== 'data' ? fileOf(t, m[1]).text() : new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result.slice(r.result.indexOf(',') + 1)); }; r.onerror = no; r.readAsDataURL(fileOf(t, m[1])); });
+    if (!v || typeof v !== 'object') return Promise.resolve(v);
+    var out = Array.isArray(v) ? [] : {}; return Promise.all(Object.keys(v).map(function (k) { return filled(t, v[k], k).then(function (x) { out[k] = x; }); })).then(function () { return out; });
   }
-  function apply(p) {
+  function send(p, t) {
+    if (p.text === undefined && !p.file) return Promise.resolve().then(function () { return filled(t, p.body, ''); }).then(function (body) { return Api.request(p.method, p.url, body); });
+    return Promise.resolve().then(function () { return fetch(p.url, { method: p.method, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: p.file ? fileOf(t, p.file) : p.text }); }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error.message); return d; }); });
+  }
+  function apply(p, t) {
     if (p.state || p.busy) return Promise.resolve(false); p.busy = true; p.error = '';
-    return send(p).then(function (r) { p.busy = false; p.state = 'done'; p.body = undefined; p.made = r && typeof r.id === 'string' ? r.id : ''; p.got = r && (r.key || r.path && full(r.path) || r.link || r.invitation && r.invitation.link) || ''; return true; }, function (e) { p.busy = false; if (!e.ended) p.error = Api.words(e); return false; });
+    return send(p, t).then(function (r) { p.busy = false; p.state = 'done'; p.body = undefined; p.made = r && typeof r.id === 'string' ? r.id : r && typeof r.url === 'string' ? r.url : ''; p.got = r && (r.key || r.path && full(r.path) || r.link || r.invitation && r.invitation.link) || ''; return true; }, function (e) { p.busy = false; if (!e.ended) p.error = Api.words(e); return false; });
   }
+  /* One after another, those that need no click but a file only this page has. */
+  function autos(t, turn) {
+    var did = 0; return (turn.proposals || []).filter(function (p) { return p.auto; }).reduce(function (before, p) { return before.then(function () { return apply(p, t).then(function (ok) { if (ok) did++; if (t === cur) log(); }); }); }, Promise.resolve()).then(function () { if (did) refresh(); });
+  }
+  function chips() {
+    el('aide-clip').hidden = !A.isAdmin() || A.db.assistant === 'off';
+    el('aide-files').innerHTML = cur.files.filter(function (f) { return !f.sent; }).map(function (f) { return '<span class="pill">' + icon('file', 'icon--sm') + '<span>' + esc(f.file.name) + '</span><button type="button" class="aide__btn" data-act="aide-unclip" data-key="' + f.ref + '" aria-label="Remove ' + esc(f.file.name) + '" title="Remove">' + icon('x', 'icon--sm') + '</button></span>'; }).join('');
+  }
+  function clip(list) { [].forEach.call(list, function (f) { cur.n = (cur.n || 0) + 1; cur.files.push({ ref: 'file-' + cur.n, file: f }); }); chips(); }
   function log() {
-    if (!shell) return;
+    if (!shell) return; chips();
     var turns = cur.turns;
     el('aide-log').innerHTML = turns.map(function (t, n) {
-      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + unveil(pretty(t.text), t, n) + '</div>' + (t.done && t.done.length ? '<details class="aide__done"' + (t.done.length < 4 ? ' open' : '') + '><summary>' + icon('check', 'icon--sm') + '<span>' + t.done.length + (t.done.length === 1 ? ' change in Atlas' : ' changes in Atlas') + '</span></summary><ul>' + t.done.map(function (d) { return '<li><strong>' + esc(d.title) + '</strong><br>' + d.lines.map(esc).join('<br>') + '</li>'; }).join('') + '</ul></details>' : '') + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '') + (t.proposals || []).map(function (p, k) {
-        return '<section class="card proposal"><h3>' + esc(p.title) + '</h3><ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (p.state ? '<p class="muted">' + icon(p.state === 'done' ? 'check' : 'x', 'icon--sm') + ' ' + (p.state === 'done' ? 'Done' : p.state === 'gone' ? 'No longer available. Ask for it again' : 'Not done') + '</p>' + (p.got ? '<p class="secret"><span class="mono">' + esc(p.got) + '</span></p>' : '') : (p.error ? '<p class="field__error">' + esc(p.error) + '</p>' : '') + '<div class="btn-group"><button type="button" class="btn ' + (p.method === 'DELETE' ? 'btn--danger' : 'btn--primary') + ' btn--sm" data-act="ai-apply" data-turn="' + n + '" data-key="' + k + '">' + (p.kind === 'mapping' ? 'Apply and sync' : p.method === 'DELETE' ? 'Delete' : 'Do it') + '</button><button type="button" class="btn btn--ghost btn--sm" data-act="ai-refuse" data-turn="' + n + '" data-key="' + k + '">No</button></div>') + '</section>'; }).join('') + rest(t, n)) + '</div>';
+      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + (t.names && t.names.length ? '<span class="aide__of">' + esc(t.names.join(', ')) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + unveil(pretty(t.text), t, n) + '</div>' + (t.done && t.done.length ? '<details class="aide__done"' + (t.done.length < 4 ? ' open' : '') + '><summary>' + icon('check', 'icon--sm') + '<span>' + t.done.length + (t.done.length === 1 ? ' change in Atlas' : ' changes in Atlas') + '</span></summary><ul>' + t.done.map(function (d) { return '<li><strong>' + esc(d.title) + '</strong><br>' + d.lines.map(esc).join('<br>') + '</li>'; }).join('') + '</ul></details>' : '') + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '') + (t.proposals || []).map(function (p, k) {
+        return '<section class="card proposal"><h3>' + esc(p.title) + '</h3><ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (p.state ? '<p class="muted">' + icon(p.state === 'done' ? 'check' : 'x', 'icon--sm') + ' ' + (p.state === 'done' ? 'Done' : p.state === 'gone' ? 'No longer available. Ask for it again' : 'Not done') + '</p>' + (p.got ? '<p class="secret"><span class="mono">' + esc(p.got) + '</span></p>' : '') : (p.error ? '<p class="field__error">' + esc(p.error) + '</p>' : '') + '<div class="btn-group"><button type="button" class="btn ' + (p.method === 'DELETE' ? 'btn--danger' : 'btn--primary') + ' btn--sm" data-act="ai-apply" data-turn="' + n + '" data-key="' + k + '">' + (p.kind === 'mapping' ? 'Apply and sync' : p.method === 'DELETE' ? 'Delete' : 'Do it') + '</button><button type="button" class="btn btn--ghost btn--sm" data-act="ai-refuse" data-turn="' + n + '" data-key="' + k + '">No</button></div>') + '</section>'; }).join('') + (t.downloads || []).map(function (d) { var name = d.lines.join(' · ') || d.title, body = icon('download', 'icon--sm') + '<span>' + esc(name) + '</span>'; return '<p class="aide__rest">' + (d.method === 'GET' ? '<a class="btn btn--sm" download href="' + esc(d.url + (/^\/api\/files\//.test(d.url) && !/[?&]download/.test(d.url) ? (d.url.indexOf('?') < 0 ? '?' : '&') + 'download' : '')) + '" title="' + esc(d.title) + '">' + body + '</a>' : '<button type="button" class="btn btn--sm" data-act="vault-export">' + icon('download', 'icon--sm') + 'Export My Vault</button>') + '</p>'; }).join('') + rest(t, n)) + '</div>';
     }).join('') + (cur.busy ? '<div class="chat__turn chat__turn--assistant muted">Looking it up…</div>' : '') ||
       start();
     head();
@@ -141,9 +158,9 @@
   function ask(text) {
     text = text.trim(); if (!text || cur.busy) return;
     var p = about(), mine = round, t = cur, turns = t.turns; if (talks.indexOf(t) < 0) talks.unshift(t);
-    turns.push({ role: 'user', text: text, about: p ? p.name : '' }); t.busy = true; spoke = 0; el('ai-text').value = ''; log(); mood();
-    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.role === 'user' ? t.text : told(t).slice(0, 29000) }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals, done: r.done, secrets: r.secrets }); if (r.done && r.done.length) refresh(); return true; }, function (e) {
-      if (mine !== round) return; turns.pop(); if (!turns.length) talks = talks.filter(function (x) { return x !== t; }); A.toast(e.message, true);
+    turns.push({ role: 'user', text: text, about: p ? p.name : '', names: t.files.filter(function (f) { return !f.sent; }).map(function (f) { return f.file.name; }) }); var fresh1 = t.files.filter(function (f) { return !f.sent; }); fresh1.forEach(function (f) { f.sent = true; }); t.busy = true; spoke = 0; el('ai-text').value = ''; log(); mood();
+    Api.post('/api/assistant', { files: t.files.slice(-50).map(function (f) { return { ref: f.ref, name: f.file.name.slice(0, 300), type: f.file.type, size: f.file.size }; }), page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.role === 'user' ? t.text : told(t).slice(0, 29000) }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals, done: r.done, downloads: r.downloads, secrets: r.secrets }); autos(t, turns[turns.length - 1]); if (r.done && r.done.length) refresh(); return true; }, function (e) {
+      if (mine !== round) return; turns.pop(); fresh1.forEach(function (f) { f.sent = false; }); chips(); if (!turns.length) talks = talks.filter(function (x) { return x !== t; }); A.toast(e.message, true);
       if (t !== cur) t.draft = t.draft || text; else if (!el('ai-text').value) el('ai-text').value = text;
     }).then(function (ok) {
       if (mine !== round) return; t.busy = false; if (t === cur) { log(); if (ok) speak(turns[turns.length - 1].text); else mood(); } else if (!cur.turns.length) log(); else head();
@@ -157,7 +174,7 @@
   window.addEventListener('hashchange', function () { if (small() && saved.open && up()) { saved.open = false; sync(); } });
   window.addEventListener('pagehide', function () { if (!shell || !A.signedIn() || !(talks.length || el('ai-text').value)) return; try { sessionStorage.setItem(KEPT, JSON.stringify({ of: A.db.user.id, draft: el('ai-text').value || (cur.busy ? cur.turns[cur.turns.length - 1].text : ''), at: talks.indexOf(cur), talks: talks.map(function (t) { return (t.busy ? t.turns.slice(0, -1) : t.turns).map(keepable); }) })); } catch (e) {} });
   /* No secret stays in the browser: not one that was shown, nor a proposal that holds one. */
-  function keepable(t) { return Object.assign({}, t, { secrets: undefined, shown: undefined, proposals: t.proposals && t.proposals.map(function (p) { return Object.assign({}, p, { got: undefined, busy: undefined }, p.secret ? { body: undefined, state: p.state || 'gone' } : {}); }) }); }
+  function keepable(t) { return Object.assign({}, t, { secrets: undefined, shown: undefined, proposals: t.proposals && t.proposals.map(function (p) { return Object.assign({}, p, { got: undefined, busy: undefined }, p.secret || p.file || /«file-\d+»/.test(JSON.stringify(p.body || '')) ? { body: undefined, state: p.state || 'gone' } : {}); }) }); }
   var after0 = A.afterRender; A.afterRender = function () { if (after0) after0.apply(this, arguments); sync(); };
   var signed0 = A.setSignedIn; A.setSignedIn = function (yes) { if (!yes) clear(); return signed0.apply(this, arguments); };
   var ACTS = [['off', 'Only answer questions'], ['ask', 'Everything, with a click for what is hard to undo'], ['all', 'Everything, without a click']];
@@ -190,14 +207,16 @@
       case 'aide-talk': turnTo(talks[el.getAttribute('data-key')] || cur); D.getElementById('ai-text').focus(); return;
       case 'aide-drop': var gone = talks[el.getAttribute('data-key')]; talks = talks.filter(function (t) { return t !== gone; }); if (gone === cur) turnTo(fresh()); log(); D.getElementById('ai-text').focus(); return;
       case 'aide-about': var p = page(); if (p) { off = off === p.type + p.id ? '' : p.type + p.id; sync(); D.getElementById('ai-text').focus(); } return;
+      case 'aide-clip': D.getElementById('aide-pick').click(); return;
+      case 'aide-unclip': cur.files = cur.files.filter(function (f) { return f.ref !== el.getAttribute('data-key'); }); chips(); return;
       case 'ai-try': ask(el.textContent); return;
       case 'ai-refuse': case 'ai-apply':
         var said = cur.turns[el.getAttribute('data-turn')], pr = said && said.proposals[el.getAttribute('data-key')]; if (!pr || pr.state) return;
         if (act === 'ai-refuse') { pr.state = 'no'; log(); return; }
-        if (pr.kind !== 'mapping') { el.disabled = true; apply(pr).then(function (ok) { log(); if (ok) refresh(); }); return; }
+        if (pr.kind !== 'mapping') { el.disabled = true; apply(pr, cur).then(function (ok) { log(); if (ok) refresh(); }); return; }
         el.disabled = true; Api.try(Api.put('/api/admin/integrations/' + encodeURIComponent(pr.connection) + '/mapping', pr.body), null).then(function (r) { if (!r) { el.disabled = false; return; } pr.state = 'done'; log(); return A.syncDocs(pr.connection); }); return;
       case 'ai-apply-all':
-        el.disabled = true; var done = 0; (cur.turns[el.getAttribute('data-turn')] || { proposals: [] }).proposals.filter(function (p) { return !p.state && p.kind !== 'mapping'; }).reduce(function (before, p) { return before.then(function (go) { return go && apply(p).then(function (ok) { if (ok) done++; return ok; }); }); }, Promise.resolve(true)).then(function () { log(); if (done) refresh(); }); return;
+        el.disabled = true; var done = 0, talk = cur; (cur.turns[el.getAttribute('data-turn')] || { proposals: [] }).proposals.filter(function (p) { return !p.state && p.kind !== 'mapping'; }).reduce(function (before, p) { return before.then(function (go) { return go && apply(p, talk).then(function (ok) { if (ok) done++; return ok; }); }); }, Promise.resolve(true)).then(function () { log(); if (done) refresh(); }); return;
       case 'ai-go-on': ask('Go on'); return;
       case 'ai-secret-show': case 'ai-secret-copy':
         var turn = cur.turns[el.getAttribute('data-turn')], k = el.getAttribute('data-key'), v = turn && turn.secrets && turn.secrets[k]; if (!v) return;
@@ -210,6 +229,7 @@
   };
   var change0 = A.extraChange;
   A.extraChange = function (act, el) { if (act === 'ai-provider') { document.getElementById('ai-more').innerHTML = fields(Object.assign({}, S, { provider: el.value }, el.value === S.provider ? {} : { model: '', baseUrl: '', hasKey: false })); return; } return change0 && change0(act, el); };
+  D.addEventListener('change', function (e) { if (e.target.id === 'aide-pick') { clip(e.target.files); e.target.value = ''; D.getElementById('ai-text').focus(); } });
   var submit0 = A.extraSubmit;
   A.extraSubmit = function (f) { if (f.id === 'ai-form') { ask(document.getElementById('ai-text').value); return; } return submit0 && submit0(f); };
   document.addEventListener('keydown', function (e) { if (e.target.id === 'ai-text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(e.target.value); } });

@@ -7,7 +7,7 @@ import { del, get, makeTestApp, post, put, type TestApp } from './test-helpers.j
 let t: TestApp;
 beforeEach(async () => { t = await makeTestApp(); await put(t, '/api/admin/ai', { provider: 'anthropic', key: 'sk-ant-xyz' }); });
 afterEach(async () => { vi.unstubAllGlobals(); await t.close(); });
-type Call = [method: string, path: string, body?: unknown] | ((last: string) => [method: string, path: string, body?: unknown]);
+type Call = [method: string, path: string, body?: unknown, more?: object] | ((last: string) => [method: string, path: string, body?: unknown]);
 /** A model that makes these calls one after another and then says something, which may quote the last result. */
 const model = (calls: Call[], say: string | ((last: string) => string) = 'Ready.') => {
   const sent: any[] = [], results: { text: string; failed: boolean }[] = []; let i = 0;
@@ -15,11 +15,11 @@ const model = (calls: Call[], say: string | ((last: string) => string) = 'Ready.
     const body = JSON.parse(init.body); sent.push(body);
     const back = body.messages.at(-1).content; if (Array.isArray(back)) results.push({ text: back[0].content, failed: !!back[0].is_error });
     const last = results.at(-1)?.text ?? '', next = calls[i++], c = typeof next === 'function' ? next(last) : next;
-    return new Response(JSON.stringify(c ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `c${i}`, name: 'atlas', input: { method: c[0], path: c[1], ...(c[2] === undefined ? {} : { body: c[2] }) } }] } : { stop_reason: 'end_turn', content: [{ type: 'text', text: typeof say === 'string' ? say : say(last) }] }), { status: 200 });
+    return new Response(JSON.stringify(c ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `c${i}`, name: 'atlas', input: { method: c[0], path: c[1], ...(c[2] === undefined ? {} : { body: c[2] }), ...c[3] } }] } : { stop_reason: 'end_turn', content: [{ type: 'text', text: typeof say === 'string' ? say : say(last) }] }), { status: 200 });
   });
   return { sent, results };
 };
-const ask = async (token?: string) => (await post(t, '/api/assistant', { turns: [{ role: 'user', text: 'Please do it' }] }, token)).json();
+const ask = async (token?: string, files?: object[]) => (await post(t, '/api/assistant', { files, turns: [{ role: 'user', text: 'Please do it' }] }, token)).json();
 const log = async () => await t.db.prepare('SELECT actor_name AS who, action, title FROM activity_log ORDER BY seq DESC LIMIT 5').all() as { who: string; action: string; title: string }[];
 
 describe('what there is to do', () => {
@@ -30,7 +30,7 @@ describe('what there is to do', () => {
     expect([...known].filter((n) => !real.has(n))).toEqual([]);
     expect(known.size).toBe(ACTIONS.length); // none twice
     // Of administration only what needs a picture or a browser is left out.
-    expect([...new Set(t.app.ctx.routes.filter((r) => r.url.startsWith('/api/admin/') && closed(r.method, r.url)).map((r) => r.url.replace(/branding\/\w+/, 'branding/…')))].sort()).toEqual(['/api/admin/ai/test', '/api/admin/branding/…', '/api/admin/integrations/:id/signin', '/api/admin/integrations/signin']);
+    expect([...new Set(t.app.ctx.routes.filter((r) => r.url.startsWith('/api/admin/') && closed(r.method, r.url)).map((r) => r.url.replace(/branding\/\w+/, 'branding/…')))].sort()).toEqual(['/api/admin/ai/test', '/api/admin/integrations/:id/signin', '/api/admin/integrations/signin']);
   });
   it('asks for a click where something is lost, leaves the house or changes who may do what', () => {
     const q = (m: string, u: string, b?: object, acts: 'ask' | 'all' = 'ask') => asks(acts, ACTIONS.find((a) => a.method === m && a.url === u)!, b);
@@ -110,6 +110,29 @@ describe('the assistant of an administrator', () => {
     expect(heard.map((h, i) => (/hush-Hush|JBSWY3DP|v1:/.test(h) ? (calls[i] as string[])[1] : '')).filter((u) => u && !u.includes(S))).toEqual([]);
     expect(heard.filter((h) => h.includes('«secret:')).length).toBeGreaterThan(4); // it did look at them
   }, 60_000);
+
+  it('gives files to the person with a button, and nothing of them to the provider', async () => {
+    const put1 = await t.app.inject({ method: 'POST', url: '/api/records/company/exampleco/files?name=plan.txt', headers: { 'content-type': 'application/octet-stream' }, cookies: { atlas_session: t.token }, payload: Buffer.from('the-hidden-plan') }), file = put1.json();
+    await post(t, '/api/vault', { name: 'Bank', password: 'x' });
+    const m = model([['GET', `/api/files/${file.id}`], ['GET', '/api/companies/exampleco/assets/computer-assets/export.csv'], ['POST', '/api/vault/export'], ['GET', '/api/files/nope']]), r = await ask();
+    expect(m.results.map((x) => x.failed)).toEqual([false, false, false, true]);
+    expect(JSON.stringify([m.sent, r])).not.toContain('the-hidden-plan');
+    expect(r.downloads).toMatchObject([{ method: 'GET', url: `/api/files/${file.id}`, lines: ['plan.txt'] }, { url: '/api/companies/exampleco/assets/computer-assets/export.csv' }, { method: 'POST', url: '/api/vault/export' }]);
+    expect((await get(t, r.downloads[0].url)).payload).toBe('the-hidden-plan');
+    expect((await log()).some((l) => l.action === 'exported')).toBe(false); // not before the click
+  });
+
+  it('puts attached files where they belong, by the rules for clicks, and knows only their names', async () => {
+    const files = [{ ref: 'file-1', name: 'logo.png', type: 'image/png', size: 70 }, { ref: 'file-2', name: 'clients.csv', type: 'text/csv', size: 20 }], by = (f: string) => ({ file: f });
+    const m = model([['POST', '/api/records/company/exampleco/files', undefined, by('file-1')], ['PUT', '/api/companies/exampleco/logo', undefined, by('file-1')], ['PUT', '/api/admin/branding/header', undefined, by('file-1')], ['POST', '/api/companies/import', { csv: '«file-2»' }], ['POST', '/api/companies/exampleco/photos', undefined, by('file-9')], ['POST', '/api/companies', { name: 'X' }, by('file-1')], ['PUT', '/api/companies/exampleco/logo']]), r = await ask(undefined, files);
+    expect(m.results.map((x) => x.failed)).toEqual([false, false, false, false, true, true, true]);
+    expect(m.sent[0].system).toContain('file-2: clients.csv (text/csv, 20 bytes)');
+    expect(r.proposals).toMatchObject([{ method: 'POST', url: '/api/records/company/exampleco/files?name=logo.png', file: 'file-1', auto: true, lines: ['company', 'ExampleCo', 'file: logo.png'] }, { url: '/api/companies/exampleco/logo', file: 'file-1' }, { url: '/api/admin/branding/header', file: 'file-1' }, { url: '/api/companies/import', body: { csv: '«file-2»' }, lines: ['csv: clients.csv'] }]);
+    expect(r.proposals.map((p: { auto?: boolean }) => !!p.auto)).toEqual([true, false, false, false]);
+    expect(r.done).toBeUndefined(); // the page does it, and says how it went
+    const bad = await post(t, '/api/assistant', { turns: [{ role: 'user', text: 'x' }], files: [{ ref: 'x', name: 'a', type: '', size: 1 }] });
+    expect(bad.statusCode).toBe(400);
+  });
 
   it('stays out of sign-in, other addresses and itself', async () => {
     const m = model([['POST', '/api/auth/password', { current: 'x', next: 'y' }], ['POST', '/api/assistant', {}], ['GET', 'https://example.com/api/x'], ['GET', '/api/companies/../admin/users'], ['GET', '/api/nothing']]); await ask();

@@ -729,12 +729,14 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   record) with a question; the server adds its name to that question only if the person may see it. The conversations are in memory, and in `sessionStorage` across a reload; signing out forgets them.
 - **The assistant as an administrator** (`assistant/hands.ts`, `assistant/actions.ts`): questions of an administrator also get the tools `actions` (finds an action) and `atlas` (carries one out).
   An action is a request to Atlas itself (`app.inject`) with the session of the person, so rights, checks and the activity log are the same; the log adds “(assistant)” to the name (`asAssistant`).
-  `actions.ts` takes the routes of `lib/api-docs.ts`, adds those only the page uses, and closes a few with a reason: sign-in of the person, what needs a picture, the portal, the assistant itself. **A test
+  `actions.ts` takes the routes of `lib/api-docs.ts`, adds those only the page uses, and closes a few with a reason: sign-in of the person, signing in to NinjaOne, the portal, the assistant itself. **A test
   compares this with every route, so a new one has to be described or closed.**
   - `acts` in Admin > AI: `off` (reads only), `ask` (the default) or `all`. With `ask`, only the routes in `AT_ONCE` happen at once; anything else, and every new route, comes back in `proposals` and the page sends
     it after a click. Making something public, and writing a real secret somewhere, wait too. Changing the assistant's own settings waits even with `all`.
   - Secrets are swapped for stand-ins (`«secret:3fa9c1»`) before an answer goes to the provider: by the route, by the name of the field, and by what looks like one in a text. The real values go to the page beside the
     text, only for that answer, and never into `sessionStorage`. `«new password»` in a body makes one. What a person types into the chat does go to the provider.
+  - Files never pass the provider. An action that answers with a file (`isDownload`) comes back in `downloads`, and the page shows a button for it. Files attached in the chat stay in the browser; a question
+    carries only their names, types and sizes. An action with `file`, or «file-1» in a body, comes back in `proposals`, and the page puts the contents in. `auto` marks those the page sends without a click.
   - `done` lists what was changed, from the requests and not from the words of the model, also when the provider fails halfway. Not offered through MCP, to other accounts, or to keys for one client.
 - **Assistant and mapping** (`assistant/mapping.ts`): administrators' questions also get the tools `mapping` and `propose_mapping`. A proposal is checked like the real thing, returned as
   `proposals`, and applied by the page with a click through the mapping route, so text inside records can never change anything. Not offered through MCP.

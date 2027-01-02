@@ -15,7 +15,8 @@ const MORE: [area: string, items: Doc[]][] = [
     ['GET', '/api/admin/mail', 'Email settings, and mails that wait or failed'], ['PUT', '/api/admin/mail', 'Change the email settings. kind is off, smtp or graph', { kind: 'smtp', host: 'mail.example.com', port: 587, security: 'starttls', from: 'atlas@example.com' }], ['POST', '/api/admin/mail/test', 'Send a test mail', { to: 'dana@example.com' }],
     ['GET', '/api/admin/ai', 'Settings of this assistant: provider, model, and what it may change'], ['PUT', '/api/admin/ai', 'Change the settings of this assistant. acts is off (only reads), ask (asks before what is hard to undo) or all', { model: '', acts: 'ask' }],
     ['GET', '/api/admin/sso', 'Settings of single sign-on'], ['PUT', '/api/admin/sso', 'Change single sign-on. Only the fields you send change. Read them first', { enabled: true }],
-    ['PUT', '/api/admin/branding/css', 'Replace the style sheet of your own. Send the whole text with `text`'], ['DELETE', '/api/admin/branding/css', 'Remove the style sheet of your own']]],
+    ...([['header', 'logo in the header'], ['signin', 'logo on the sign-in page'], ['favicon', 'browser icon'], ['dashboard', 'background of the dashboard']] as const).flatMap(([key, what]): Doc[] => [['PUT', `/api/admin/branding/${key}`, `Set your own ${what}, with an attached picture as `+'`file`'], ['DELETE', `/api/admin/branding/${key}`, `Go back to the ${what} of Atlas`]]),
+    ['PUT', '/api/admin/branding/css', 'Replace the style sheet of your own. Send the whole text with `text`, or an attached `file`'], ['DELETE', '/api/admin/branding/css', 'Remove the style sheet of your own']]],
   ['Backup and import', [
     ['GET', '/api/admin/backup', 'Backup settings and the last runs'], ['PUT', '/api/admin/backup', 'Change where and when backups go. schedule is off, daily or weekly', { schedule: 'daily', endpoint: 'https://s3.example.com', region: 'us-east-1', bucket: 'atlas', accessKey: '…', secretKey: '…', keep: 14 }], ['POST', '/api/admin/backup/test', 'Test the storage for backups'],
     ['GET', '/api/admin/import/documentation', 'How the import from another documentation system is going'], ['POST', '/api/admin/import/documentation/check', 'Check address and key of the other documentation system', { url: 'https://docs.example.com', key: '…' }], ['POST', '/api/admin/import/documentation', 'Start the import from the other documentation system', { url: 'https://docs.example.com', key: '…', files: true }], ['POST', '/api/admin/import/documentation/stop', 'Stop the import. What is there stays']]],
@@ -34,7 +35,7 @@ const MORE: [area: string, items: Doc[]][] = [
     ['GET', '/api/admin/integrations/:id/custom-fields', 'The custom fields NinjaOne has'], ['GET', '/api/admin/integrations/:id/templates', 'The document templates NinjaOne has'], ['GET', '/api/admin/integrations/:id/mapping', 'Where the documents of each NinjaOne template go'], ['PUT', '/api/admin/integrations/:id/mapping', 'Change where documents go. Use the tool propose_mapping for this'],
     ['DELETE', '/api/admin/integrations/:id/signin', 'End the sign-in to NinjaOne']]],
   ['My Vault', [['GET', '/api/vault', 'The private vault entries of the person, without passwords'], ['POST', '/api/vault', 'Add an entry to the private vault', { name: 'Bank', username: 'dana', password: '«new password»', url: '', folder: '' }], ['GET', '/api/vault/:id', 'One vault entry'], ['PUT', '/api/vault/:id', 'Change a vault entry. Only the fields you send change', { folder: 'Home' }], ['DELETE', '/api/vault/:id', 'Delete a vault entry for good'], ['GET', '/api/vault/:id/reveal', 'The password of a vault entry. This is written to the activity log'],
-    ['POST', '/api/vault/import', 'Add several vault entries', { items: [{ name: 'Bank', username: 'dana' }] }]]],
+    ['POST', '/api/vault/export', 'Save the whole private vault as a file, for the person'], ['POST', '/api/vault/import', 'Add several vault entries', { items: [{ name: 'Bank', username: 'dana' }] }]]],
   ['Secure notes', [['GET', '/api/notes', 'The secure notes the person sent'], ['POST', '/api/notes', 'Make a link that shows a text to somebody without an account, once or until a set time', { title: 'Wi-Fi', text: '…', hours: 24, once: true }], ['DELETE', '/api/notes/:id', 'Take a secure note back']]],
   ['The person who asks', [['GET', '/api/auth/me', 'Their account'], ['PUT', '/api/auth/profile', 'Change their own name and profile', { name: 'Dana' }], ['GET', '/api/favorites', 'Their favorites'], ['POST', '/api/favorites/:type/:id', 'Add a record to their favorites, or take it off'], ['GET', '/api/recents', 'What they opened last'], ['GET', '/api/dashboard', 'What their dashboard shows']]],
   ['More about records', [['GET', '/api/flags/review', 'Flags that wait for a look'], ['GET', '/api/passwords/:id/links/:lid/submission', 'What somebody sent through a request link. This is written to the activity log']]],
@@ -47,10 +48,12 @@ export const CLOSED: [RegExp, string][] = [
   [/^\w+ \/api\/auth\/(?!me$|profile$)/, 'How somebody signs in is only changed by that person, under Profile'],
   [/^\w+ \/api\/(public|portal)(\/|$)/, 'This is for people outside Atlas'],
   [/^\w+ \/api\/(health|meta|mcp|openapi\.json|assistant(\/script)?|ai\/:id\/try|admin\/ai\/test)$/, 'This is for programs, or is the assistant itself'],
-  [/^(PUT|DELETE) \/api\/admin\/branding\/(?!css$)|^(POST|PUT) \/api\/(companies\/:cid\/(photos|logo)|articles\/:id\/pictures)$/, 'This needs a picture, which has to be chosen on the page'],
   [/^(GET|PUT) \/api\/admin\/integrations\/(:id\/)?signin$/, 'Signing in to NinjaOne happens in the browser, under Admin › Integrations'],
-  [/^POST \/api\/vault\/export$|^GET \/api\/ai\/:id\/download$/, 'This makes a file, which has to be downloaded on the page'],
 ];
+/** These answer with a file. It goes to the person with a button, not through the assistant. */
+export const isDownload = (a: Action): boolean => /^GET \/api\/(files\/:id|(ai|scripts)\/:id\/download|companies\/:cid\/assets\/:layoutId\/export\.csv)$|^POST \/api\/vault\/export$/.test(`${a.method} ${a.url}`);
+/** These take the file itself instead of a body. */
+export const isUpload = (a: Action): boolean => /^POST \/api\/(records\/:type\/:id\/files|companies\/:cid\/photos|articles\/:id\/pictures)$|^PUT \/api\/(companies\/:cid\/logo|admin\/branding\/\w+)$/.test(`${a.method} ${a.url}`);
 export const closed = (method: string, url: string): string | undefined => CLOSED.find(([re]) => re.test(`${method} ${url}`))?.[1];
 
 /** Changes that happen at once: they add something, or change a record in a way that is easily seen and put right. Whatever is not
@@ -63,6 +66,7 @@ const AT_ONCE = new Set(`
   POST /api/companies/:cid/networks|PUT /api/networks/:id|POST /api/networks/:id/subnets|POST /api/networks/:id/addresses|PUT /api/addresses/:id
   POST /api/companies/:cid/vlans|PUT /api/vlans/:id|POST /api/companies/:cid/vlan-zones|PUT /api/vlan-zones/:id|POST /api/companies/:cid/racks|PUT /api/racks/:id|PUT /api/racks/:id/units
   POST /api/companies/:cid/photo-folders|PUT /api/photo-folders/:id|PUT /api/files/:id|POST /api/records/:type/:id/files|PUT /api/records/:type/:id/labels|PUT /api/records/:type/:id/gold
+  POST /api/companies/:cid/photos|POST /api/articles/:id/pictures
   POST /api/relations|POST /api/flags|PUT /api/flags/:id|POST /api/flags/:id/restore|POST /api/favorites/:type/:id
   POST /api/admin/labels|POST /api/admin/flag-types|POST /api/admin/lists|POST /api/admin/process-templates|POST /api/admin/asset-layouts|POST /api/admin/integrations/:id/test|POST /api/admin/integrations/:id/preview
 `.trim().split(/[|\n]/).map((s) => s.trim()));
