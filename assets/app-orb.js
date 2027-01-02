@@ -1,9 +1,9 @@
-/* The Atlas orb: the assistant's face on every page. It rests at the left or right edge, at any height, and is dragged
-   there or moved with the arrow keys. The conversation opens beside it. Distances are in the page's own pixels, which
+/* The Atlas orb: the assistant's face on every page. On a phone it rests at the left or right edge, at any height, and is dragged
+   there or moved with the arrow keys. Distances are in the page's own pixels, which
    are --ui times larger than the pixels of the pointer. */
 (function () {
   'use strict';
-  var EDGE = 16, GAP = 10, TALL = 560, MAX = 640, GLIDE = 0.3, BOUNCE = 0.12, THROW = 0.16, SLACK = 6, STEP = 0.12, AWAKE = 4500, HERE = document.currentScript.src;
+  var EDGE = 16, GLIDE = 0.3, BOUNCE = 0.12, THROW = 0.16, SLACK = 6, STEP = 0.12, AWAKE = 4500, HERE = document.currentScript.src;
   function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), Math.max(lo, hi)); }
   /* One exact step of a damped spring, stable at any frame time. */
   function step(a, dt) {
@@ -12,8 +12,9 @@
   }
   function rests(a) { return Math.abs(a.v - a.to) < 0.1 && Math.abs(a.speed) < 2; }
 
-  /* o: { side: 'right' | 'left', at: 0 (top) to 1 (bottom), moved(side, at) }. */
-  window.App.orb = function (shell, orb, card, o) {
+  /* o: { side: 'right' | 'left', at: 0 (top) to 1 (bottom), moved(side, at), docked() }. Docked, it has its place in the sidebar
+     (app.css) and cannot be moved. */
+  window.App.orb = function (shell, orb, o) {
     var side = o.side === 'left' ? 'left' : 'right', at = o.at >= 0 && o.at <= 1 ? o.at : 1, x = { v: 0, speed: 0, to: 0 }, y = { v: 0, speed: 0, to: 0 }, frame = 0, last = 0, dragged = false, end = null, calm = matchMedia('(prefers-reduced-motion: reduce)'), phone = matchMedia('(max-width: 760px)');
     function zoom() { return parseFloat(getComputedStyle(document.body).zoom) || 1; }
     function room() { return { x: shell.clientWidth - orb.offsetWidth - EDGE, y: shell.clientHeight - orb.offsetHeight - EDGE }; }
@@ -28,19 +29,14 @@
       if (quick || calm.matches) { cancelAnimationFrame(frame); frame = 0; x.v = tx; y.v = ty; x.speed = y.speed = 0; return write(); }
       if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
     }
-    /* To its place at the edge, and the conversation beside it: level with the orb as far as there is room for it. */
+    /* To its place at the edge. */
     function settle(quick) {
-      if (end || !shell.clientHeight) return;
+      if (end || !shell.clientHeight || o.docked()) return;
       EDGE = phone.matches ? 6 : 16; /* the margin the page keeps for it: app.css */
-      var r = room(), h = shell.clientHeight, ty = EDGE + at * Math.max(0, r.y - EDGE), least = Math.min(TALL, h - 2 * EDGE), low = at >= 0.5;
-      var gap = clamp(low ? h - ty - orb.offsetHeight : ty, EDGE, h - EDGE - least);
-      go(side === 'right' ? r.x : EDGE, ty, quick);
-      shell.setAttribute('data-side', side); shell.setAttribute('data-at', low ? 'low' : 'high');
-      card.style.setProperty('--gap', gap + 'px'); card.style.maxHeight = Math.min(MAX, h - gap - EDGE) + 'px';
-      card.style.setProperty('--beside', orb.offsetWidth + EDGE + GAP + 'px');
+      var r = room(); go(side === 'right' ? r.x : EDGE, EDGE + at * Math.max(0, r.y - EDGE), quick);
     }
     function down(e) {
-      if (end || e.button !== 0) return; dragged = false;
+      dragged = false; if (end || e.button !== 0 || o.docked()) return;
       var z = zoom(), start = { x: e.clientX, y: e.clientY }, from = { x: x.v, y: y.v }, prev = { x: e.clientX, y: e.clientY, t: e.timeStamp }, speed = { x: 0, y: 0 };
       function move(ev) {
         if (ev.pointerId !== e.pointerId) return;
@@ -66,7 +62,7 @@
     /* Letting go of it after a drag is not a press. */
     shell.addEventListener('click', function (e) { if (dragged && e.detail && orb.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } dragged = false; }, true);
     orb.addEventListener('keydown', function (e) {
-      if (!/^Arrow/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault();
+      if (o.docked() || !/^Arrow/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault();
       if (e.key === 'ArrowLeft') side = 'left'; else if (e.key === 'ArrowRight') side = 'right'; else at = clamp(at + (e.key === 'ArrowUp' ? -STEP : STEP), 0, 1);
       o.moved(side, at); settle();
     });

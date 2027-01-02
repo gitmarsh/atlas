@@ -55,7 +55,7 @@ const shared: Collector = async (db, user) => {
     standards: await getSettings(db, 'standards') ?? { rules: [] },
     people: await all(db, "SELECT id, name FROM users WHERE role <> 'portal' ORDER BY name COLLATE NOCASE"),
     portal: { layouts: ((await getSettings<{ layouts?: string[] }>(db, 'portal'))?.layouts ?? []), records: (await all<{ type: string; id: string }>(db, 'SELECT record_type AS type, record_id AS id FROM portal_records')).filter((r) => visible(r.type, r.id)) },
-    assistant: (await aiSettings(db)).provider !== 'off',
+    assistant: await (async () => { const s = await aiSettings(db); return s.provider !== 'off' && s.acts; })(),
     labels: await all(db, 'SELECT id, name, color, substr(created_at, 1, 10) AS created FROM labels ORDER BY name COLLATE NOCASE'),
     recordLabels: (await all<{ label_id: string; record_type: string; record_id: string }>(db, 'SELECT label_id, record_type, record_id FROM record_labels ORDER BY label_id')).filter((r) => visible(r.record_type, r.record_id)).map((r) => ({ label: r.label_id, type: r.record_type, id: r.record_id })),
     files: (await all<FileRow>(db, "SELECT * FROM files WHERE kind = 'file' ORDER BY name COLLATE NOCASE")).filter((f) => visible(f.record_type, f.record_id)).map(fileJson),

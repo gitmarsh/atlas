@@ -126,6 +126,7 @@
     moon: '<path d="M20 14A8 8 0 0110 4a8 8 0 1010 10z"/>',
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    clip: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
     chev: '<path d="M6 9l6 6 6-6"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -299,7 +300,7 @@
   };
   /* Above the bar with the bulk actions, wherever that is, above the assistant's question, and beside the cards, or above them on a phone. */
   App.placeToast = function () {
-    var el = document.getElementById('toast'), ask = document.querySelector('.aide[data-open] .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
+    var el = document.getElementById('toast'), ask = document.querySelector('.aide[data-open] .aide__ask, .aide[data-bar] .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
     var bar = document.querySelector('.bulkbar') || (under ? ask : null), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
     el.style.left = '';

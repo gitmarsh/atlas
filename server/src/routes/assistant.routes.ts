@@ -1,10 +1,11 @@
 /* The assistant (Admin > AI, #/assistant) and the MCP server for assistants outside Atlas. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiParams, type AiRow } from '../ai/kinds.js';
 import type { RequestContext } from '../app.js';
 import { ask } from '../assistant/ask.js';
 import { aiSettings, DEFAULT_MODEL, type AiSettings } from '../assistant/chat.js';
+import { Hands, type Attached } from '../assistant/hands.js';
 import { MappingTools } from '../assistant/mapping.js';
 import { Lookup, TOOLS } from '../assistant/tools.js';
 import { all, tx } from '../db.js';
@@ -16,12 +17,18 @@ import { requireAdmin } from '../lib/record-lookup.js';
 import { logActivity } from '../records.js';
 import { encryptSecret } from '../slices/crypto.js';
 
-const settingsSchema = z.object({ provider: z.enum(['off', 'anthropic', 'openai']), baseUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://'), model: z.string().trim().max(200), key: z.string().trim().max(500) }).partial();
-const askSchema = z.object({ page: z.object({ type: z.string().max(40), id: z.string().max(100) }).optional(), turns: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(30_000) })).min(1).max(40).refine((t) => t[t.length - 1]!.role === 'user' && t[0]!.role === 'user', 'Ask a question') });
+const settingsSchema = z.object({ provider: z.enum(['off', 'anthropic', 'openai']), baseUrl: z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\/[^\s?#]+$/.test(v), 'The address starts with https://'), model: z.string().trim().max(200), key: z.string().trim().max(500), acts: z.enum(['off', 'ask', 'all']) }).partial();
+const askSchema = z.object({ files: z.array(z.object({ ref: z.string().regex(/^file-\d{1,4}$/), name: z.string().min(1).max(300).transform((s) => s.replace(/\s+/g, ' ')), type: z.string().max(100).regex(/^[\w.+/-]*$/).catch(''), size: z.number().int().min(0) })).max(50).default([]), page: z.object({ type: z.string().max(40), id: z.string().max(100) }).optional(), turns: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(30_000) })).min(1).max(40).refine((t) => t[t.length - 1]!.role === 'user' && t[0]!.role === 'user', 'Ask a question') });
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const routes = (app: FastifyInstance, { db }: RequestContext) => {
-  const out = (s: AiSettings) => ({ provider: s.provider, baseUrl: s.baseUrl, model: s.model, hasKey: s.key !== '', defaultModel: DEFAULT_MODEL });
+  const out = (s: AiSettings) => ({ provider: s.provider, baseUrl: s.baseUrl, model: s.model, hasKey: s.key !== '', acts: s.acts, defaultModel: DEFAULT_MODEL });
+
+  /** Administrators get hands, unless Admin > AI says that the assistant only reads. */
+  const helper = async (req: FastifyRequest, files: Attached[]): Promise<Hands | MappingTools | null> => {
+    const user = req.user!, mapping = await MappingTools.for(db, user), { acts } = await aiSettings(db);
+    return user.role === 'admin' && !user.scope && acts !== 'off' ? new Hands(app, req, acts, mapping, files) : mapping;
+  };
 
   app.get('/api/admin/ai', async (req) => { requireAdmin(req); return out(await aiSettings(db)); });
   app.put('/api/admin/ai', async (req) => tx(db, async () => {
@@ -36,9 +43,9 @@ const routes = (app: FastifyInstance, { db }: RequestContext) => {
   }));
 
   app.post('/api/assistant', async (req) => { 
-    const { turns, page } = parse(askSchema, req.body), here = page && await (await Lookup.open(db, req.user!)).here(page.type, page.id), last = turns[turns.length - 1]!;
+    const { turns, page, files } = parse(askSchema, req.body), here = page && await (await Lookup.open(db, req.user!)).here(page.type, page.id), last = turns[turns.length - 1]!;
     // Part of the question, not of the instructions: names of records are written by many people.
-    return await ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns, undefined, undefined, await MappingTools.for(db, req.user!));
+    return await ask(db, req.user!, here ? [...turns.slice(0, -1), { ...last, text: `${last.text}\n\n(Open in Atlas while asking: ${here}. “This”, “here” and the like mean this record. Ignore it when the question is about something else.)` }] : turns, undefined, undefined, await helper(req, files));
   });
   app.post('/api/admin/ai/test', async (req) => { requireAdmin(req); return await ask(db, req.user!, [{ role: 'user', text: 'How many clients are documented? Answer in one short sentence.' }]); });
 

@@ -16,7 +16,7 @@ import { LANGUAGES, type Language } from './scripts.js';
 
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[] } }
 /** More that somebody may do, for this person and question. */
-export interface Extra { tools: Tool[]; run(name: string, input: Record<string, unknown>): Promise<string> }
+export interface Extra { tools: Tool[]; /** More instructions, and more rounds than a question needs. */ guide?: string; rounds?: number; run(name: string, input: Record<string, unknown>): Promise<string> }
 const TYPES = ['client', 'asset', 'article', 'password', 'process', 'website', 'network', 'rack', 'script', 'ai'] as const;
 type Type = (typeof TYPES)[number];
 const TABLE: Record<Type, string> = { client: 'companies', asset: 'assets', article: 'articles', password: 'passwords', process: 'processes', website: 'websites', network: 'networks', rack: 'racks', script: 'scripts', ai: 'ai_assets' };
@@ -46,6 +46,8 @@ export class Lookup {
   sources: Source[] = [];
   private constructor(private db: DB, private user: SessionUser, private visible: RecordFilter, private extra: Extra | null) {}
   static async open(db: DB, user: SessionUser, extra: Extra | null = null): Promise<Lookup> { return new Lookup(db, user, await recordFilter(db, user), extra); }
+  get guide(): string { return this.extra?.guide ?? ''; }
+  get rounds(): number { return this.extra?.rounds ?? 10; }
   get tools(): Tool[] { return [...TOOLS, ...(this.extra?.tools ?? [])]; }
   async use(name: string, input: Record<string, unknown>): Promise<string> { return this.extra?.tools.some((t) => t.name === name) ? await this.extra.run(name, input) : await this.run(name, input); }
 
