@@ -300,7 +300,7 @@
   };
   /* Above the bar with the bulk actions, wherever that is, above the assistant's question, and beside the cards, or above them on a phone. */
   App.placeToast = function () {
-    var el = document.getElementById('toast'), ask = document.querySelector('.aide[data-open] .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
+    var el = document.getElementById('toast'), ask = document.querySelector('.aide[data-open] .aide__ask, .aide[data-bar] .aide__ask'), r = ask && ask.getBoundingClientRect(), under = r && r.left < innerWidth / 2 && r.right > innerWidth / 2 && r.bottom > innerHeight - 100;
     var bar = document.querySelector('.bulkbar') || (under ? ask : null), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     el.style.bottom = bar && !el.hidden ? Math.max(24, (innerHeight - bar.getBoundingClientRect().top) / z + 12) + 'px' : '';
     el.style.left = '';

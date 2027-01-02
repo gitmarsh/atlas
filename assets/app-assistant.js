@@ -1,7 +1,7 @@
 /* The assistant: questions about the documentation, answered by the provider set under Admin > AI. Its face is the
-   Atlas orb (app-orb.js). It is a sidebar on the right that the page makes room for and that folds to a strip of icons;
-   on a phone the orb floats at the edge and opens a sheet. It stays while somebody goes through the pages. The
-   conversations live in this tab only. */
+   Atlas orb (app-orb.js). It waits in the lower right corner and turns into a bar for a question; the answer comes in a
+   sidebar on the right that the page makes room for. On a phone the orb floats at the edge and opens a sheet. It stays while
+   somebody goes through the pages. The conversations live in this tab only. */
 (function () {
   'use strict';
   var A = window.App, V = A.views, H = A.h, W = A.words, esc = A.esc, icon = A.icon, btn = H.btn;
@@ -25,7 +25,7 @@
   }
   A.pretty = pretty;
   /* ================= the panel ================= */
-  var D = document, KEY = 'atlas-assistant', KEPT = 'atlas-assistant-talk', shell = null, orb = null, off = '', was = '', spoke = 0, saved = {};
+  var D = document, KEY = 'atlas-assistant', KEPT = 'atlas-assistant-talk', shell = null, orb = null, off = '', was = '', spoke = 0, bar = false, saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
   var TRY = ['Which warranties end in the next 90 days?', 'How do we offboard an employee?', 'Which clients have no backup documented?'];
   var TRY_HERE = { company: ['What should I know about this client?', 'What ends here in the next 90 days?', 'What is missing in this documentation?'], '': ['Sum this up for me', 'What else do we know about this?', 'What is missing here?'] };
@@ -41,10 +41,10 @@
   function build() {
     shell = D.createElement('div'); shell.id = 'aide'; shell.className = 'aide';
     shell.innerHTML = '<button type="button" class="orb" id="orb" data-act="aide" aria-controls="aide-card" aria-describedby="orb-how">' + icon('c:assistant', 'orb__still') + '<canvas aria-hidden="true"></canvas></button><span id="orb-how" class="sr-only"></span>' +
-      '<div class="aide__strip">' + tool('aide', 'panel', 'Open the assistant') + tool('aide-new', 'plus', 'New conversation') + '</div>' +
+      '<div class="aide__shape" aria-hidden="true"></div>' +
       '<section class="aide__card" id="aide-card" aria-label="Assistant" hidden><div class="aide__head"><div class="aide__switch" id="aide-switch"></div><span class="aide__tools">' + tool('aide-new', 'plus', 'New conversation') + '<button type="button" class="aide__btn" data-act="aide-close" aria-label="Close the assistant" title="Close the assistant">' + icon('panel', 'icon--sm aide__fold') + icon('x', 'icon--sm aide__x') + '</button></span></div>' +
-      '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span id="aide-about"></span><span id="aide-files"></span><button type="button" class="aide__btn" id="aide-clip" data-act="aide-clip" aria-label="Attach a file" title="Attach a file" hidden>' + icon('clip', 'icon--sm') + '</button><input type="file" id="aide-pick" multiple hidden><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>' +
-      '<button type="button" class="aide__rail" data-act="aide" tabindex="-1" aria-hidden="true" title="Open or close the assistant"></button>';
+      '<div class="aide__log" id="aide-log" aria-live="polite"></div><form id="ai-form" class="aide__ask"><span class="aide__top"><span id="aide-about"></span><span class="aide__hint"></span>' + tool('aide-full', 'panel', 'Open the conversation') + '</span><span id="aide-files"></span><button type="button" class="aide__seat" data-act="aide" tabindex="-1" aria-hidden="true">Ask Atlas</button><button type="button" class="aide__btn" id="aide-clip" data-act="aide-clip" aria-label="Attach a file" title="Attach a file" hidden>' + icon('clip', 'icon--sm') + '</button><input type="file" id="aide-pick" multiple hidden><textarea id="ai-text" rows="1" placeholder="Ask your documentation" aria-label="Your question"></textarea><button type="submit" class="btn btn--primary btn--icon" aria-label="Ask">' + icon('send', 'icon--sm') + '</button></form></section>' +
+      '<button type="button" class="aide__rail" data-act="aide" tabindex="-1" aria-hidden="true" title="Close the assistant"></button>';
     D.body.insertBefore(shell, el('modal-root'));
     orb = A.orb(shell, el('orb'), { side: saved.side, at: saved.at, docked: function () { return !small(); }, moved: function (side, at) { saved.side = side; saved.at = at; keep(); place(); } });
     el('aide-log').addEventListener('toggle', function (e) { var k = e.target.getAttribute('data-fold'); if (k) folds[k] = e.target.open; }, true);
@@ -58,6 +58,31 @@
   function mood() { if (orb) orb.mood(cur.busy ? 'thinking' : Date.now() < spoke ? 'speaking' : up() && D.activeElement === el('ai-text') && el('ai-text').value ? 'listening' : 'idle'); }
   function speak(text) { var ms = Math.min(7000, 1500 + text.length * 12); spoke = Date.now() + ms; mood(); setTimeout(mood, ms + 20); }
   function up() { return !!shell && !shell.hidden && !el('aide-card').hidden; }
+  /* Open with the conversation, not only as the bar for a question. */
+  function wide() { return up() && !!saved.open; }
+  /* Between its three shapes: the orb glides to where the bar begins, the bar grows out of it, then what is in it appears.
+     Back it goes the other way round. Another change in between starts from where things are. */
+  function box(e) { var b = e.getBoundingClientRect(), z = parseFloat(getComputedStyle(D.body).zoom) || 1; return { left: b.left / z, top: b.top / z, width: b.width / z, height: b.height / z }; }
+  function px(b, round) { return { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', borderRadius: round + 'px' }; }
+  function morph(change) {
+    if (!shell || shell.hidden || small() || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+    var card = el('aide-card'), o = el('orb'), shape = shell.querySelector('.aide__shape'), on = up(), was0 = on ? box(card) : null, at = box(o), corner = on ? 16 : at.width / 2;
+    [card, o, shape].forEach(function (e) { e.getAnimations().forEach(function (a) { if (a.id === 'morph') a.cancel(); }); });
+    change(); if (shell.hidden) return;
+    var now = up(), to = box(o), is = now ? box(card) : null; if (!on && !now) return;
+    var ms = on && now ? 320 : 460, glide = { duration: ms, easing: 'linear', id: 'morph' }, soft = 'cubic-bezier(.3, .7, .2, 1)', from = { translate: (at.left - to.left) + 'px ' + (at.top - to.top) + 'px' };
+    if (on && now) { shape.animate([Object.assign(px(was0, 16), { opacity: 1, easing: soft }), Object.assign(px(is, wide() ? 0 : 16), { opacity: 1 })], glide); o.animate([Object.assign({ easing: soft }, from), { translate: '0 0' }], glide); }
+    else if (now) {
+      var seat = { left: is.left, top: is.top + is.height - at.height, width: at.width, height: at.height }; if (wide()) seat.top = is.top;
+      shape.animate([Object.assign(px(at, corner), { opacity: 1, easing: soft }), Object.assign(px(seat, corner), { opacity: 1, offset: .45, easing: soft }), Object.assign(px(is, wide() ? 0 : 16), { opacity: 1 })], glide);
+      o.animate([Object.assign({ easing: soft }, from), { translate: '0 0', offset: .45 }, { translate: '0 0' }], glide);
+    } else {
+      var back = { left: was0.left, top: at.top, width: to.width, height: to.height };
+      shape.animate([Object.assign(px(was0, 16), { opacity: 1, easing: soft }), Object.assign(px(back, to.width / 2), { opacity: 1, offset: .45, easing: soft }), Object.assign(px(to, to.width / 2), { opacity: 1 })], glide);
+      o.animate([from, Object.assign({ offset: .45, easing: soft }, from), { translate: '0 0' }], glide);
+    }
+    if (now) card.animate([{ opacity: 0 }, { opacity: 0, offset: .7 }, { opacity: 1 }], glide);
+  }
   /* Secrets come beside the text, which only has stand-ins for them. What goes back to the provider later is the text. */
   function unveil(html, t, n) {
     return html.replace(/«secret:[0-9a-f]{6}»/g, function (k) {
@@ -134,40 +159,44 @@
   function turnTo(t) { if (t === cur) return; cur.draft = el('ai-text').value; cur = t; spoke = 0; el('ai-text').value = t.draft; log(); mood(); }
   /* What the page around it has to know: how much room the assistant takes, or where it covers the page. */
   function place() {
-    var on = up(), m = !shell || shell.hidden ? '' : !small() ? (on ? 'open' : 'shut') : on ? 'open-' + orb.side() : orb.low() ? 'low-' + orb.side() : 'high'; if (m) D.documentElement.setAttribute('data-aide', m); else D.documentElement.removeAttribute('data-aide');
+    var on = up(), m = !shell || shell.hidden ? '' : !small() ? (wide() ? 'open' : on ? 'bar' : 'shut') : on ? 'open-' + orb.side() : orb.low() ? 'low-' + orb.side() : 'high'; if (m) D.documentElement.setAttribute('data-aide', m); else D.documentElement.removeAttribute('data-aide');
     if (m && small()) D.documentElement.setAttribute('data-aide-side', orb.side()); else D.documentElement.removeAttribute('data-aide-side');
-    if (shell) { shell.toggleAttribute('data-open', on); el('orb-how').textContent = small() ? 'Arrow keys move it to another place at the edge.' : ''; var b = el('orb'), n = on ? 'Close the assistant' : 'Assistant'; b.setAttribute('aria-expanded', String(on)); b.setAttribute('aria-label', n); b.title = on ? n : 'Ask the assistant (Shift+A)'; }
+    if (shell) { shell.toggleAttribute('data-open', wide()); shell.toggleAttribute('data-bar', on && !wide()); el('orb-how').textContent = small() ? 'Arrow keys move it to another place at the edge.' : ''; var b = el('orb'), n = on ? 'Close the assistant' : 'Assistant'; b.setAttribute('aria-expanded', String(on)); b.setAttribute('aria-label', n); b.title = on ? n : 'Ask the assistant (Shift+A)'; }
     if (m !== was) { was = m; A.placeToast(); }
   }
   function sync() {
-    var may = A.remote && A.signedIn() && A.db.assistant && !!D.querySelector('#app > .header'), show = !!(may && saved.open), hid = !shell || shell.hidden;
+    var may = A.remote && A.signedIn() && A.db.assistant && !!D.querySelector('#app > .header'), show = !!(may && (saved.open || bar && !small())), hid = !shell || shell.hidden;
     if (!A.signedIn()) try { sessionStorage.removeItem(KEPT); } catch (e) {}
     if (may && !shell) build();
     if (shell) { shell.hidden = !may; el('aide-card').hidden = !show; if (may && hid) orb.settle(true); }
     if (show) {
       var p = page(), a = about();
       el('aide-about').innerHTML = !p ? '' : '<button type="button" class="aide__about" data-act="aide-about" aria-pressed="' + !!a + '" title="' + (a ? 'The question is about this record. Click to leave it out' : 'Click to ask about this record') + '">' + icon(a ? p.icon : 'plus', 'icon--sm') + '<span>' + esc(p.name) + '</span></button>';
+      shell.querySelector('.aide__hint').textContent = A.isAdmin() && A.db.assistant !== 'off' ? 'Ask a question, or say what to change in Atlas' : 'Answers come with their sources';
       if (!cur.turns.length && !cur.busy) log();
     }
     place(); mood();
   }
-  function open(text) { saved.open = true; keep(); sync(); if (!up()) return; orb.wake(); var t = el('ai-text'); if (text) t.value = text; if (text || !matchMedia('(pointer: coarse)').matches) t.focus(); }
-  function close() { saved.open = false; keep(); sync(); if (shell && !shell.hidden) el('orb').focus(); }
+  function open(text) { if (!wide()) morph(function () { saved.open = true; bar = false; keep(); sync(); if (up()) log(); }); if (up()) ready(text); }
+  /* Only the bar; on a phone there is the sheet for everything. */
+  function brief() { if (small()) return open(); morph(function () { bar = true; sync(); }); if (up()) ready(); }
+  function ready(text) { orb.wake(); var t = el('ai-text'); if (text) t.value = text; if (text || !matchMedia('(pointer: coarse)').matches) t.focus(); }
+  function close() { morph(function () { saved.open = bar = false; keep(); sync(); }); if (shell && !shell.hidden) el('orb').focus(); }
   function clear() { talks = []; cur = fresh(); spoke = 0; round++; if (shell) { el('ai-text').value = ''; log(); mood(); } }
   var round = 0;
   function ask(text) {
-    text = text.trim(); if (!text || cur.busy) return;
+    text = text.trim(); if (cur.busy && up()) open(); if (!text || cur.busy) return;
     var p = about(), mine = round, t = cur, turns = t.turns; if (talks.indexOf(t) < 0) talks.unshift(t);
-    turns.push({ role: 'user', text: text, about: p ? p.name : '', names: t.files.filter(function (f) { return !f.sent; }).map(function (f) { return f.file.name; }) }); var fresh1 = t.files.filter(function (f) { return !f.sent; }); fresh1.forEach(function (f) { f.sent = true; }); t.busy = true; spoke = 0; el('ai-text').value = ''; log(); mood();
+    turns.push({ role: 'user', text: text, about: p ? p.name : '', names: t.files.filter(function (f) { return !f.sent; }).map(function (f) { return f.file.name; }) }); var fresh1 = t.files.filter(function (f) { return !f.sent; }); fresh1.forEach(function (f) { f.sent = true; }); t.busy = true; spoke = 0; el('ai-text').value = ''; log(); mood(); if (up() && !wide()) open();
     Api.post('/api/assistant', { files: t.files.slice(-50).map(function (f) { return { ref: f.ref, name: f.file.name.slice(0, 300), type: f.file.type, size: f.file.size }; }), page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.role === 'user' ? t.text : told(t).slice(0, 29000) }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals, done: r.done, downloads: r.downloads, secrets: r.secrets }); autos(t, turns[turns.length - 1]); if (r.done && r.done.length) refresh(); return true; }, function (e) {
       if (mine !== round) return; turns.pop(); fresh1.forEach(function (f) { f.sent = false; }); chips(); if (!turns.length) talks = talks.filter(function (x) { return x !== t; }); A.toast(e.message, true);
       if (t !== cur) t.draft = t.draft || text; else if (!el('ai-text').value) el('ai-text').value = text;
     }).then(function (ok) {
       if (mine !== round) return; t.busy = false; if (t === cur) { log(); if (ok) speak(turns[turns.length - 1].text); else mood(); } else if (!cur.turns.length) log(); else head();
-      if (ok && talks.indexOf(t) >= 0 && (!up() || t !== cur) && A.signedIn()) A.toast('The assistant has answered', { undo: function () { turnTo(t); open(); }, label: 'Show' });
+      if (ok && talks.indexOf(t) >= 0 && (!wide() || t !== cur) && A.signedIn()) A.toast('The assistant has answered', { undo: function () { turnTo(t); open(); }, label: 'Show' });
     });
   }
-  A.aide = { toggle: function () { if (up()) close(); else open(); }, clear: clear };
+  A.aide = { toggle: function () { if (up()) close(); else brief(); }, clear: clear };
   /* Old addresses and links to the assistant open the conversation. */
   V.assistant = function () { history.replaceState(null, '', '#/dashboard'); saved.open = true; return V.dashboard(); };
   D.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href="#/assistant"]'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); open(); } });
@@ -203,6 +232,7 @@
     if (A.remote) switch (act) {
       case 'aide': A.aide.toggle(); return;
       case 'aide-close': close(); return;
+      case 'aide-full': open(); return;
       case 'aide-new': turnTo(cur.turns.length ? fresh() : cur); open(); return;
       case 'aide-talk': turnTo(talks[el.getAttribute('data-key')] || cur); D.getElementById('ai-text').focus(); return;
       case 'aide-drop': var gone = talks[el.getAttribute('data-key')]; talks = talks.filter(function (t) { return t !== gone; }); if (gone === cur) turnTo(fresh()); log(); D.getElementById('ai-text').focus(); return;

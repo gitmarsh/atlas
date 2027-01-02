@@ -83,9 +83,10 @@ describe('the assistant of an administrator', () => {
 
   it('shows a password to the person and never to the provider', async () => {
     const pw = (await get(t, '/api/workspace')).json().passwords[0];
-    await put(t, `/api/passwords/${pw.id}`, { password: 'top-Secret-1', notes: 'the pin is 9999' });
+    await put(t, `/api/passwords/${pw.id}`, { password: 'top-Secret-1', notes: 'the pin is Pin-Zulu-9' });
     const m = model([['GET', `/api/passwords/${pw.id}`], ['GET', `/api/passwords/${pw.id}/reveal`], (last) => ['PUT', `/api/companies/${pw.company}`, { notes: JSON.parse(last).password }]], (last) => `Here: ${/«secret:\w+»/.exec(JSON.stringify(m.results[1]))![0]}${last ? '' : ''}`), r = await ask();
-    expect(JSON.stringify(m.sent)).not.toMatch(/top-Secret-1|9999/);
+    // With what is around it, so that a failure says where it came from. The stand-ins are random and must not look like the secret.
+    expect([...JSON.stringify(m.sent).matchAll(/.{0,80}(?:top-Secret-1|Pin-Zulu-9).{0,20}/g)].map((x) => x[0])).toEqual([]);
     expect(Object.values(r.secrets)).toEqual(['top-Secret-1']);
     expect(r.text).toBe(`Here: ${Object.keys(r.secrets)[0]}`);
     // Written somewhere else, it waits for a click even where the same change would not.
