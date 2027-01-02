@@ -58,12 +58,41 @@
   function mood() { if (orb) orb.mood(cur.busy ? 'thinking' : Date.now() < spoke ? 'speaking' : up() && D.activeElement === el('ai-text') && el('ai-text').value ? 'listening' : 'idle'); }
   function speak(text) { var ms = Math.min(7000, 1500 + text.length * 12); spoke = Date.now() + ms; mood(); setTimeout(mood, ms + 20); }
   function up() { return !!shell && !shell.hidden && !el('aide-card').hidden; }
+  /* Secrets come beside the text, which only has stand-ins for them. What goes back to the provider later is the text. */
+  function unveil(html, t, n) {
+    return html.replace(/«secret:[0-9a-f]{6}»/g, function (k) {
+      var v = t.secrets && t.secrets[k], at = ' data-turn="' + n + '" data-key="' + k + '"'; if (!v) return '<span class="muted">(hidden, ask again to see it)</span>';
+      return '<span class="aide__secret"><span class="mono">' + (t.shown && t.shown[k] ? esc(full(v)) : '••••••••') + '</span>' + ['show', 'copy'].map(function (w) { var name = w === 'copy' ? 'Copy' : t.shown && t.shown[k] ? 'Hide' : 'Show'; return '<button type="button" class="aide__btn" data-act="ai-secret-' + w + '"' + at + ' aria-label="' + name + '" title="' + name + '">' + icon(w === 'copy' ? 'copy' : 'eye', 'icon--sm') + '</button>'; }).join('') + '</span>';
+    });
+  }
+  function full(v) { return v.indexOf('/share.html#') === 0 ? (A.db.settings.publicUrl || location.origin).replace(/\/+$/, '') + v : v; }
+  /* Several to click, or all of them clicked: one button for what comes next. */
+  function rest(t, n) {
+    var l = t.proposals || [], open = l.filter(function (p) { return !p.state; }); if (!l.length || n !== cur.turns.length - 1 || cur.busy) return '';
+    var many = open.filter(function (p) { return p.kind !== 'mapping'; }).length;
+    return many > 1 ? '<p class="aide__rest">' + btn('Do all ' + many, 'ai-apply-all', 'data-turn="' + n + '"', 'check', 'btn--sm') + '</p>' : !open.length && l.some(function (p) { return p.state === 'done'; }) ? '<p class="aide__rest">' + btn('Go on', 'ai-go-on', '', 'send', 'btn--sm') + '</p>' : '';
+  }
+  /* What the provider has to know about its own answer: what was done, and what became of the proposals. */
+  function told(t) {
+    var of = function (x) { return x.title + (x.lines.length ? ' (' + x.lines.join('; ').slice(0, 300) + ')' : ''); }, l = (t.done || []).map(function (d) { return 'Done: ' + of(d); }).concat((t.proposals || []).map(function (p) { return (p.state === 'done' ? 'The person clicked, done: ' : p.state === 'no' ? 'The person refused: ' : p.error ? 'The person clicked, it failed (' + p.error + '): ' : 'Not clicked yet: ') + of(p) + (p.made ? ', id ' + p.made : ''); }));
+    return t.text + (l.length ? '\n\n[Atlas: ' + l.join('\n') + ']' : '');
+  }
+  /* The page shows what changed, unless somebody is in the middle of something there. */
+  function refresh() { return A.loadRemote().then(function (ok) { if (!ok) return; if (A.unsaved && A.unsaved() || A.modalDirty && A.modalDirty() || D.getElementById('modal-root').firstChild) A.toast('The assistant changed something. Reload when you are done here'); else A.render(); }); }
+  function send(p) {
+    if (p.text === undefined) return Api.request(p.method, p.url, p.body);
+    return fetch(p.url, { method: p.method, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: p.text }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error.message); return d; }); });
+  }
+  function apply(p) {
+    if (p.state || p.busy) return Promise.resolve(false); p.busy = true; p.error = '';
+    return send(p).then(function (r) { p.busy = false; p.state = 'done'; p.body = undefined; p.made = r && typeof r.id === 'string' ? r.id : ''; p.got = r && (r.key || r.path && full(r.path) || r.link || r.invitation && r.invitation.link) || ''; return true; }, function (e) { p.busy = false; if (!e.ended) p.error = Api.words(e); return false; });
+  }
   function log() {
     if (!shell) return;
     var turns = cur.turns;
     el('aide-log').innerHTML = turns.map(function (t, n) {
-      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + pretty(t.text) + '</div>' + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '') + (t.proposals || []).map(function (p, k) {
-        return '<section class="card proposal"><h3>' + esc(p.title) + '</h3><ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (p.state ? '<p class="muted">' + icon(p.state === 'done' ? 'check' : 'x', 'icon--sm') + ' ' + (p.state === 'done' ? 'Applied' : 'Not applied') + '</p>' : '<div class="btn-group"><button type="button" class="btn btn--primary btn--sm" data-act="ai-apply" data-turn="' + n + '" data-key="' + k + '">Apply and sync</button><button type="button" class="btn btn--ghost btn--sm" data-act="ai-refuse" data-turn="' + n + '" data-key="' + k + '">No</button></div>') + '</section>'; }).join('')) + '</div>';
+      return '<div class="chat__turn chat__turn--' + t.role + '">' + (t.role === 'user' ? (t.about ? '<span class="aide__of">' + esc(t.about) + '</span>' : '') + esc(t.text).replace(/\n/g, '<br>') : '<div class="rich">' + unveil(pretty(t.text), t, n) + '</div>' + (t.done && t.done.length ? '<details class="aide__done"' + (t.done.length < 4 ? ' open' : '') + '><summary>' + icon('check', 'icon--sm') + '<span>' + t.done.length + (t.done.length === 1 ? ' change in Atlas' : ' changes in Atlas') + '</span></summary><ul>' + t.done.map(function (d) { return '<li><strong>' + esc(d.title) + '</strong><br>' + d.lines.map(esc).join('<br>') + '</li>'; }).join('') + '</ul></details>' : '') + (t.sources && t.sources.length ? '<p class="chat__sources">' + t.sources.map(function (s) { return '<a class="pill" href="' + HREF[s.type] + esc(s.id) + '">' + icon(ICON[s.type], 'icon--sm') + esc(s.name) + '</a>'; }).join(' ') + '</p>' : '') + (t.proposals || []).map(function (p, k) {
+        return '<section class="card proposal"><h3>' + esc(p.title) + '</h3><ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (p.state ? '<p class="muted">' + icon(p.state === 'done' ? 'check' : 'x', 'icon--sm') + ' ' + (p.state === 'done' ? 'Done' : p.state === 'gone' ? 'No longer available. Ask for it again' : 'Not done') + '</p>' + (p.got ? '<p class="secret"><span class="mono">' + esc(p.got) + '</span></p>' : '') : (p.error ? '<p class="field__error">' + esc(p.error) + '</p>' : '') + '<div class="btn-group"><button type="button" class="btn ' + (p.method === 'DELETE' ? 'btn--danger' : 'btn--primary') + ' btn--sm" data-act="ai-apply" data-turn="' + n + '" data-key="' + k + '">' + (p.kind === 'mapping' ? 'Apply and sync' : p.method === 'DELETE' ? 'Delete' : 'Do it') + '</button><button type="button" class="btn btn--ghost btn--sm" data-act="ai-refuse" data-turn="' + n + '" data-key="' + k + '">No</button></div>') + '</section>'; }).join('') + rest(t, n)) + '</div>';
     }).join('') + (cur.busy ? '<div class="chat__turn chat__turn--assistant muted">Looking it up…</div>' : '') ||
       start();
     head();
@@ -74,7 +103,7 @@
   function group(key, ic, name, open, rows) { return rows ? '<details class="aide__group" data-fold="' + key + '"' + ((key in folds ? folds[key] : open) ? ' open' : '') + '><summary>' + icon(ic, 'icon--sm') + '<span>' + esc(name) + '</span>' + icon('chev', 'icon--sm') + '</summary><ul>' + rows + '</ul></details>' : ''; }
   function start() {
     var p = about(), ask = function (l) { return l.map(function (t) { return '<li><button type="button" class="aide__row" data-act="ai-try">' + esc(W(t)) + '</button></li>'; }).join(''); };
-    return '<div class="aide__start"><p>Ask about anything in your documentation. The assistant names its sources and never sees passwords or secret fields. ' + (A.isAdmin() ? 'It can prepare changes to the NinjaOne mapping, and you apply them.' : 'It changes nothing.') + '</p>' +
+    return '<div class="aide__start"><p>Ask about anything in your documentation. The assistant names its sources. Passwords and secret fields are never sent to the AI provider. ' + (!A.isAdmin() || A.db.assistant === 'off' ? 'It changes nothing.' : 'It can do what you can do in Atlas' + (A.db.assistant === 'all' ? ', at once.' : ', and asks before it deletes, shares or changes settings.')) + '</p>' +
       (p ? group('here', p.icon, 'About ' + p.name, true, ask(TRY_HERE[p.type] || TRY_HERE[''])) : '') + group(p ? 'all-too' : 'all', 'book', 'All documentation', !p, ask(TRY)) +
       group('talks', 'clock', 'Conversations', true, talks.map(function (t, i) { return '<li><button type="button" class="aide__row" data-act="aide-talk" data-key="' + i + '">' + esc(titleOf(t)) + '</button><button type="button" class="aide__btn aide__drop" data-act="aide-drop" data-key="' + i + '" aria-label="Remove ' + esc(titleOf(t)) + '" title="Remove">' + icon('trash', 'icon--sm') + '</button></li>'; }).join('')) + '</div>';
   }
@@ -113,7 +142,7 @@
     text = text.trim(); if (!text || cur.busy) return;
     var p = about(), mine = round, t = cur, turns = t.turns; if (talks.indexOf(t) < 0) talks.unshift(t);
     turns.push({ role: 'user', text: text, about: p ? p.name : '' }); t.busy = true; spoke = 0; el('ai-text').value = ''; log(); mood();
-    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.text }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals }); return true; }, function (e) {
+    Api.post('/api/assistant', { page: p ? { type: p.type, id: p.id } : undefined, turns: turns.slice(-39).map(function (t) { return { role: t.role, text: t.role === 'user' ? t.text : told(t).slice(0, 29000) }; }).filter(function (t, i) { return i || t.role === 'user'; }) }).then(function (r) { if (mine === round) turns.push({ role: 'assistant', text: r.text, sources: r.sources, proposals: r.proposals, done: r.done, secrets: r.secrets }); if (r.done && r.done.length) refresh(); return true; }, function (e) {
       if (mine !== round) return; turns.pop(); if (!turns.length) talks = talks.filter(function (x) { return x !== t; }); A.toast(e.message, true);
       if (t !== cur) t.draft = t.draft || text; else if (!el('ai-text').value) el('ai-text').value = text;
     }).then(function (ok) {
@@ -126,22 +155,26 @@
   V.assistant = function () { history.replaceState(null, '', '#/dashboard'); saved.open = true; return V.dashboard(); };
   D.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href="#/assistant"]'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); open(); } });
   window.addEventListener('hashchange', function () { if (small() && saved.open && up()) { saved.open = false; sync(); } });
-  window.addEventListener('pagehide', function () { if (!shell || !A.signedIn() || !(talks.length || el('ai-text').value)) return; try { sessionStorage.setItem(KEPT, JSON.stringify({ of: A.db.user.id, draft: el('ai-text').value || (cur.busy ? cur.turns[cur.turns.length - 1].text : ''), at: talks.indexOf(cur), talks: talks.map(function (t) { return t.busy ? t.turns.slice(0, -1) : t.turns; }) })); } catch (e) {} });
+  window.addEventListener('pagehide', function () { if (!shell || !A.signedIn() || !(talks.length || el('ai-text').value)) return; try { sessionStorage.setItem(KEPT, JSON.stringify({ of: A.db.user.id, draft: el('ai-text').value || (cur.busy ? cur.turns[cur.turns.length - 1].text : ''), at: talks.indexOf(cur), talks: talks.map(function (t) { return (t.busy ? t.turns.slice(0, -1) : t.turns).map(keepable); }) })); } catch (e) {} });
+  /* No secret stays in the browser: not one that was shown, nor a proposal that holds one. */
+  function keepable(t) { return Object.assign({}, t, { secrets: undefined, shown: undefined, proposals: t.proposals && t.proposals.map(function (p) { return Object.assign({}, p, { got: undefined, busy: undefined }, p.secret ? { body: undefined, state: p.state || 'gone' } : {}); }) }); }
   var after0 = A.afterRender; A.afterRender = function () { if (after0) after0.apply(this, arguments); sync(); };
   var signed0 = A.setSignedIn; A.setSignedIn = function (yes) { if (!yes) clear(); return signed0.apply(this, arguments); };
+  var ACTS = [['off', 'Only answer questions'], ['ask', 'Everything, with a click for what is hard to undo'], ['all', 'Everything, without a click']];
   function load() { return Api.get('/api/admin/ai').then(function (r) { S = r; A.render(); }, function () {}); }
   function aiPage() {
     if (!S) { load(); return { nav: 'admin', title: 'AI', html: H.shell('', '<p class="muted">Loading…</p>') }; }
     var name = { off: 'Off', anthropic: 'Anthropic', openai: 'Compatible service' }[S.provider];
     var main = H.listHead([['Admin', '#/admin'], ['AI']], 'sparkle', 'AI', 'An assistant that answers from your documentation, with a provider of your choice.', '') + '<div class="settings"><section class="card"><div class="line"><span><strong>Assistant</strong><br><span class="muted">' + esc(name) + (S.provider === 'off' ? '' : ' · ' + esc(S.model || S.defaultModel)) + '</span></span><span class="btn-group">' + btn('Configure', 'ai-setup', '', 'gear', 'btn--primary') + (S.provider === 'off' ? '' : btn('Test', 'ai-test', '', 'send')) + '</span></div>' +
-      '<p class="note">Questions and the records that answer them are sent to this provider. Passwords, secret fields and vault entries never are. For data that may not leave your house, use a model on your own server, for example with Ollama.</p></section>' +
+      '<p class="note">Questions and the records that answer them are sent to this provider. Passwords and secret fields never are: when you ask for one, only you see it. For data that may not leave your house, use a model on your own server, for example with Ollama.</p></section>' +
       '<section class="card"><h2>Your own assistants (MCP)</h2><p>Claude, and other assistants that speak MCP, can read the documentation too. They need this address and an API key.</p><p class="secret" style="margin:12px 0"><span class="mono">' + esc((A.db.settings.publicUrl || location.origin).replace(/\/+$/, '')) + '/api/mcp</span></p><p class="muted">Make the key under ' + H.link('#/admin/api-keys', 'API Keys') + W(' and limit it to one client if the assistant is for one client. It is sent as “Authorization: Bearer …”.') + '</p></section></div>';
     return { nav: 'admin', title: 'AI', html: H.shell('', main) };
   }
   function fields(s) {
     if (s.provider === 'off') return '';
     return (s.provider === 'openai' ? A.field('Address', 'baseUrl', s.baseUrl || 'https://api.openai.com/v1') + '<p class="note">OpenAI, Azure, OpenRouter, Mistral, or your own server: Ollama is at http://…:11434/v1. The model has to be able to use tools.</p>' : '') + A.field(s.provider === 'openai' ? 'Model' : 'Model (empty for ' + s.defaultModel + ')', 'model', s.model) +
-      '<label class="field"><span>API key</span><input type="password" name="key" autocomplete="new-password" placeholder="' + (s.hasKey ? 'Unchanged if left blank' : s.provider === 'openai' ? 'Not needed by most local servers' : 'sk-ant-…') + '"></label>';
+      '<label class="field"><span>API key</span><input type="password" name="key" autocomplete="new-password" placeholder="' + (s.hasKey ? 'Unchanged if left blank' : s.provider === 'openai' ? 'Not needed by most local servers' : 'sk-ant-…') + '"></label>' +
+      A.field('What it may do for administrators', 'acts', s.acts, { type: 'select', options: ACTS }) + '<p class="note">It has the rights of whoever asks, never more, and the activity log shows what it did. Everybody else can only ask questions.</p>';
   }
   function form() {
     A.modal({ title: 'Assistant', body: '<label class="field"><span>Provider</span><select name="provider" data-act="ai-provider">' + [['off', 'Off'], ['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI or a compatible service']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === S.provider ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label><div id="ai-more">' + fields(S) + '</div>',
@@ -161,7 +194,15 @@
       case 'ai-refuse': case 'ai-apply':
         var said = cur.turns[el.getAttribute('data-turn')], pr = said && said.proposals[el.getAttribute('data-key')]; if (!pr || pr.state) return;
         if (act === 'ai-refuse') { pr.state = 'no'; log(); return; }
+        if (pr.kind !== 'mapping') { el.disabled = true; apply(pr).then(function (ok) { log(); if (ok) refresh(); }); return; }
         el.disabled = true; Api.try(Api.put('/api/admin/integrations/' + encodeURIComponent(pr.connection) + '/mapping', pr.body), null).then(function (r) { if (!r) { el.disabled = false; return; } pr.state = 'done'; log(); return A.syncDocs(pr.connection); }); return;
+      case 'ai-apply-all':
+        el.disabled = true; var done = 0; (cur.turns[el.getAttribute('data-turn')] || { proposals: [] }).proposals.filter(function (p) { return !p.state && p.kind !== 'mapping'; }).reduce(function (before, p) { return before.then(function (go) { return go && apply(p).then(function (ok) { if (ok) done++; return ok; }); }); }, Promise.resolve(true)).then(function () { log(); if (done) refresh(); }); return;
+      case 'ai-go-on': ask('Go on'); return;
+      case 'ai-secret-show': case 'ai-secret-copy':
+        var turn = cur.turns[el.getAttribute('data-turn')], k = el.getAttribute('data-key'), v = turn && turn.secrets && turn.secrets[k]; if (!v) return;
+        if (act === 'ai-secret-copy') { navigator.clipboard.writeText(full(v)).then(function () { A.toast('Copied'); }, function () { A.toast('The browser did not allow copying', true); }); return; }
+        turn.shown = turn.shown || {}; turn.shown[k] = !turn.shown[k]; log(); return;
       case 'ai-setup': form(); return;
       case 'ai-test': A.toast('Asking…'); Api.try(Api.post('/api/admin/ai/test'), null).then(function (r) { if (r) A.toast('It answers: ' + r.text); }); return;
     }
