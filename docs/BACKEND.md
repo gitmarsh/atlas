@@ -725,8 +725,8 @@ throw an error with `status`, `code`, `message`, `details`; `Api.try(promise, ok
   walks every registered route, so a new one is closed to them until it is opened on purpose. Records are shown when they are in `portal_records`.
 - **API keys for one client** (`identity/scope.ts`): the same idea. Whatever is not named there is refused.
 - **API reference** (`lib/api-docs.ts`, `/api/openapi.json`, Admin > API): a test fails when a public route has no description.
-- **Assistant** (`app-assistant.js`, with the orb of `app-orb.js` as its face; `orb/` draws it in WebGL and is loaded when the assistant is on): lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
-  record) with a question; the server adds its name to that question only if the person may see it. The conversation is in memory, and in `sessionStorage` across a reload.
+- **Assistant** (`app-assistant.js`, with the orb of `app-orb.js` as its face; `orb/` draws it in WebGL and is loaded when the assistant is on): a sidebar on the right that `#app > main` makes room for (`--dock`), folded to a strip or open; below 1200 pixels an open one covers the edge of the page, and on a phone it is a sheet with a floating orb. It lives outside `#app`, so drawing a page anew leaves it alone. Sends `page` (type and id of the open
+  record) with a question; the server adds its name to that question only if the person may see it. The conversations are in memory, and in `sessionStorage` across a reload; signing out forgets them.
 - **Assistant and mapping** (`assistant/mapping.ts`): administrators' questions also get the tools `mapping` and `propose_mapping`. A proposal is checked like the real thing, returned as
   `proposals`, and applied by the page with a click through the mapping route, so text inside records can never change anything. Not offered through MCP.
 - **Assistant and MCP** (`assistant/`, `/api/mcp`): read only, with the rights of whoever asks. Passwords, secret fields, password notes and vault
